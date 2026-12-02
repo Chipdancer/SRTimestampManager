@@ -22,7 +22,7 @@ Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed v
 SRDownloadAll [SynthRidersUC-directory] [options]
 ```
 
-By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports processing phases and totals; `--verbose` adds detailed database, request, and summary-scan progress.
+By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports processing phases, progress for long API operations, and totals; `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
 ### Download selection
 
@@ -49,23 +49,28 @@ When two installed files have the same content hash, SRDownloadAll checks both b
 - If both are unavailable, a warning is shown and neither the files nor database are changed.
 - Transient API failures are treated as unknown, not as proof that a map is unavailable.
 
+When scanning a different Synth Riders installation, an identical ID/hash already indexed from another installation is replaced with the selected installation's path instead of being reported as a duplicate.
+
 Downloaded files are reconciled against installed content to avoid repeatedly downloading a map when its local identity differs from API metadata but the file bytes match.
 
 ### Other options
 
 | Option | Behavior |
 | --- | --- |
-| `--summary` | Reconcile duplicate current versions into `OLD_VERSIONS`, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. |
+| `--summary` | Reconcile duplicate current versions into `OLD_VERSIONS`, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability; add `--force` to refresh it. |
+| `--force` | With `--summary`, recheck cached unavailable, unpublished, DRAFT, and `UNPUBLISHED`-folder IDs against SynthRiderz.com. |
 | `--dry-run` | Preview API results and file cleanup without downloading, moving, deleting, or updating local database/cache data. Can be used with `--summary`. |
 | `--update-existing-timestamps` | Check all installed maps; otherwise, only new maps are checked. |
 | `--archive-duplicate-drafts` | For `--all-beatmaps`, explicitly archive drafts that match a published map. This is the default behavior. |
 | `--delete-duplicate-drafts` | For `--all-beatmaps`, delete matching drafts after reporting them. |
-| `--verbose` | Show detailed processing, request, database, and summary progress logs. |
+| `--verbose` | Show detailed processing, request, database, and summary diagnostics. |
 | `--help`, `-h`, `/?` | Show command usage and options. |
 
 In `--summary`, the highest filename version in `CustomSongs` is marked `Current`; file modification time breaks ties. If there is no active copy, an `UNPUBLISHED` copy is marked current. Summary output includes installed versions and mutually exclusive current-map counts.
 
-SynthDB timestamps use the API's published, updated, created, or uploaded time when available. Otherwise, SRDownloadAll uses the newest valid non-metadata entry timestamp from the `.synth` archive, cached by file size and modification time. Existing timestamps are changed only when their value differs. Song names in SynthDB are marked with `(DRAFT)`, `(UNPUBLISHED)`, `(BEAT SABER CONVERT)`, and `(AUTOMAPPER)` as applicable.
+SynthDB timestamps use the API's published, updated, created, or uploaded time when available. Otherwise, SRDownloadAll uses the newest valid non-metadata entry timestamp from the `.synth` archive, cached by file size and modification time. Existing timestamps are changed only when their value differs.
+
+On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`; it also gets UNPUBLISHED only when the API confirms the ID is missing. For non-DRAFT filenames, unpublished markers use cached API publication status, confirmed-missing API results, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` or confirmed 404/Gone qualifies. `--summary` uses cached data without requests by default, while `--summary --force` rechecks cached unpublished, DRAFT, and `UNPUBLISHED`-folder IDs. Confirmed API availability and absence are cached in `SRQD_local.db`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(UNPUBLISHED DRAFT 12308 v3 Automapper Beat Saber Convert)`. When the marker set changes, existing known markers are removed before the combined marker is added; unchanged markers leave the song name untouched. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current or cached API status. The marker cache in `SRQD_local.db` is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. `--summary --dry-run` skips all SynthDB updates.
 
 Examples:
 
@@ -108,7 +113,9 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 
 ## Version 1.5.0
 
-- Added clearer, color-coded help and runtime output, with verbose progress for long summary scans.
+- Added progress for bulk API operations, including ID scans, availability checks, downloads, and torrent metadata lookup. Summary inventory counts are printed at the end.
+- Updated full-scan song markers for DRAFT, UNPUBLISHED, Automapper, and Beat Saber Convert maps using matched local files and cached API flags.
 - Added API-aware duplicate-hash handling, including safe archival, database replacement with the surviving file's metadata, and warnings when no automatic action is safe.
+- Reconciled identical ID/hash entries across Synth Riders installations to the selected installation's file path.
 - Improved installed-map identity reconciliation to prevent repeat downloads of already-present beatmaps.
 - Documented the platform-specific default directories and current command options.

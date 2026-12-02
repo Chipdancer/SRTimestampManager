@@ -122,76 +122,112 @@ namespace SRCustomLib
         {
             var toDownload = new List<ITorrentManagerFile>();
             var alreadyDownloaded = 0;
-            foreach (var file in torrentManager.Files)
+            int totalFiles = torrentManager.Files.Count;
+            int processedFiles = 0;
+            var progressLogger = _logger as ISRProgressLogHandler;
+            void ReportMetadataProgress()
             {
-                var fileName = Path.GetFileName(file.Path);
-                var mapMetadata = await _mapMetadataRepo.GetMetadataWithFallbacks(fileName, TimeSpan.FromSeconds(10), cancellationToken);
-                if (mapMetadata == null)
+                string progress = $"Checking torrent map metadata: {processedFiles}/{totalFiles} file(s)";
+                string selected = $"Selected {toDownload.Count} map(s) for download";
+                if (progressLogger != null)
                 {
-                    _logger.ErrorLog($"No metadata found for file {fileName}; skipping");
-                    continue;
+                    progressLogger.ProgressLog(progress, 0);
+                    progressLogger.ProgressLog(selected, 1);
                 }
-
-                if (_customFileManager.ShouldSkipMap(mapMetadata.BeatSaberConvert, mapMetadata.Automapper))
+                else
                 {
-                    _logger.DebugLog($"Skipping {fileName} due to map-type filters");
-                    continue;
+                    _logger.DebugLog($"{progress}; {selected}");
                 }
-
-                // If we already have a local copy, don't download again (TODO check hash?)
-                if (!string.IsNullOrEmpty(mapMetadata.DownloadedPath) && File.Exists(mapMetadata.DownloadedPath))
-                {
-                    // _logger.DebugLog($"Already downloaded {fileName}; skipping");
-                    alreadyDownloaded++;
-                    continue;
-                }
-
-                // TODO account for file updates w/ same file name
-
-                // Check time. If there's no time, then assume it's newer than the site or cached list, so should be downloaded
-                if (mapMetadata.PublishedAtTimestampSec > 0 && mapMetadata.PublishedAtTimestampSec < startTimestampSec)
-                {
-                    // _logger.DebugLog($"Published time {mapMetadata.PublishedAtTimestampSec} < {startTimestampSec}; skipping");
-                    continue;
-                }
-
-                // Check difficulty
-                if (includedDifficulties != null)
-                {
-                    if (mapMetadata.SupportedDifficulties == null)
-                    {
-                        _logger.DebugLog("No difficulties available in metadata; skipping song");
-                        continue;
-                    }
-                    
-                    var diffIsIncluded = false;
-                    foreach (var diff in mapMetadata.SupportedDifficulties)
-                    {
-                        if (includedDifficulties.Contains(diff))
-                        {
-                            diffIsIncluded = true;
-                            break;
-                        }
-                    }
-
-                    if (!diffIsIncluded)
-                    {
-                        _logger.DebugLog("Ignoring song; matching difficulty not found");
-                        continue;
-                    }
-                }
-
-                // Not excluded; go ahead with download
-                _logger.DebugLog($"Marking {fileName} for download");
-                await torrentManager.SetFilePriorityAsync(file, Priority.Normal);
-                toDownload.Add(file);
             }
 
-            _logger.DebugLog($"Already downloaded {alreadyDownloaded} maps; skipping those");
+            ReportMetadataProgress();
+            try
+            {
+                foreach (var file in torrentManager.Files)
+                {
+                    try
+                    {
+                        var fileName = Path.GetFileName(file.Path);
+                        var mapMetadata = await _mapMetadataRepo.GetMetadataWithFallbacks(fileName, TimeSpan.FromSeconds(10), cancellationToken);
+                        if (mapMetadata == null)
+                        {
+                            _logger.ErrorLog($"No metadata found for file {fileName}; skipping");
+                            continue;
+                        }
 
-            await _mapMetadataRepo.PersistCache();
+                        if (_customFileManager.ShouldSkipMap(mapMetadata.BeatSaberConvert, mapMetadata.Automapper))
+                        {
+                            _logger.DebugLog($"Skipping {fileName} due to map-type filters");
+                            continue;
+                        }
 
-            return toDownload;
+                        // If we already have a local copy, don't download again (TODO check hash?)
+                        if (!string.IsNullOrEmpty(mapMetadata.DownloadedPath) && File.Exists(mapMetadata.DownloadedPath))
+                        {
+                            alreadyDownloaded++;
+                            continue;
+                        }
+
+                        // Check time. If there's no time, then assume it's newer than the site or cached list, so should be downloaded
+                        if (mapMetadata.PublishedAtTimestampSec > 0 && mapMetadata.PublishedAtTimestampSec < startTimestampSec)
+                        {
+                            continue;
+                        }
+
+                        if (includedDifficulties != null)
+                        {
+                            if (mapMetadata.SupportedDifficulties == null)
+                            {
+                                _logger.DebugLog("No difficulties available in metadata; skipping song");
+                                continue;
+                            }
+
+                            var diffIsIncluded = false;
+                            foreach (var diff in mapMetadata.SupportedDifficulties)
+                            {
+                                if (includedDifficulties.Contains(diff))
+                                {
+                                    diffIsIncluded = true;
+                                    break;
+                                }
+                            }
+
+                            if (!diffIsIncluded)
+                            {
+                                _logger.DebugLog("Ignoring song; matching difficulty not found");
+                                continue;
+                            }
+                        }
+
+                        _logger.DebugLog($"Marking {fileName} for download");
+                        await torrentManager.SetFilePriorityAsync(file, Priority.Normal);
+                        toDownload.Add(file);
+                    }
+                    finally
+                    {
+                        processedFiles++;
+                        if (processedFiles % 25 == 0 || processedFiles == totalFiles)
+                        {
+                            ReportMetadataProgress();
+                        }
+                    }
+                }
+
+                _logger.DebugLog($"Already downloaded {alreadyDownloaded} maps; skipping those");
+
+                await _mapMetadataRepo.PersistCache();
+                ReportMetadataProgress();
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Torrent metadata checks complete", 0);
+                }
+
+                return toDownload;
+            }
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
+            }
         }
 
         /// <summary>

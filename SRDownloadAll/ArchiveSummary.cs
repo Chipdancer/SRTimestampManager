@@ -16,6 +16,35 @@ internal static class ArchiveSummary
 {
     private const string MetadataFileName = "synthriderz.meta.json";
 
+    public static List<MapZMetadata> GetUnpublishedMaps(string customSongsDirectory)
+    {
+        string unpublishedDirectory = Path.Combine(customSongsDirectory, "UNPUBLISHED");
+        var maps = new List<MapZMetadata>();
+        if (!Directory.Exists(unpublishedDirectory))
+        {
+            return maps;
+        }
+
+        try
+        {
+            foreach (string filePath in Directory.GetFiles(unpublishedDirectory, "*.synth"))
+            {
+                TryReadMetadata(filePath, out int? metadataId, out string? hash);
+                int? id = metadataId ?? GetIdFromFileName(filePath);
+                maps.Add(new MapZMetadata(id ?? -1, hash ?? "", filePath));
+            }
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            ConsoleOutput.WriteLine(
+                $"Failed to read unpublished map IDs: {e.Message}",
+                ConsoleColor.Red,
+                isError: true);
+        }
+
+        return maps;
+    }
+
     private sealed class ArchiveFile
     {
         public int Id { get; init; }
@@ -107,7 +136,6 @@ internal static class ArchiveSummary
         }
 
         LogProgress(verbose, "Preparing summary report...");
-        PrintCurrentCounts(maps, files);
         PrintVersionSummary(customSongsDirectory, maps, plannedMoves, dryRun);
 
         var identifiedPaths = maps.Select(map => Path.GetFullPath(map.Path))
@@ -128,6 +156,7 @@ internal static class ArchiveSummary
         }
 
         LogProgress(verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
+        PrintCurrentCounts(maps, files);
     }
 
     private static List<(string Path, string Folder, bool IsCurrent)> EnumerateFiles(string customSongsDirectory)

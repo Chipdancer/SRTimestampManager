@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using SRTimestampLib.Models;
@@ -25,6 +26,16 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<MapZMetadata> localMapMetadata = new();
 
+        [JsonProperty]
+        private Dictionary<string, List<string>> songMarkersByFileName =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        [JsonProperty]
+        private HashSet<int> confirmedMissingApiMapIds = new();
+
+        [JsonProperty]
+        private HashSet<int> confirmedAvailableApiMapIds = new();
+
         /// <summary>
         /// Keep track of the last full fetch we did, to allow incremental updates.
         /// </summary>
@@ -32,6 +43,74 @@ namespace SRTimestampLib
         public long LastFetchTimestampSec { get; private set; }
         
         public List<MapZMetadata> GetLocalMapsCopy() => new(localMapMetadata);
+
+        public HashSet<int> GetConfirmedMissingApiMapIdsCopy() =>
+            new(confirmedMissingApiMapIds);
+
+        public bool IsApiMapConfirmedMissing(int id) =>
+            id > 0 && confirmedMissingApiMapIds.Contains(id);
+
+        public bool IsApiMapConfirmedAvailable(int id) =>
+            id > 0 && confirmedAvailableApiMapIds.Contains(id);
+
+        public bool SetApiMapAvailability(int id, bool isAvailable)
+        {
+            if (id <= 0)
+            {
+                return false;
+            }
+
+            bool changed;
+            if (isAvailable)
+            {
+                changed = confirmedMissingApiMapIds.Remove(id);
+                changed |= confirmedAvailableApiMapIds.Add(id);
+            }
+            else
+            {
+                changed = confirmedAvailableApiMapIds.Remove(id);
+                changed |= confirmedMissingApiMapIds.Add(id);
+            }
+            if (changed)
+            {
+                _isDirty = true;
+            }
+
+            return changed;
+        }
+
+        public bool SetSongMarkersForFileName(
+            string fileName,
+            IEnumerable<string> markers)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return false;
+            }
+
+            var existing = songMarkersByFileName.TryGetValue(fileName, out var cachedMarkers)
+                ? cachedMarkers
+                : new List<string>();
+            var updated = markers
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (existing.SequenceEqual(updated, StringComparer.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (updated.Count == 0)
+            {
+                songMarkersByFileName.Remove(fileName);
+            }
+            else
+            {
+                songMarkersByFileName[fileName] = updated;
+            }
+
+            _isDirty = true;
+            return true;
+        }
 
         public List<(MapZMetadata Existing, MapZMetadata Duplicate)> GetDuplicateHashConflictsCopy() =>
             new(_duplicateHashConflicts);
@@ -280,6 +359,19 @@ namespace SRTimestampLib
 
             if (localMapHashLookup.TryGetValue(mapMeta.hash, out var existingMap))
             {
+                if (existingMap.id == mapMeta.id &&
+                    IsPathWithinDirectory(mapMeta.FilePath, FileUtils.CustomSongsPath) &&
+                    !IsPathWithinDirectory(existingMap.FilePath, FileUtils.CustomSongsPath))
+                {
+                    if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
+                    {
+                        logger.DebugLog(
+                            $"Replaced database path '{existingMap.FilePath}' with '{mapMeta.FilePath}' " +
+                            $"for beatmap ID {mapMeta.id}.");
+                        return true;
+                    }
+                }
+
                 if (string.Equals(
                     Path.GetFileName(Path.GetDirectoryName(existingMap.FilePath)),
                     "OLD_VERSIONS",
@@ -340,6 +432,20 @@ namespace SRTimestampLib
             return true;
         }
 
+        private static bool IsPathWithinDirectory(string filePath, string directoryPath)
+        {
+            string fullDirectoryPath = Path.GetFullPath(directoryPath);
+            if (!fullDirectoryPath.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal) &&
+                !fullDirectoryPath.EndsWith(Path.AltDirectorySeparatorChar.ToString(), StringComparison.Ordinal))
+            {
+                fullDirectoryPath += Path.DirectorySeparatorChar;
+            }
+
+            return Path.GetFullPath(filePath).StartsWith(
+                fullDirectoryPath,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
         /// Remove maps that aren't in the list of hashes
         public void RemoveMissingHashes(HashSet<string> savedHashes)
         {
@@ -385,10 +491,6 @@ namespace SRTimestampLib
                 return false;
             }
 
-            if (logMessages)
-            {
-                logger.DebugLog("Loading database...");
-            }
             LocalDatabase? localDb = await FileUtils.ReadFileJson<LocalDatabase>(GetDbPath(), logger);
             if (localDb == null)
             {
@@ -398,6 +500,12 @@ namespace SRTimestampLib
 
             // Copy fields
             this.localMapMetadata = localDb.localMapMetadata;
+            this.songMarkersByFileName = new(
+                localDb.songMarkersByFileName ?? new Dictionary<string, List<string>>(),
+                StringComparer.OrdinalIgnoreCase);
+            this.confirmedMissingApiMapIds = new(localDb.confirmedMissingApiMapIds ?? new HashSet<int>());
+            this.confirmedAvailableApiMapIds = new(
+                localDb.confirmedAvailableApiMapIds ?? new HashSet<int>());
             this.LastFetchTimestampSec = localDb.LastFetchTimestampSec;
 
             this.localMapPathLookup.Clear();
@@ -416,7 +524,7 @@ namespace SRTimestampLib
             }
             if (logMessages)
             {
-                logger.DebugLog("DB loaded");
+                logger.DebugLog("Loading database... DB loaded");
             }
             return true;
         }

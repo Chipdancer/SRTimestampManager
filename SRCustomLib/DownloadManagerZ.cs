@@ -74,6 +74,52 @@ namespace SRCustomLib
             return lookup.Map;
         }
 
+        public async Task<HashSet<int>> GetConfirmedMissingMapIds(
+            IEnumerable<int> mapIds,
+            CancellationToken cancellationToken = default)
+        {
+            int[] ids = mapIds.Where(id => id > 0).Distinct().ToArray();
+            var missingIds = new HashSet<int>();
+            int completed = 0;
+            if (ids.Length == 0)
+            {
+                return missingIds;
+            }
+
+            void ReportAvailabilityProgress()
+            {
+                LogProgress($"Checking SynthRiderz availability: {completed}/{ids.Length} map ID(s)", 0);
+                LogProgress($"Confirmed missing: {missingIds.Count}", 1);
+            }
+
+            ReportAvailabilityProgress();
+            try
+            {
+                for (int offset = 0; offset < ids.Length; offset += PARALLEL_DOWNLOAD_LIMIT)
+                {
+                    var batch = ids.Skip(offset).Take(PARALLEL_DOWNLOAD_LIMIT);
+                    var results = await Task.WhenAll(batch.Select(async id =>
+                        (Id: id, Lookup: await LookupMapAvailability(id, cancellationToken))));
+                    foreach (var result in results)
+                    {
+                        if (result.Lookup.IsAvailable == false)
+                        {
+                            missingIds.Add(result.Id);
+                        }
+                    }
+
+                    completed += results.Length;
+                    ReportAvailabilityProgress();
+                }
+            }
+            finally
+            {
+                CompleteProgressLog();
+            }
+
+            return missingIds;
+        }
+
         private async Task<(MapItem? Map, bool? IsAvailable)> LookupMapAvailability(
             int id,
             CancellationToken cancellationToken)
@@ -149,6 +195,15 @@ namespace SRCustomLib
             }
 
             var availabilityById = new Dictionary<int, (MapItem? Map, bool? IsAvailable)>();
+            int processedConflicts = 0;
+            void ReportConflictProgress()
+            {
+                LogProgress(
+                    $"Checking duplicate-hash conflicts: {processedConflicts}/{conflicts.Count}",
+                    0);
+                LogProgress($"Distinct map IDs checked: {availabilityById.Count}", 1);
+            }
+
             async Task<(MapItem? Map, bool? IsAvailable)> GetAvailability(int id)
             {
                 if (id <= 0)
@@ -164,6 +219,7 @@ namespace SRCustomLib
             }
 
             bool databaseChanged = false;
+            ReportConflictProgress();
             foreach (var conflict in conflicts)
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -171,6 +227,8 @@ namespace SRCustomLib
                     break;
                 }
 
+                processedConflicts++;
+                ReportConflictProgress();
                 var existingAvailability = await GetAvailability(conflict.Existing.id);
                 var duplicateAvailability = await GetAvailability(conflict.Duplicate.id);
                 if (existingAvailability.IsAvailable == false && duplicateAvailability.IsAvailable == false)
@@ -273,6 +331,11 @@ namespace SRCustomLib
                 }
             }
 
+            LogProgress(
+                $"Checked {processedConflicts}/{conflicts.Count} duplicate-hash conflict(s)",
+                0);
+            CompleteProgressLog();
+
             if (databaseChanged && !await customFileManager.db.Save())
             {
                 logger.ErrorLog("Failed to save local database after archiving unavailable duplicate-hash maps");
@@ -303,14 +366,41 @@ namespace SRCustomLib
                 .Where(id => !apiCachedIds.Contains(id))
                 .ToList();
 
-            foreach (int id in unpublishedIds)
+            if (unpublishedIds.Count == 0)
             {
-                if (cancellationToken.IsCancellationRequested)
+                return;
+            }
+
+            int checkedIds = 0;
+            void ReportRefreshProgress()
+            {
+                LogProgress(
+                    $"Refreshing cached unpublished status: {checkedIds}/{unpublishedIds.Count} map ID(s)",
+                    0);
+            }
+
+            ReportRefreshProgress();
+            try
+            {
+                foreach (int id in unpublishedIds)
                 {
-                    return;
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    await GetMapById(id, cancellationToken);
+                    checkedIds++;
+                    ReportRefreshProgress();
                 }
 
-                await GetMapById(id, cancellationToken);
+                LogProgress(
+                    $"Rechecked publication status for {checkedIds}/{unpublishedIds.Count} map ID(s)",
+                    0);
+            }
+            finally
+            {
+                CompleteProgressLog();
             }
 
             if (unpublishedIds.Count > 0)
@@ -486,8 +576,29 @@ namespace SRCustomLib
                 int newMapsFound = mapsToDownload.Count;
                 logger.DebugLog($"{newMapsFound} new beatmaps found in ID range {firstId}-{lastId}");
 
-                int count = 1;
                 var downloadTasks = new Queue<Task<bool>>();
+                int completedDownloads = 0;
+                int failedDownloads = 0;
+                void ReportDownloadProgress()
+                {
+                    LogProgress(
+                        $"Downloading beatmaps: {completedDownloads}/{newMapsFound}",
+                        0);
+                    LogProgress($"Failed downloads: {failedDownloads}", 1);
+                }
+
+                async Task CompleteOldestDownload()
+                {
+                    if (!await downloadTasks.Dequeue())
+                    {
+                        failedDownloads++;
+                    }
+                    completedDownloads++;
+                    ReportDownloadProgress();
+                }
+
+                int count = 1;
+                ReportDownloadProgress();
                 foreach (MapItem map in mapsToDownload)
                 {
                     logger.DebugLog($"{count}/{mapsToDownload.Count}: {map.id} {map.title}");
@@ -496,14 +607,14 @@ namespace SRCustomLib
 
                     while (downloadTasks.Count > PARALLEL_DOWNLOAD_LIMIT)
                     {
-                        await downloadTasks.Dequeue();
+                        await CompleteOldestDownload();
                     }
 
                     if (count % 100 == 0)
                     {
                         while (downloadTasks.Count > 0)
                         {
-                            await downloadTasks.Dequeue();
+                            await CompleteOldestDownload();
                         }
                         await customFileManager.db.Save();
                     }
@@ -511,14 +622,17 @@ namespace SRCustomLib
 
                 while (downloadTasks.Count > 0)
                 {
-                    await downloadTasks.Dequeue();
+                    await CompleteOldestDownload();
                 }
 
                 await customFileManager.db.Save(true);
+                LogProgress("Beatmap downloads complete", 0);
+                CompleteProgressLog();
                 return new DownloadResult(true, newMapsFound);
             }
             catch (System.Exception e)
             {
+                CompleteProgressLog();
                 logger.ErrorLog($"Failed to download beatmap ID range: {e.Message}");
                 return DownloadResult.failure;
             }
@@ -1507,52 +1621,67 @@ namespace SRCustomLib
             int pageIndex = 1;
             int pageCount = 1;
 
-            do
+            try
             {
-                var idRange = new JObject(
-                    new JProperty("id",
-                        new JObject(
-                            new JProperty("$gte", firstId),
-                            new JProperty("$lte", lastId)
+                do
+                {
+                    LogProgress($"Retrieving beatmap ID range: page {pageIndex}", 0);
+                    var idRange = new JObject(
+                        new JProperty("id",
+                            new JObject(
+                                new JProperty("$gte", firstId),
+                                new JProperty("$lte", lastId)
+                            )
                         )
-                    )
-                );
-                var searchFilter = new JObject(
-                    new JProperty("$and",
-                        new JArray(idRange)
-                    )
-                );
+                    );
+                    var searchFilter = new JObject(
+                        new JProperty("$and",
+                            new JArray(idRange)
+                        )
+                    );
 
-                string request = $"{MapPageUrl}?sort=id,DESC&limit={pageSize}&page={pageIndex}&s={searchFilter.ToString(Formatting.None)}";
-                string? rawPage = await HttpUtils.Instance.GetStringAsync(new Uri(request), GET_PAGE_TIMEOUT_SEC, logger, cancellationToken);
-                if (string.IsNullOrEmpty(rawPage))
-                {
-                    logger.ErrorLog($"Failed to get beatmap ID range page {pageIndex}");
-                    return null;
-                }
-
-                try
-                {
-                    MapPage? page = JsonConvert.DeserializeObject<MapPage>(rawPage);
-                    if (page == null)
+                    string request = $"{MapPageUrl}?sort=id,DESC&limit={pageSize}&page={pageIndex}&s={searchFilter.ToString(Formatting.None)}";
+                    string? rawPage = await HttpUtils.Instance.GetStringAsync(new Uri(request), GET_PAGE_TIMEOUT_SEC, logger, cancellationToken);
+                    if (string.IsNullOrEmpty(rawPage))
                     {
+                        logger.ErrorLog($"Failed to get beatmap ID range page {pageIndex}");
                         return null;
                     }
 
-                    maps.AddRange(page.data);
-                    CacheApiMaps(page.data);
-                    pageCount = page.pagecount > 0 ? page.pagecount : 1;
-                    pageIndex++;
-                }
-                catch (System.Exception e)
-                {
-                    logger.ErrorLog($"Failed to deserialize beatmap ID range page: {e.Message}");
-                    return null;
-                }
-            }
-            while (pageIndex <= pageCount && !cancellationToken.IsCancellationRequested);
+                    try
+                    {
+                        MapPage? page = JsonConvert.DeserializeObject<MapPage>(rawPage);
+                        if (page == null)
+                        {
+                            return null;
+                        }
 
-            return maps;
+                        maps.AddRange(page.data);
+                        CacheApiMaps(page.data);
+                        pageCount = page.pagecount > 0 ? page.pagecount : 1;
+                        LogProgress(
+                            $"Retrieved beatmap ID range page {pageIndex}/{pageCount} ({maps.Count} map(s))",
+                            1);
+                        pageIndex++;
+                    }
+                    catch (System.Exception e)
+                    {
+                        logger.ErrorLog($"Failed to deserialize beatmap ID range page: {e.Message}");
+                        return null;
+                    }
+                }
+                while (pageIndex <= pageCount && !cancellationToken.IsCancellationRequested);
+
+                string result = cancellationToken.IsCancellationRequested
+                    ? $"Stopped retrieving after {maps.Count} map(s)"
+                    : $"Retrieved {maps.Count} map(s) in the requested ID range";
+                LogProgress(result, 0);
+                return maps;
+            }
+            finally
+            {
+                CompleteProgressLog();
+            }
         }
 
         /// <summary>
@@ -1884,13 +2013,22 @@ namespace SRCustomLib
                 logger.DebugLog("Fixing local files...");
                 var notFoundLocally = 0;
                 var numProcessed = 0;
+                var numScanned = 0;
+                LogProgress($"Applying timestamp updates: 0/{mapsFromZ.Count} map(s)", 0);
                 foreach (var mapFromZ in mapsFromZ)
                 {
+                    numScanned++;
                     var localMetadata = string.IsNullOrEmpty(mapFromZ.hash) ? null : customFileManager.db.GetFromHash(mapFromZ.hash);
                     if (localMetadata == null || string.IsNullOrEmpty(localMetadata.FilePath))
                     {
                         notFoundLocally++;
-                        // logger.DebugLog($"Map id {mapFromZ.id} not found locally, skipping");
+                        if (numScanned % 100 == 0 || numScanned == mapsFromZ.Count)
+                        {
+                            LogProgress(
+                                $"Applying timestamp updates: {numScanned}/{mapsFromZ.Count} map(s)",
+                                0);
+                            LogProgress($"Updated local timestamps: {numProcessed}", 1);
+                        }
                         continue;
                     }
 
@@ -1921,12 +2059,17 @@ namespace SRCustomLib
                     }
 
                     // Let user know work is happening
-                    if (numProcessed % 100 == 0)
+                    if (numScanned % 100 == 0 || numScanned == mapsFromZ.Count)
                     {
-                        logger.DebugLog($"  Processed {numProcessed}/{mapsFromZ.Count}");
+                        LogProgress(
+                            $"Applying timestamp updates: {numScanned}/{mapsFromZ.Count} map(s)",
+                            0);
+                        LogProgress($"Updated local timestamps: {numProcessed}", 1);
                     }
                 }
 
+                LogProgress($"Updated timestamps for {numProcessed} local map(s)", 0);
+                CompleteProgressLog();
                 logger.DebugLog($"{notFoundLocally} files from Z not found locally and skipped");
                 logger.DebugLog("Finished correcting timestamps");
 
@@ -1934,6 +2077,7 @@ namespace SRCustomLib
             }
             catch (Exception e)
             {
+                CompleteProgressLog();
                 logger.ErrorLog("Failed to fix timestamps: " + e.Message);
                 return false;
             }

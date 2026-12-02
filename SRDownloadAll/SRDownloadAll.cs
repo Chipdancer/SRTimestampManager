@@ -1,5 +1,6 @@
 ﻿using SRCustomLib;
 using SRTimestampLib;
+using SRTimestampLib.Models;
 using System.Text.RegularExpressions;
 
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
@@ -26,6 +27,7 @@ class SRDownloadAll
         bool archiveDuplicateDrafts = true;
         bool archiveOptionSpecified = false;
         bool forceProbe = false;
+        bool forceSummaryRefresh = false;
         bool skipBeatSaberConvert = false;
         bool skipAutomapper = false;
         bool hasStartId = false;
@@ -62,6 +64,10 @@ class SRDownloadAll
             else if (arg.Equals("--force-probe", StringComparison.OrdinalIgnoreCase))
             {
                 forceProbe = true;
+            }
+            else if (arg.Equals("--force", StringComparison.OrdinalIgnoreCase))
+            {
+                forceSummaryRefresh = true;
             }
             else if (arg.Equals("--skip-converts", StringComparison.OrdinalIgnoreCase))
             {
@@ -118,6 +124,7 @@ class SRDownloadAll
 
         if (invalidArguments ||
             ((hasStartId || ignoreDrafts || archiveOptionSpecified || forceProbe) && !downloadAllBeatmaps) ||
+            (forceSummaryRefresh && !summary) ||
             (publishedMapPeriod != null && downloadAllBeatmaps) ||
             (summary && (downloadAllBeatmaps || ignoreDrafts || archiveOptionSpecified || forceProbe ||
                          skipBeatSaberConvert || skipAutomapper || hasStartId || publishedMapPeriod != null ||
@@ -162,6 +169,30 @@ class SRDownloadAll
         if (summary)
         {
             await customFileManager.db.LoadExisting(logMessages: verbose);
+            var unpublishedMaps = ArchiveSummary.GetUnpublishedMaps(FileUtils.CustomSongsPath);
+            var missingApiMapIds = new HashSet<int>();
+            if (forceSummaryRefresh)
+            {
+                var summaryZRepo = new DownloadManagerZ(logger, customFileManager);
+                var mapIdsToCheck = customFileManager.db.GetLocalMapsCopy()
+                    .Where(map => map.id > 0 && map.HasApiStatus && !map.Published)
+                    .Select(map => map.id)
+                    .Concat(customFileManager.db.GetConfirmedMissingApiMapIdsCopy())
+                    .Concat(customFileManager.GetDraftTrackMapIds())
+                    .Concat(unpublishedMaps.Select(map => map.id))
+                    .Where(id => id > 0);
+                int[] mapIds = mapIdsToCheck.Distinct().ToArray();
+                missingApiMapIds = await summaryZRepo.GetConfirmedMissingMapIds(mapIds);
+                WriteInfo(
+                    $"Checked SynthRiderz availability for {mapIds.Length} map ID(s); " +
+                    $"{missingApiMapIds.Count} confirmed missing.");
+                WriteSuccess("Done checking SynthRiderz availability.");
+            }
+            await customFileManager.UpdateSynthDBMapSongNames(
+                customFileManager.GetCachedApiMapMetadata(),
+                updateAllMaps: true,
+                unpublishedMaps: unpublishedMaps,
+                confirmedMissingApiMapIds: missingApiMapIds);
             await ArchiveSummary.Print(FileUtils.CustomSongsPath, customFileManager.db, dryRun, verbose);
             return;
         }
@@ -251,6 +282,23 @@ class SRDownloadAll
             result = await mapRepo.TryDownloadWithFallbacks(cutoffTimeUtc, null, cancellationToken);
         }
 
+        List<MapZMetadata>? unpublishedMapsForMarkers = null;
+        var confirmedMissingApiMapIds = new HashSet<int>();
+        if (downloadAllBeatmaps && !dryRun)
+        {
+            unpublishedMapsForMarkers = ArchiveSummary.GetUnpublishedMaps(FileUtils.CustomSongsPath);
+            var mapIdsToCheck = customFileManager.GetDraftTrackMapIds()
+                .Concat(unpublishedMapsForMarkers.Select(map => map.id))
+                .Where(id => id > 0);
+            int[] mapIds = mapIdsToCheck.Distinct().ToArray();
+            confirmedMissingApiMapIds =
+                await zRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
+            WriteInfo(
+                $"Checked SynthRiderz availability for {mapIds.Length} map ID(s); " +
+                $"{confirmedMissingApiMapIds.Count} confirmed missing.");
+            WriteSuccess("Done checking SynthRiderz availability.");
+        }
+
         // The published-at listing contains newly published status changes; avoid re-fetching every cached unpublished ID.
         var apiMaps = customFileManager.GetCachedApiMapMetadata();
         if (!verbose && apiMaps.Count > 0)
@@ -290,7 +338,11 @@ class SRDownloadAll
             apiMaps,
             useArchiveFallback: true,
             filePathsToUpdate: updateExistingTimestamps ? null : newlyAddedMapPaths);
-        await customFileManager.UpdateSynthDBMapSongNames(apiMaps);
+        await customFileManager.UpdateSynthDBMapSongNames(
+            apiMaps,
+            updateAllMaps: downloadAllBeatmaps,
+            unpublishedMaps: unpublishedMapsForMarkers,
+            confirmedMissingApiMapIds: confirmedMissingApiMapIds);
 
         if (result.Success && !dryRun)
         {
@@ -376,8 +428,10 @@ class SRDownloadAll
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Other options", ConsoleColor.Cyan);
-        WriteHelpLine("--summary [--dry-run]");
-        WriteHelpLine("  Reconcile archives and show the installed-map inventory; --dry-run previews changes.");
+        WriteHelpLine("--summary [--force] [--dry-run]");
+        WriteHelpLine("  Reconcile archives and show the installed-map inventory; unpublished status uses the local cache.");
+        WriteHelpLine("  --force rechecks cached unpublished, DRAFT, and UNPUBLISHED-folder IDs against SynthRiderz.com.");
+        WriteHelpLine("  --dry-run previews changes.");
         WriteHelpLine("--dry-run");
         WriteHelpLine("  Preview API results without changing files, SynthDB, or caches.");
         WriteHelpLine("--update-existing-timestamps");
