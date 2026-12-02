@@ -7,8 +7,9 @@
         <Title>SRCustomLib</Title>
         <Authors>bookdude13</Authors>
         <RepositoryUrl>https://github.com/bookdude13/SRTimestampManager</RepositoryUrl>
-        <AssemblyVersion>1.0.0</AssemblyVersion>
-        <FileVersion>1.0.0</FileVersion>
+        <Version>1.5.0</Version>
+        <AssemblyVersion>1.5.0</AssemblyVersion>
+        <FileVersion>1.5.0</FileVersion>
         <SignAssembly>False</SignAssembly>
         <PublishTrimmed>False</PublishTrimmed>
     </PropertyGroup>
