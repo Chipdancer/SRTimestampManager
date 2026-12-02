@@ -36,7 +36,13 @@ namespace SRCustomLib
         /// <param name="includedDifficulties"></param>
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
-        public override async Task<MapPage?> GetMapPage(int pageSize, int pageIndex, DateTimeOffset sinceTime, List<string>? includedDifficulties, CancellationToken cancellationToken = default)
+        public override async Task<MapPage?> GetMapPage(
+            int pageSize,
+            int pageIndex,
+            DateTimeOffset sinceTime,
+            List<string>? includedDifficulties,
+            CancellationToken cancellationToken = default,
+            bool applyMapFilters = true)
         {
             var apiEndpoint = MapPageUrl;
             var sort = "published_at,DESC";

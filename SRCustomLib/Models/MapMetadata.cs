@@ -29,6 +29,8 @@ namespace SRCustomLib.Models
         public string? SongArtist { get; set; }
         public string? Duration { get; set; }
         public string? Mapper { get; set; }
+        public bool BeatSaberConvert { get; set; }
+        public bool Automapper { get; set; }
         public long PublishedAtTimestampSec { get; set; }
         public List<string>? SupportedDifficulties { get; set; }
 
@@ -43,6 +45,8 @@ namespace SRCustomLib.Models
                 Mapper = mapItem.mapper,
                 Duration = mapItem.duration,
                 SongArtist = mapItem.artist,
+                BeatSaberConvert = mapItem.beat_saber_convert,
+                Automapper = mapItem.automapper,
                 PublishedAtTimestampSec = (long)(publishedAtTime - DateTime.UnixEpoch).TotalSeconds,
                 SupportedDifficulties = (mapItem.difficulties ?? Array.Empty<string>()).Where(diff => !string.IsNullOrEmpty(diff)).ToList(),
             };

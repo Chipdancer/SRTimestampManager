@@ -132,6 +132,12 @@ namespace SRCustomLib
                     continue;
                 }
 
+                if (_customFileManager.ShouldSkipMap(mapMetadata.BeatSaberConvert, mapMetadata.Automapper))
+                {
+                    _logger.DebugLog($"Skipping {fileName} due to map-type filters");
+                    continue;
+                }
+
                 // If we already have a local copy, don't download again (TODO check hash?)
                 if (!string.IsNullOrEmpty(mapMetadata.DownloadedPath) && File.Exists(mapMetadata.DownloadedPath))
                 {
@@ -311,7 +317,8 @@ namespace SRCustomLib
                 await _customFileManager.ApplyLocalMappings(await _customFileManager.GetLocalTimestampMappings());
         
                 // Update the actual SR database as well, for faster game import (and ensured accuracy)
-                await _customFileManager.UpdateSynthDBTimestamps();            
+                await _customFileManager.UpdateSynthDBTimestamps(
+                    filePathsToUpdate: _customFileManager.GetNewlyAddedMapPaths());
             }
 
             return downloadedMaps;
@@ -491,10 +498,9 @@ namespace SRCustomLib
                 }
             }
 
-            _logger.DebugLog($"Processed {numFiles}/{numFiles}");
             await _mapMetadataRepo.PersistCache();
 
-            _logger.DebugLog($"Done processing files");
+            _logger.DebugLog($"Processed {numFiles}/{numFiles}; done processing files.");
         }
 
         /// <summary>

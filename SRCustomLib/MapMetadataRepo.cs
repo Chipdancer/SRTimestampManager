@@ -23,9 +23,9 @@ namespace SRCustomLib
         private const string GET_MAP_METADATA_URL_SYN = "https://api.synplicity.live/beatmaps";
 
 #if UNITY_6000_2_OR_NEWER
-        private const string METADATA_CACHE_FILE = "map_metadata.json";
+        private const string METADATA_CACHE_FILE = "map_metadata_v2.json";
 #else
-        private const string METADATA_CACHE_FILE = "map_metadata.memorypack";
+        private const string METADATA_CACHE_FILE = "map_metadata_v2.memorypack";
 #endif
 
         private const bool USE_Z = true;

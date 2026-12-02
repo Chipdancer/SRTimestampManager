@@ -9,6 +9,19 @@ namespace SRTimestampFixerFakeTimes
     {
         static async Task Main(string[] args)
         {
+            if (args.Any(IsHelpOption))
+            {
+                PrintHelp();
+                return;
+            }
+
+            if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
+            {
+                Console.Error.WriteLine("Invalid arguments.");
+                PrintHelp();
+                return;
+            }
+
             var logger = new SRLogHandler();
             
             // If we have an override for the synth directory, use that
@@ -35,6 +48,22 @@ namespace SRTimestampFixerFakeTimes
             customFileManager.ApplyTimestampsFromIds();
 
             await customFileManager.UpdateSynthDBTimestamps();
+        }
+
+        private static bool IsHelpOption(string arg) =>
+            arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
+            arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
+            arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+
+        private static void PrintHelp()
+        {
+            Console.WriteLine("SRTimestampFixerFakeTimes - set ordered fake timestamps from beatmap IDs.");
+            Console.WriteLine();
+            Console.WriteLine("Usage: SRTimestampFixerFakeTimes [SynthRidersUC-directory]");
+            Console.WriteLine("       SRTimestampFixerFakeTimes --help | -h | /?");
+            Console.WriteLine();
+            Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
+            Console.WriteLine("This legacy workaround skips songs whose filename starts with DRAFT.");
         }
     }
 #endif

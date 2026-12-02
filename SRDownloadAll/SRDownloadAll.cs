@@ -1,5 +1,6 @@
 ﻿using SRCustomLib;
 using SRTimestampLib;
+using System.Text.RegularExpressions;
 
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
 namespace SRDownloadAll;
@@ -9,15 +10,135 @@ namespace SRDownloadAll;
 /// </summary>
 class SRDownloadAll
 {
+    private static readonly Regex HelpTokenRegex =
+        new(@"--[A-Za-z0-9-]+|-h|/\?|<[^>]+>|\[(?:SynthRidersUC-directory|options)\]", RegexOptions.Compiled);
+
     static async Task Main(string[] args)
     {
+        if (args.Any(IsHelpOption))
+        {
+            PrintHelp();
+            return;
+        }
+
+        bool downloadAllBeatmaps = false;
+        bool ignoreDrafts = false;
+        bool archiveDuplicateDrafts = true;
+        bool archiveOptionSpecified = false;
+        bool forceProbe = false;
+        bool skipBeatSaberConvert = false;
+        bool skipAutomapper = false;
+        bool hasStartId = false;
+        bool summary = false;
+        bool dryRun = false;
+        bool updateExistingTimestamps = false;
+        bool verbose = false;
+        string? publishedMapPeriod = null;
+        int startId = 1;
+        string? synthDir = null;
+        bool invalidArguments = false;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg.Equals("--all-beatmaps", StringComparison.OrdinalIgnoreCase))
+            {
+                downloadAllBeatmaps = true;
+            }
+            else if (arg.Equals("--ignore-drafts", StringComparison.OrdinalIgnoreCase))
+            {
+                ignoreDrafts = true;
+            }
+            else if (arg.Equals("--archive-duplicate-drafts", StringComparison.OrdinalIgnoreCase))
+            {
+                archiveDuplicateDrafts = true;
+                archiveOptionSpecified = true;
+            }
+            else if (arg.Equals("--delete-duplicate-drafts", StringComparison.OrdinalIgnoreCase))
+            {
+                archiveDuplicateDrafts = false;
+                archiveOptionSpecified = true;
+            }
+            else if (arg.Equals("--force-probe", StringComparison.OrdinalIgnoreCase))
+            {
+                forceProbe = true;
+            }
+            else if (arg.Equals("--skip-converts", StringComparison.OrdinalIgnoreCase))
+            {
+                skipBeatSaberConvert = true;
+            }
+            else if (arg.Equals("--skip-automapper", StringComparison.OrdinalIgnoreCase))
+            {
+                skipAutomapper = true;
+            }
+            else if (arg.Equals("--summary", StringComparison.OrdinalIgnoreCase))
+            {
+                summary = true;
+            }
+            else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
+            {
+                dryRun = true;
+            }
+            else if (arg.Equals("--update-existing-timestamps", StringComparison.OrdinalIgnoreCase))
+            {
+                updateExistingTimestamps = true;
+            }
+            else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
+            {
+                verbose = true;
+            }
+            else if (IsPublishedMapPeriodOption(arg))
+            {
+                if (publishedMapPeriod != null)
+                {
+                    invalidArguments = true;
+                    break;
+                }
+                publishedMapPeriod = arg.ToLowerInvariant();
+            }
+            else if (arg.Equals("--start-id", StringComparison.OrdinalIgnoreCase))
+            {
+                if (hasStartId || i + 1 >= args.Length || !int.TryParse(args[++i], out startId) || startId < 1)
+                {
+                    invalidArguments = true;
+                    break;
+                }
+                hasStartId = true;
+            }
+            else if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
+            {
+                invalidArguments = true;
+                break;
+            }
+            else
+            {
+                synthDir = arg;
+            }
+        }
+
+        if (invalidArguments ||
+            ((hasStartId || ignoreDrafts || archiveOptionSpecified || forceProbe) && !downloadAllBeatmaps) ||
+            (publishedMapPeriod != null && downloadAllBeatmaps) ||
+            (summary && (downloadAllBeatmaps || ignoreDrafts || archiveOptionSpecified || forceProbe ||
+                         skipBeatSaberConvert || skipAutomapper || hasStartId || publishedMapPeriod != null ||
+                         updateExistingTimestamps)) ||
+            (args.Contains("--archive-duplicate-drafts", StringComparer.OrdinalIgnoreCase) &&
+             args.Contains("--delete-duplicate-drafts", StringComparer.OrdinalIgnoreCase)))
+        {
+            WriteError("Invalid arguments.");
+            PrintHelp();
+            return;
+        }
+
         var runStartTime = DateTime.UtcNow;
         
         // If we have an override for the synth directory, use that
-        if (args.Length > 0)
+        if (synthDir != null)
         {
-            var synthDir = args[0];
-            Debug.Log($"Override synth dir is '{synthDir}'");
+            if (!summary)
+            {
+                Debug.Log($"Override synth dir is '{synthDir}'");
+            }
             if (!Directory.Exists(synthDir))
             {
                 Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");
@@ -26,28 +147,270 @@ class SRDownloadAll
 
             FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
         }
-        
+
         var logger = new SRLogHandler();
+        logger.Verbose = verbose;
+        if (dryRun && !summary)
+        {
+            WriteWarning("Dry run: checking APIs without downloading files or changing local data.");
+        }
         var customFileManager = new CustomFileManager(logger);
+        customFileManager.SkipBeatSaberConvert = skipBeatSaberConvert;
+        customFileManager.SkipAutomapper = skipAutomapper;
+        customFileManager.DryRun = dryRun;
+
+        if (summary)
+        {
+            await customFileManager.db.LoadExisting(logMessages: verbose);
+            await ArchiveSummary.Print(FileUtils.CustomSongsPath, customFileManager.db, dryRun, verbose);
+            return;
+        }
 
         var mapRepo = new MapRepo(logger, useZ: true, useSyn: true, useTorrent: true, customFileManager);
 
-        // Init knowledge of local map files
-        await mapRepo.Initialize();
-
-        // Download all missing songs (for now)
-        // var lastStartTimeSec = 1738453212L;
-        var lastStartTimeSec = customFileManager.db.LastFetchTimestampSec;
-        logger.DebugLog($"Last fetched time is {lastStartTimeSec}");
-        
-        // Downloading all; use ridiculously early time as our start
-        var result = await mapRepo.TryDownloadWithFallbacks(DateTime.UnixEpoch, null, CancellationToken.None);
-        if (result.Success)
+        if (dryRun)
         {
-            logger.DebugLog($"Downloaded {result.NewMapsFound} new maps");
+            if (!verbose)
+            {
+                WriteInfo("Loading local beatmap database...");
+            }
+            await customFileManager.db.LoadExisting();
+        }
+        else
+        {
+            if (!verbose)
+            {
+                WriteInfo("Scanning installed beatmaps...");
+            }
+            // Init knowledge of local map files
+            await mapRepo.Initialize();
+        }
+
+        var cancellationToken = CancellationToken.None;
+        var zRepo = new DownloadManagerZ(logger, customFileManager);
+        DownloadResult result;
+
+        if (downloadAllBeatmaps)
+        {
+            if (!verbose)
+            {
+                WriteInfo("Checking the latest published beatmap ID...");
+            }
+            var latestPublishedBeatmapId = await zRepo.GetLatestPublishedBeatmapId(cancellationToken);
+            if (latestPublishedBeatmapId.HasValue)
+            {
+                int lastCandidateId = latestPublishedBeatmapId.Value + 1000;
+                if (startId > lastCandidateId)
+                {
+                    logger.ErrorLog($"Start ID {startId} is beyond the scan end ID {lastCandidateId}");
+                    result = DownloadResult.failure;
+                }
+                else
+                {
+                    if (!verbose)
+                    {
+                        WriteInfo($"Checking beatmap IDs {startId}-{lastCandidateId}...");
+                    }
+                    else
+                    {
+                        logger.DebugLog($"Probing beatmap download IDs {startId}-{lastCandidateId}");
+                    }
+                    result = await zRepo.DownloadBeatmapsByIdWalk(
+                        startId,
+                        lastCandidateId,
+                        latestPublishedBeatmapId.Value,
+                        cancellationToken,
+                        ignoreDrafts,
+                        forceProbe);
+                }
+            }
+            else
+            {
+                result = DownloadResult.failure;
+            }
+        }
+        else
+        {
+            DateTime cutoffTimeUtc = publishedMapPeriod switch
+            {
+                "--last-week" => DateTime.UtcNow.AddDays(-7),
+                "--last-month" => DateTime.UtcNow.AddMonths(-1),
+                "--last-3months" => DateTime.UtcNow.AddMonths(-3),
+                "--last-year" => DateTime.UtcNow.AddYears(-1),
+                "--all-time" => DateTime.UnixEpoch,
+                _ => GetIncrementalCutoff(customFileManager.db.GetLastDownloadedTime())
+            };
+            if (!verbose)
+            {
+                WriteInfo($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
+            }
+            else
+            {
+                logger.DebugLog($"Downloading published beatmaps since {cutoffTimeUtc:O} through the listing APIs");
+            }
+            result = await mapRepo.TryDownloadWithFallbacks(cutoffTimeUtc, null, cancellationToken);
+        }
+
+        // The published-at listing contains newly published status changes; avoid re-fetching every cached unpublished ID.
+        var apiMaps = customFileManager.GetCachedApiMapMetadata();
+        if (!verbose && apiMaps.Count > 0)
+        {
+            WriteInfo($"Processing metadata for {apiMaps.Count} beatmap(s)...");
+        }
+        await zRepo.ResolveDuplicateHashConflicts(cancellationToken);
+        await zRepo.ArchiveSupersededInstalledVersions(apiMaps);
+        await zRepo.SyncUnpublishedCopies(apiMaps);
+        if (downloadAllBeatmaps)
+        {
+            var draftDuplicates = zRepo.FindDownloadedDraftsWithPublishedMatches(apiMaps);
+            foreach (var duplicate in draftDuplicates)
+            {
+                logger.DebugLog(
+                    $"Downloaded draft ID {duplicate.Draft.id} '{duplicate.Draft.title}' by {duplicate.Draft.mapper} " +
+                    $"also matches published ID {duplicate.Published.id} '{duplicate.Published.title}'.");
+            }
+            logger.DebugLog($"Found {draftDuplicates.Count} downloaded draft beatmap(s) matching a published ID by title, artist, and mapper");
+            await zRepo.RemoveDownloadedDraftDuplicates(draftDuplicates, archiveDuplicateDrafts);
+        }
+        if (apiMaps.Count > 0)
+        {
+            zRepo.RemoveIdenticalArchivedVersions();
+        }
+
+        string[] newlyAddedMapPaths = customFileManager.GetNewlyAddedMapPaths();
+        if (!verbose && updateExistingTimestamps)
+        {
+            WriteInfo("Checking timestamps for installed beatmaps...");
+        }
+        else if (!verbose && newlyAddedMapPaths.Length > 0)
+        {
+            WriteInfo($"Updating timestamps for {newlyAddedMapPaths.Length} new beatmap(s)...");
+        }
+        await customFileManager.UpdateSynthDBTimestamps(
+            apiMaps,
+            useArchiveFallback: true,
+            filePathsToUpdate: updateExistingTimestamps ? null : newlyAddedMapPaths);
+        await customFileManager.UpdateSynthDBMapSongNames(apiMaps);
+
+        if (result.Success && !dryRun)
+        {
+            if (verbose)
+            {
+                logger.DebugLog($"Downloaded {result.NewMapsFound} new maps");
+            }
             customFileManager.db.SetLastDownloadedTime(runStartTime);
             await customFileManager.db.Save();
         }
+
+        if (result.Success && dryRun)
+        {
+            string message = $"Dry run complete: {result.NewMapsFound} map(s) would be downloaded.";
+            if (verbose)
+            {
+                logger.DebugLog(message);
+            }
+            else
+            {
+                WriteSuccess(message);
+            }
+        }
+
+        if (!verbose)
+        {
+            if (!result.Success)
+            {
+                WriteError("Run did not complete successfully. Review the errors above.");
+            }
+            else if (!dryRun && result.NewMapsFound == 0)
+            {
+                WriteSuccess("Update complete: no new maps found.");
+            }
+            else if (!dryRun)
+            {
+                WriteSuccess($"Update complete: {result.NewMapsFound} new map(s) found.");
+            }
+        }
     }
+
+    private static bool IsHelpOption(string arg) =>
+        arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPublishedMapPeriodOption(string arg) =>
+        arg.Equals("--last-week", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("--last-month", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("--last-3months", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("--last-year", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("--all-time", StringComparison.OrdinalIgnoreCase);
+
+    private static DateTime GetIncrementalCutoff(DateTime lastDownloadedTimeUtc) =>
+        lastDownloadedTimeUtc > DateTime.UnixEpoch
+            ? lastDownloadedTimeUtc.AddSeconds(-1)
+            : DateTime.UnixEpoch;
+
+    private static void PrintHelp()
+    {
+        ConsoleOutput.WriteLine("SRDownloadAll - download available custom beatmaps.", ConsoleColor.Cyan);
+        Console.WriteLine();
+        ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
+        WriteHelpLine("  SRDownloadAll [SynthRidersUC-directory] [options]");
+        WriteHelpLine("  SRDownloadAll --help | -h | /?");
+        Console.WriteLine();
+
+        WriteHelpLine("[SynthRidersUC-directory]");
+        WriteHelpLine("  Defaults to the standard Synth Riders custom content directory.");
+        Console.WriteLine();
+
+        ConsoleOutput.WriteLine("Download selection", ConsoleColor.Cyan);
+        WriteHelpLine("--last-week | --last-month | --last-3months | --last-year | --all-time");
+        WriteHelpLine("  Download published maps from a time period (choose one). Default: since the last successful run.");
+        WriteHelpLine("--all-beatmaps [--start-id <id>] [--ignore-drafts] [--force-probe]");
+        WriteHelpLine("  Probe beatmap IDs from <id> (default 1) through 1,000 past the latest published ID.");
+        WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts skips DRAFT- files.");
+        WriteHelpLine("--skip-converts, --skip-automapper");
+        WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
+        Console.WriteLine();
+
+        ConsoleOutput.WriteLine("Other options", ConsoleColor.Cyan);
+        WriteHelpLine("--summary [--dry-run]");
+        WriteHelpLine("  Reconcile archives and show the installed-map inventory; --dry-run previews changes.");
+        WriteHelpLine("--dry-run");
+        WriteHelpLine("  Preview API results without changing files, SynthDB, or caches.");
+        WriteHelpLine("--update-existing-timestamps");
+        WriteHelpLine("  Check timestamps for all installed maps (normally only new maps are checked).");
+        WriteHelpLine("--archive-duplicate-drafts | --delete-duplicate-drafts");
+        WriteHelpLine("  For --all-beatmaps, archive duplicate drafts by default or delete them.");
+        WriteHelpLine("--verbose");
+        WriteHelpLine("  Show detailed processing and request logs.");
+    }
+
+    private static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray)
+    {
+        int start = 0;
+        foreach (Match match in HelpTokenRegex.Matches(text))
+        {
+            ConsoleOutput.Write(text.Substring(start, match.Index - start), defaultColor);
+            ConsoleOutput.Write(match.Value, match.Value.StartsWith("<", StringComparison.Ordinal) ||
+                match.Value.StartsWith("[", StringComparison.Ordinal)
+                ? ConsoleColor.Yellow
+                : ConsoleColor.Cyan);
+            start = match.Index + match.Length;
+        }
+
+        ConsoleOutput.WriteLine(text.Substring(start), defaultColor);
+    }
+
+    private static void WriteInfo(string message) =>
+        ConsoleOutput.WriteLine(message, ConsoleColor.Cyan);
+
+    private static void WriteSuccess(string message) =>
+        ConsoleOutput.WriteLine(message, ConsoleColor.Green);
+
+    private static void WriteWarning(string message) =>
+        ConsoleOutput.WriteLine(message, ConsoleColor.Yellow);
+
+    private static void WriteError(string message) =>
+        ConsoleOutput.WriteLine(message, ConsoleColor.Red, isError: true);
 }
 #endif

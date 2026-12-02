@@ -1,0 +1,658 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+
+namespace SRDownloadAll;
+
+internal static class ArchiveSummary
+{
+    private const string MetadataFileName = "synthriderz.meta.json";
+
+    private sealed class ArchiveFile
+    {
+        public int Id { get; init; }
+        public string Path { get; init; } = "";
+        public string Folder { get; init; } = "";
+        public string VersionKey { get; init; } = "";
+        public bool IsCurrent { get; init; }
+        public bool HasZMetadata { get; init; }
+        public bool HasApiStatus { get; init; }
+        public bool Published { get; init; }
+        public bool BeatSaberConvert { get; init; }
+        public bool Automapper { get; init; }
+        public bool IsDraft { get; init; }
+        public int VersionNumber { get; init; }
+        public long LastWriteUtcTicks { get; init; }
+    }
+
+    private sealed class VersionGroup
+    {
+        public List<ArchiveFile> Files { get; init; } = new();
+        public int LocationPriority { get; init; }
+        public int VersionNumber { get; init; }
+        public long LastWriteUtcTicks { get; init; }
+    }
+
+    public static async Task Print(string customSongsDirectory, LocalDatabase localDb, bool dryRun, bool verbose)
+    {
+        var totalTimer = Stopwatch.StartNew();
+        if (!Directory.Exists(customSongsDirectory))
+        {
+            ConsoleOutput.WriteLine($"Custom songs directory not found: {customSongsDirectory}", ConsoleColor.Red, isError: true);
+            return;
+        }
+
+        if (dryRun)
+        {
+            ConsoleOutput.WriteLine("Dry run: previewing archive cleanup without changing files or database/cache.", ConsoleColor.Yellow);
+        }
+
+        List<(string Path, string Folder, bool IsCurrent)> files;
+        try
+        {
+            LogProgress(verbose, "Enumerating CustomSongs and archive folders...");
+            files = EnumerateFiles(customSongsDirectory);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            ConsoleOutput.WriteLine($"Failed to enumerate archive summary files: {e.Message}", ConsoleColor.Red, isError: true);
+            return;
+        }
+
+        LogProgress(verbose, $"Found {files.Count:N0} map files. Reading metadata...");
+        var maps = BuildArchiveFiles(files, localDb, verbose);
+        LogProgress(verbose, $"Read {maps.Count:N0} identifiable map records.");
+        var plannedMoves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        LogProgress(verbose, "Checking for duplicate current versions...");
+        bool databaseChanged = ReconcileCurrentVersions(
+            customSongsDirectory,
+            maps,
+            localDb,
+            dryRun,
+            plannedMoves,
+            plannedDeletes,
+            verbose);
+
+        LogProgress(verbose, "Checking archived versions against current files...");
+        plannedDeletes.UnionWith(RemoveIdenticalArchivedCopies(customSongsDirectory, dryRun, verbose));
+        if (databaseChanged && !dryRun)
+        {
+            LogProgress(verbose, "Saving local database changes...");
+            if (!await localDb.Save())
+            {
+                ConsoleOutput.WriteLine("Failed to save local database after archive summary reconciliation.", ConsoleColor.Red, isError: true);
+            }
+        }
+
+        if (!dryRun)
+        {
+            LogProgress(verbose, "Rebuilding inventory after archive reconciliation...");
+            files = EnumerateFiles(customSongsDirectory);
+            LogProgress(verbose, $"Found {files.Count:N0} map files. Reading metadata...");
+            maps = BuildArchiveFiles(files, localDb, verbose);
+        }
+        else if (plannedDeletes.Count > 0)
+        {
+            files = files.Where(file => !plannedDeletes.Contains(Path.GetFullPath(file.Path))).ToList();
+            maps = BuildArchiveFiles(files, localDb, verbose);
+        }
+
+        LogProgress(verbose, "Preparing summary report...");
+        PrintCurrentCounts(maps, files);
+        PrintVersionSummary(customSongsDirectory, maps, plannedMoves, dryRun);
+
+        var identifiedPaths = maps.Select(map => Path.GetFullPath(map.Path))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int unidentifiedFileCount = files.Count(file => !identifiedPaths.Contains(Path.GetFullPath(file.Path)));
+        if (unidentifiedFileCount > 0)
+        {
+            int currentUnidentified = files.Count(file =>
+                file.IsCurrent && !identifiedPaths.Contains(Path.GetFullPath(file.Path)));
+            int unpublishedUnidentified = files.Count(file =>
+                string.Equals(file.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) &&
+                !identifiedPaths.Contains(Path.GetFullPath(file.Path)));
+            ConsoleOutput.WriteLine(
+                $"Files without readable beatmap IDs: {unidentifiedFileCount} " +
+                $"(CustomSongs: {currentUnidentified} counted as Not on Z, " +
+                $"UNPUBLISHED: {unpublishedUnidentified} counted as UNPUBLISHED, archives omitted from version groups).",
+                ConsoleColor.Yellow);
+        }
+
+        LogProgress(verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
+    }
+
+    private static List<(string Path, string Folder, bool IsCurrent)> EnumerateFiles(string customSongsDirectory)
+    {
+        var files = new List<(string Path, string Folder, bool IsCurrent)>();
+        files.AddRange(Directory.GetFiles(customSongsDirectory, "*.synth")
+            .Select(path => (path, "CustomSongs", true)));
+        foreach (string subdirectory in new[] { "OLD_DRAFTS", "OLD_VERSIONS", "UNPUBLISHED" })
+        {
+            string directoryPath = Path.Combine(customSongsDirectory, subdirectory);
+            if (Directory.Exists(directoryPath))
+            {
+                files.AddRange(Directory.GetFiles(directoryPath, "*.synth")
+                    .Select(path => (path, subdirectory, false)));
+            }
+        }
+
+        return files;
+    }
+
+    private static List<ArchiveFile> BuildArchiveFiles(
+        List<(string Path, string Folder, bool IsCurrent)> files,
+        LocalDatabase localDb,
+        bool verbose)
+    {
+        var cachedMapsById = localDb.GetLocalMapsCopy()
+            .Where(map => map.HasApiStatus)
+            .GroupBy(map => map.id)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        var maps = new List<ArchiveFile>();
+        var progressTimer = Stopwatch.StartNew();
+        int processed = 0;
+        void ReportProgress()
+        {
+            if (verbose && (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == files.Count))
+            {
+                LogProgress(
+                    true,
+                    $"Metadata scan: {processed:N0}/{files.Count:N0} files; {maps.Count:N0} identifiable ({progressTimer.Elapsed.TotalSeconds:F1}s since last update).");
+                progressTimer.Restart();
+            }
+        }
+
+        foreach (var file in files)
+        {
+            bool hasZMetadata = TryReadMetadata(file.Path, out int? metadataId, out string? hash);
+            int? id = metadataId ?? GetIdFromFileName(file.Path);
+            if (!id.HasValue)
+            {
+                processed++;
+                ReportProgress();
+                continue;
+            }
+
+            var cachedMap = localDb.GetFromPath(file.Path);
+            if (cachedMap == null && cachedMapsById.TryGetValue(id.Value, out var cachedVersions))
+            {
+                cachedMap = cachedVersions.FirstOrDefault(candidate =>
+                    (!string.IsNullOrEmpty(hash) &&
+                     string.Equals(candidate.hash, hash, StringComparison.OrdinalIgnoreCase)) ||
+                    string.Equals(
+                        Path.GetFileName(candidate.FilePath),
+                        Path.GetFileName(file.Path),
+                        StringComparison.OrdinalIgnoreCase));
+            }
+
+            string versionTag = GetVersionTag(file.Path);
+            string versionKey = string.IsNullOrWhiteSpace(hash)
+                ? $"file:{Path.GetFileName(file.Path)}"
+                : $"hash:{hash.Trim().ToUpperInvariant()}:{versionTag}";
+            maps.Add(new ArchiveFile
+            {
+                Id = id.Value,
+                Path = file.Path,
+                Folder = file.Folder,
+                VersionKey = versionKey,
+                IsCurrent = file.IsCurrent,
+                HasZMetadata = hasZMetadata,
+                HasApiStatus = cachedMap?.HasApiStatus == true,
+                Published = cachedMap?.Published == true,
+                BeatSaberConvert = cachedMap?.BeatSaberConvert == true,
+                Automapper = cachedMap?.Automapper == true,
+                IsDraft = Path.GetFileName(file.Path).StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase),
+                VersionNumber = GetVersionNumber(versionTag),
+                LastWriteUtcTicks = new FileInfo(file.Path).LastWriteTimeUtc.Ticks
+            });
+
+            processed++;
+            ReportProgress();
+        }
+
+        return maps;
+    }
+
+    private static bool ReconcileCurrentVersions(
+        string customSongsDirectory,
+        List<ArchiveFile> maps,
+        LocalDatabase localDb,
+        bool dryRun,
+        HashSet<string> plannedMoves,
+        HashSet<string> plannedDeletes,
+        bool verbose)
+    {
+        bool databaseChanged = false;
+        foreach (var idGroup in maps.GroupBy(map => map.Id))
+        {
+            var currentFiles = idGroup.Where(map => map.IsCurrent)
+                .OrderByDescending(map => map.VersionNumber)
+                .ThenByDescending(map => map.LastWriteUtcTicks)
+                .ThenBy(map => map.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (currentFiles.Count < 2)
+            {
+                continue;
+            }
+
+            string currentPath = currentFiles[0].Path;
+            foreach (var oldFile in currentFiles.Skip(1))
+            {
+                LogProgress(
+                    verbose,
+                    $"Comparing current versions: {Path.GetFileName(currentPath)} and {Path.GetFileName(oldFile.Path)}");
+                string fullPath = Path.GetFullPath(oldFile.Path);
+                if (!File.Exists(oldFile.Path))
+                {
+                    ConsoleOutput.WriteLine($"Version disappeared before it could be archived: {oldFile.Path}", ConsoleColor.Red, isError: true);
+                    continue;
+                }
+
+                bool identical;
+                try
+                {
+                    identical = FilesAreIdentical(currentPath, oldFile.Path);
+                }
+                catch (Exception e)
+                {
+                    ConsoleOutput.WriteLine($"Failed to compare duplicate current file {oldFile.Path}: {e.Message}", ConsoleColor.Red, isError: true);
+                    identical = false;
+                }
+
+                if (identical)
+                {
+                    if (dryRun)
+                    {
+                        plannedDeletes.Add(fullPath);
+                        ConsoleOutput.WriteLine($"Would remove identical duplicate current file: {Path.GetFileName(oldFile.Path)}", ConsoleColor.Yellow);
+                        continue;
+                    }
+
+                    File.Delete(oldFile.Path);
+                    ConsoleOutput.WriteLine($"Removed identical duplicate current file: {Path.GetFileName(oldFile.Path)}", ConsoleColor.Green);
+                    databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
+                    continue;
+                }
+
+                if (dryRun)
+                {
+                    plannedMoves.Add(fullPath);
+                    ConsoleOutput.WriteLine(
+                        $"Would move superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
+                        "to OLD_VERSIONS",
+                        ConsoleColor.Yellow);
+                    continue;
+                }
+
+                string archiveDirectory = Path.Combine(customSongsDirectory, "OLD_VERSIONS");
+                Directory.CreateDirectory(archiveDirectory);
+                string destinationPath = GetUniqueArchivePath(archiveDirectory, oldFile.Path);
+                File.Move(oldFile.Path, destinationPath);
+                ConsoleOutput.WriteLine(
+                    $"Moved superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
+                    $"to {Path.GetRelativePath(customSongsDirectory, destinationPath)}",
+                    ConsoleColor.Green);
+                databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
+            }
+        }
+
+        return databaseChanged;
+    }
+
+    private static HashSet<string> RemoveIdenticalArchivedCopies(string customSongsDirectory, bool dryRun, bool verbose)
+    {
+        var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var activeFilesByName = Directory.GetFiles(customSongsDirectory, "*.synth")
+            .GroupBy(path => Path.GetFileName(path) ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.OrdinalIgnoreCase);
+        var archivedFilesByFolder = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
+        {
+            string archiveDirectory = Path.Combine(customSongsDirectory, archiveName);
+            if (!Directory.Exists(archiveDirectory))
+            {
+                continue;
+            }
+
+            archivedFilesByFolder.Add(archiveName, Directory.GetFiles(archiveDirectory, "*.synth"));
+        }
+
+        int archivedFileCount = archivedFilesByFolder.Values.Sum(paths => paths.Length);
+        var progressTimer = Stopwatch.StartNew();
+        int processed = 0;
+        foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
+        {
+            if (!archivedFilesByFolder.TryGetValue(archiveName, out var archivedPaths))
+            {
+                continue;
+            }
+
+            foreach (string archivedPath in archivedPaths)
+            {
+                processed++;
+                if (verbose && (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == archivedFileCount))
+                {
+                    LogProgress(
+                        true,
+                        $"Archive comparison scan: {processed:N0}/{archivedFileCount:N0} files ({progressTimer.Elapsed.TotalSeconds:F1}s since last update).");
+                    progressTimer.Restart();
+                }
+
+                if (!activeFilesByName.TryGetValue(Path.GetFileName(archivedPath), out var activePaths))
+                {
+                    continue;
+                }
+
+                if (verbose)
+                {
+                    LogProgress(
+                        true,
+                        $"Comparing archived copy {Path.GetFileName(archivedPath)} with {activePaths.Count} active file(s).");
+                }
+
+                bool identical = false;
+                try
+                {
+                    identical = activePaths.Any(activePath => FilesAreIdentical(archivedPath, activePath));
+                }
+                catch (Exception e)
+                {
+                    ConsoleOutput.WriteLine($"Failed to compare archived copy {archivedPath}: {e.Message}", ConsoleColor.Red, isError: true);
+                    continue;
+                }
+
+                if (!identical)
+                {
+                    continue;
+                }
+
+                if (dryRun)
+                {
+                    plannedDeletes.Add(Path.GetFullPath(archivedPath));
+                    ConsoleOutput.WriteLine(
+                        $"Would remove byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
+                        ConsoleColor.Yellow);
+                }
+                else
+                {
+                    File.Delete(archivedPath);
+                    ConsoleOutput.WriteLine(
+                        $"Removed byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
+                        ConsoleColor.Green);
+                }
+                break;
+            }
+        }
+
+        return plannedDeletes;
+    }
+
+    private static void LogProgress(bool verbose, string message)
+    {
+        if (verbose)
+        {
+            ConsoleOutput.WriteLogLine($"[summary] {message}");
+        }
+    }
+
+    private static string GetUniqueArchivePath(string archiveDirectory, string filePath)
+    {
+        string destinationPath = Path.Combine(archiveDirectory, Path.GetFileName(filePath));
+        if (!File.Exists(destinationPath))
+        {
+            return destinationPath;
+        }
+
+        string name = Path.GetFileNameWithoutExtension(destinationPath);
+        string extension = Path.GetExtension(destinationPath);
+        return Path.Combine(archiveDirectory, $"{name}-{Guid.NewGuid():N}{extension}");
+    }
+
+    private static void PrintCurrentCounts(
+        List<ArchiveFile> maps,
+        List<(string Path, string Folder, bool IsCurrent)> files)
+    {
+        var activeMapsById = maps
+            .Where(map => map.IsCurrent || string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(map => map.Id)
+            .ToDictionary(group => group.Key, group => group.ToList());
+        var knownPaths = maps.Select(map => Path.GetFullPath(map.Path))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        int unidentifiedCurrentCount = files.Count(file =>
+            file.IsCurrent && !knownPaths.Contains(Path.GetFullPath(file.Path)));
+        int unidentifiedUnpublishedCount = files.Count(file =>
+            string.Equals(file.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) &&
+            !knownPaths.Contains(Path.GetFullPath(file.Path)));
+        int draftCount = 0;
+        int unpublishedCount = unidentifiedUnpublishedCount;
+        int publishedCount = 0;
+        int notOnZCount = unidentifiedCurrentCount;
+        int convertCount = 0;
+        int automapperCount = 0;
+
+        foreach (var group in activeMapsById.Values)
+        {
+            if (group.Any(map => map.IsDraft))
+            {
+                draftCount++;
+            }
+
+            var cachedStatus = group
+                .Where(map => map.HasApiStatus)
+                .OrderByDescending(GetLocationPriority)
+                .ThenByDescending(map => map.VersionNumber)
+                .FirstOrDefault();
+            bool isUnpublished = cachedStatus != null
+                ? !cachedStatus.Published
+                : group.Any(map => string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase));
+
+            if (cachedStatus?.BeatSaberConvert == true)
+            {
+                convertCount++;
+            }
+            if (cachedStatus?.Automapper == true)
+            {
+                automapperCount++;
+            }
+
+            if (group.Any(map => map.IsDraft))
+            {
+                continue;
+            }
+            if (isUnpublished)
+            {
+                unpublishedCount++;
+            }
+            else if (cachedStatus?.Published == true || group.Any(map => map.HasZMetadata))
+            {
+                publishedCount++;
+            }
+            else
+            {
+                notOnZCount++;
+            }
+        }
+
+        int totalCurrentCount = draftCount + unpublishedCount + publishedCount + notOnZCount;
+        ConsoleOutput.WriteLine(
+            $"Current beatmaps: {totalCurrentCount} | Not on Z: {notOnZCount} | DRAFT: {draftCount} | " +
+            $"UNPUBLISHED: {unpublishedCount} | PUBLISHED: {publishedCount}",
+            ConsoleColor.Cyan);
+        ConsoleOutput.WriteLine($"Current map types: Beat Saber converts {convertCount} | Automapper {automapperCount}", ConsoleColor.Cyan);
+    }
+
+    private static void PrintVersionSummary(
+        string customSongsDirectory,
+        List<ArchiveFile> maps,
+        HashSet<string> plannedMoves,
+        bool dryRun)
+    {
+        var groups = maps
+            .GroupBy(map => map.Id)
+            .Select(group => new
+            {
+                Id = group.Key,
+                Versions = group
+                    .GroupBy(map => map.VersionKey)
+                    .Select(version => new VersionGroup
+                    {
+                        Files = version.ToList(),
+                        LocationPriority = version.Max(GetLocationPriority),
+                        VersionNumber = version.Max(map => map.VersionNumber),
+                        LastWriteUtcTicks = version.Max(map => map.LastWriteUtcTicks)
+                    })
+                    .OrderByDescending(version => version.LocationPriority)
+                    .ThenByDescending(version => version.VersionNumber)
+                    .ThenByDescending(version => version.LastWriteUtcTicks)
+                    .ThenBy(version => version.Files.Min(map => map.Path), StringComparer.OrdinalIgnoreCase)
+                    .ToList()
+            })
+            .Where(group => group.Versions.Count > 1)
+            .OrderBy(group => group.Id)
+            .ToList();
+
+        if (groups.Count == 0)
+        {
+            ConsoleOutput.WriteLine("No beatmap IDs with multiple versions found.", ConsoleColor.Gray);
+            return;
+        }
+
+        ConsoleOutput.WriteLine($"Found {groups.Count} beatmap ID(s) with multiple versions:", ConsoleColor.Cyan);
+        foreach (var group in groups)
+        {
+            bool hasCurrent = group.Versions.Any(version => version.Files.Any(map => map.IsCurrent));
+            string continuationIndent = new string(' ', $"ID {group.Id}: ".Length);
+            for (int versionIndex = 0; versionIndex < group.Versions.Count; versionIndex++)
+            {
+                var version = group.Versions[versionIndex];
+                var versionFiles = version.Files
+                    .OrderByDescending(GetLocationPriority)
+                    .ThenBy(map => map.Path, StringComparer.OrdinalIgnoreCase)
+                    .Select(map =>
+                    {
+                        string relativePath = Path.GetRelativePath(customSongsDirectory, map.Path);
+                        return dryRun && plannedMoves.Contains(Path.GetFullPath(map.Path))
+                            ? $"{relativePath} (would move to OLD_VERSIONS)"
+                            : relativePath;
+                    });
+                bool isCurrent = version.Files.Any(map => map.IsCurrent);
+                string prefix = versionIndex == 0
+                    ? $"ID {group.Id}: {(isCurrent ? "(Current) " : hasCurrent ? "" : "(No current copy) ")}"
+                    : continuationIndent;
+                ConsoleOutput.WriteLine(
+                    $"{prefix}{string.Join(" | ", versionFiles)}",
+                    isCurrent ? ConsoleColor.Green : versionIndex == 0 && !hasCurrent ? ConsoleColor.Yellow : ConsoleColor.Gray);
+            }
+        }
+    }
+
+    private static int GetLocationPriority(ArchiveFile map) =>
+        map.IsCurrent ? 2 :
+        string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+
+    private static bool TryReadMetadata(string filePath, out int? id, out string? hash)
+    {
+        id = null;
+        hash = null;
+        try
+        {
+            using var archive = ZipFile.OpenRead(filePath);
+            var metadataEntry = archive.Entries.FirstOrDefault(entry =>
+                string.Equals(Path.GetFileName(entry.FullName), MetadataFileName, StringComparison.OrdinalIgnoreCase));
+            if (metadataEntry == null)
+            {
+                return false;
+            }
+
+            using var reader = new StreamReader(metadataEntry.Open());
+            var metadata = JObject.Parse(reader.ReadToEnd());
+            if (!int.TryParse(metadata["id"]?.ToString(), out int parsedId) || parsedId < 1)
+            {
+                return false;
+            }
+
+            id = parsedId;
+            hash = metadata["hash"]?.ToString()?.Trim();
+            return true;
+        }
+        catch (Exception e) when (
+            e is IOException ||
+            e is InvalidDataException ||
+            e is UnauthorizedAccessException ||
+            e is Newtonsoft.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static int? GetIdFromFileName(string filePath)
+    {
+        string name = Path.GetFileNameWithoutExtension(filePath);
+        if (name.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase))
+        {
+            name = name.Substring("DRAFT-".Length);
+        }
+
+        int separator = name.IndexOf('-');
+        string idText = separator >= 0 ? name.Substring(0, separator) : name;
+        return int.TryParse(idText, out int id) && id > 0 ? id : null;
+    }
+
+    private static string GetVersionTag(string filePath)
+    {
+        string name = Path.GetFileNameWithoutExtension(filePath);
+        if (name.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase))
+        {
+            name = name.Substring("DRAFT-".Length);
+        }
+
+        int idSeparator = name.IndexOf('-');
+        if (idSeparator < 0 || idSeparator + 1 >= name.Length)
+        {
+            return "";
+        }
+
+        string nextPart = name.Substring(idSeparator + 1);
+        int versionSeparator = nextPart.IndexOf('-');
+        string versionCandidate = versionSeparator >= 0
+            ? nextPart.Substring(0, versionSeparator)
+            : nextPart;
+        return versionCandidate.Length > 1 &&
+               (versionCandidate[0] == 'v' || versionCandidate[0] == 'V') &&
+               int.TryParse(versionCandidate.Substring(1), out _)
+            ? versionCandidate.ToUpperInvariant()
+            : "";
+    }
+
+    private static int GetVersionNumber(string versionTag) =>
+        versionTag.Length > 1 && int.TryParse(versionTag.Substring(1), out int versionNumber)
+            ? versionNumber
+            : 0;
+
+    private static bool FilesAreIdentical(string firstPath, string secondPath)
+    {
+        var firstInfo = new FileInfo(firstPath);
+        var secondInfo = new FileInfo(secondPath);
+        if (firstInfo.Length != secondInfo.Length)
+        {
+            return false;
+        }
+
+        using var sha256 = SHA256.Create();
+        using var firstStream = File.OpenRead(firstPath);
+        byte[] firstHash = sha256.ComputeHash(firstStream);
+        using var secondStream = File.OpenRead(secondPath);
+        byte[] secondHash = sha256.ComputeHash(secondStream);
+        return firstHash.SequenceEqual(secondHash);
+    }
+}

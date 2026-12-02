@@ -11,11 +11,38 @@ namespace SRTimestampFileGenerator
     {
         static async Task Main(string[] args)
         {
+            if (args.Any(arg =>
+                arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("/?", StringComparison.OrdinalIgnoreCase)))
+            {
+                PrintHelp();
+                return;
+            }
+
+            if (args.Length > 0)
+            {
+                Console.Error.WriteLine("This tool does not accept arguments.");
+                PrintHelp();
+                return;
+            }
+
             var logger = new SRLogHandler();
             var customFileManager = new CustomFileManager(logger);
 
             await customFileManager.Initialize();
             customFileManager.RefreshLocalMapTimestampMapping();
+        }
+
+        private static void PrintHelp()
+        {
+            Console.WriteLine("SRTimestampFileGen - generate sr_timestamp_mapping.json from local custom songs.");
+            Console.WriteLine();
+            Console.WriteLine("Usage: SRTimestampFileGen");
+            Console.WriteLine("       SRTimestampFileGen --help | -h | /?");
+            Console.WriteLine();
+            Console.WriteLine("Reads timestamps from the default Synth Riders custom content directory.");
+            Console.WriteLine("Writes sr_timestamp_mapping.json to the current working directory.");
         }
     }
 #endif

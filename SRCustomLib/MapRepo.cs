@@ -52,6 +52,17 @@ namespace SRCustomLib
         /// <returns></returns>
         public async Task<DownloadResult> TryDownloadWithFallbacks(DateTime cutoffTimeUtc, List<string>? difficultySelections, CancellationToken cancellationToken)
         {
+            if (_customFileManager.DryRun)
+            {
+                if (!_useZ)
+                {
+                    return DownloadResult.failure;
+                }
+
+                _logger.DebugLog("Dry run: querying Synthriderz listings without downloading maps or using fallbacks");
+                return await _repoZ.DownloadSongsSinceTime(cutoffTimeUtc, difficultySelections, cancellationToken);
+            }
+
             var result = DownloadResult.failure;
 
             // First, try Z download

@@ -102,6 +102,33 @@ namespace SRCustomLib
             }
         }
 
+        public async Task<HttpResponseMessage?> GetHeadersOnlyAsync(
+            Uri requestUri,
+            int timeoutSec,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
+                return await _httpClient.GetAsync(
+                    requestUri,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    timeoutCts.Token);
+            }
+            catch (HttpRequestException e)
+            {
+                logger.ErrorLog("Error getting request headers: " + e.Message);
+                return null;
+            }
+            catch (System.Exception e)
+            {
+                logger.ErrorLog($"Failed to get response headers: {e.Message}");
+                return null;
+            }
+        }
+
         /// <summary>
         /// Does an HTTP GET and returns the endpoint's response as a string
         /// </summary>

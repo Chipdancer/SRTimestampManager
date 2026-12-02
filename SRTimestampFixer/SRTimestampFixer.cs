@@ -9,6 +9,19 @@ namespace SRTimestampFixer
     {
         static async Task Main(string[] args)
         {
+            if (args.Any(IsHelpOption))
+            {
+                PrintHelp();
+                return;
+            }
+
+            if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
+            {
+                Console.Error.WriteLine("Invalid arguments.");
+                PrintHelp();
+                return;
+            }
+
             var logger = new SRLogHandler();
             
             // If we have an override for the synth directory, use that
@@ -38,6 +51,22 @@ namespace SRTimestampFixer
             
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
             await customFileManager.UpdateSynthDBTimestamps();
+        }
+
+        private static bool IsHelpOption(string arg) =>
+            arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
+            arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
+            arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+
+        private static void PrintHelp()
+        {
+            Console.WriteLine("SRTimestampFixer - apply saved timestamp corrections to local custom songs.");
+            Console.WriteLine();
+            Console.WriteLine("Usage: SRTimestampFixer [SynthRidersUC-directory]");
+            Console.WriteLine("       SRTimestampFixer --help | -h | /?");
+            Console.WriteLine();
+            Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
+            Console.WriteLine("The tool updates song file timestamps and the Synth Riders database.");
         }
     }
 #endif

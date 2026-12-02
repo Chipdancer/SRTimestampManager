@@ -11,6 +11,14 @@ namespace SRTimestampLib.Models
         public string hash = "";
 
         public string FilePath = "";
+        public bool HasApiStatus;
+        public bool Published;
+        public bool BeatSaberConvert;
+        public bool Automapper;
+        public long ArchiveTimestampFileLength;
+        public long ArchiveTimestampLastWriteUtcTicks;
+        public long ArchiveTimestampUtcTicks;
+        public bool HasCachedArchiveTimestamp;
 
         public MapZMetadata(int id, string hash, string filePath)
         {
