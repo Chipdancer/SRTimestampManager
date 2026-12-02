@@ -359,7 +359,10 @@ class SRDownloadAll
         Console.WriteLine();
 
         WriteHelpLine("[SynthRidersUC-directory]");
-        WriteHelpLine("  Defaults to the standard Synth Riders custom content directory.");
+        WriteHelpLine("  Default locations used if it is not provided:");
+        WriteHelpLine(@"    Windows  C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC");
+        WriteHelpLine("    Mac      ~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC");
+        WriteHelpLine("    Linux    ~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC");
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Download selection", ConsoleColor.Cyan);
