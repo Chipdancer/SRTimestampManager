@@ -599,10 +599,7 @@ namespace SRCustomLib
                     if (await pending.Task)
                     {
                         successfulDownloads++;
-                        string title = string.IsNullOrWhiteSpace(pending.Map.title)
-                            ? pending.Map.filename ?? $"beatmap {pending.Map.id}"
-                            : pending.Map.title;
-                        string message = $"Downloaded beatmap {pending.Map.id}: {title}";
+                        string message = FormatDownloadedBeatmap(pending.Map);
                         if (logger is ISRProgressLogHandler progressLogger)
                         {
                             progressLogger.RecordProgressLog(message);
@@ -660,7 +657,7 @@ namespace SRCustomLib
                     }
                 }
                 CompleteProgressLog();
-                return new DownloadResult(true, newMapsFound);
+                return new DownloadResult(true, newMapsFound, successfulDownloads);
             }
             catch (System.Exception e)
             {
@@ -824,7 +821,10 @@ namespace SRCustomLib
                 $"unpublished {unpublishedCount}, draft {draftCount}, unclassified {unclassifiedCount}, " +
                 $"installed {skippedCount}, filtered {filteredCount}, missing {missingCount} ({cachedMissingCount} cached), " +
                 $"{(customFileManager.DryRun ? "would download" : "downloaded")} {plannedCount + downloadedCount}, errors {failedCount}");
-            return new DownloadResult(failedCount == 0, customFileManager.DryRun ? plannedCount : downloadedCount);
+            return new DownloadResult(
+                failedCount == 0,
+                customFileManager.DryRun ? plannedCount : downloadedCount,
+                customFileManager.DryRun ? 0 : downloadedCount);
 
             bool ShouldReportWalkStatus(int id) =>
                 id == firstId || id == lastId || (id - firstId + 1) % 25 == 0;
@@ -1800,10 +1800,7 @@ namespace SRCustomLib
                     if (await pending.Task)
                     {
                         successfulDownloads++;
-                        string title = string.IsNullOrWhiteSpace(pending.Map.title)
-                            ? pending.Map.filename ?? $"beatmap {pending.Map.id}"
-                            : pending.Map.title;
-                        string message = $"Downloaded beatmap {pending.Map.id}: {title}";
+                        string message = FormatDownloadedBeatmap(pending.Map);
                         if (logger is ISRProgressLogHandler progressLogger)
                         {
                             progressLogger.RecordProgressLog(message);
@@ -1883,7 +1880,7 @@ namespace SRCustomLib
                 return DownloadResult.failure;
             }
 
-            return new DownloadResult(true, newMapsFound);
+            return new DownloadResult(true, newMapsFound, successfulDownloads);
         }
 
         /// <summary>
@@ -1926,6 +1923,32 @@ namespace SRCustomLib
             }
 
             return false;
+        }
+
+        private static string FormatDownloadedBeatmap(MapItem map)
+        {
+            string fileName = Path.GetFileName(map.filename ?? "");
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                fileName = $"{map.id}.synth";
+            }
+
+            var details = new List<string> { $"ID {map.id}" };
+            if (!string.IsNullOrWhiteSpace(map.title))
+            {
+                details.Add($"Title: {map.title}");
+            }
+            if (!string.IsNullOrWhiteSpace(map.artist))
+            {
+                details.Add($"Artist: {map.artist}");
+            }
+            if (!string.IsNullOrWhiteSpace(map.mapper))
+            {
+                details.Add($"Mapper: {map.mapper}");
+            }
+            details.Add($"File: {fileName}");
+
+            return $"Downloaded beatmap: {string.Join(" | ", details)}";
         }
 
         /// <summary>

@@ -379,10 +379,7 @@ class SRDownloadAll
             }
             else if (!dryRun)
             {
-                string completion = downloadAllBeatmaps
-                    ? $"Update complete: {result.NewMapsFound} new map(s) downloaded."
-                    : $"Update complete: {result.NewMapsFound} new map(s) found.";
-                WriteSuccess(completion);
+                WriteSuccess($"Update complete: {result.NewMapsDownloaded} new map(s) downloaded.");
             }
         }
     }

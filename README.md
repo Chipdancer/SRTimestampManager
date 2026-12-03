@@ -22,7 +22,7 @@ Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed v
 SRDownloadAll [SynthRidersUC-directory] [options]
 ```
 
-By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Successful new beatmaps are named as they download. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
+By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
 ### Download selection
 
@@ -119,3 +119,15 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 - Reconciled identical ID/hash entries across Synth Riders installations to the selected installation's file path.
 - Improved installed-map identity reconciliation to prevent repeat downloads of already-present beatmaps.
 - Documented the platform-specific default directories and current command options.
+
+## Publishing a release
+
+Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. The PowerShell release script builds the solution, publishes and packages all ten self-contained platform builds, pushes the current commit to `main`, moves the matching `v<version>` tag to that commit, and creates or updates the GitHub release. Existing release assets with matching names are replaced.
+
+Commit all intended changes and ensure the worktree is clean and includes the latest `origin/main`, then run from the repository:
+
+```powershell
+.\scripts\Publish-Release.ps1 -Version 1.5.0
+```
+
+Use the desired numeric `major.minor.patch` version. The script requires the .NET SDK, Git, and an authenticated GitHub CLI (`gh`). It only pushes fast-forward updates to `main`; retagging an existing version is intentional so a release can be republished over the same version.

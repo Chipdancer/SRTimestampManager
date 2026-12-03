@@ -95,7 +95,8 @@ namespace SRCustomLib
                 var diffSet = difficultySelections == null ? new() : new HashSet<string>(difficultySelections);
                 var downloadedMaps = await _repoTorrent.DownloadMaps(null, cutoffTimeUtc);
                 
-                result = new DownloadResult(downloadedMaps != null, downloadedMaps?.Count ?? 0);
+                int downloadedCount = downloadedMaps?.Count ?? 0;
+                result = new DownloadResult(downloadedMaps != null, downloadedCount, downloadedCount);
             }
 
             return result;
