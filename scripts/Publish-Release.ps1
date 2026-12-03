@@ -84,15 +84,18 @@ try {
             Write-Host "Publishing $projectName for $runtimeIdentifier..."
             Invoke-CheckedCommand -Command 'dotnet' -Arguments $publishArguments
 
-            $executableName = $projectName
+            $executableExtension = ''
             if ($runtimeIdentifier -eq 'win-x64') {
-                $executableName += '.exe'
+                $executableExtension = '.exe'
             }
+            $publishedExecutable = Join-Path $publishDirectory ($projectName + $executableExtension)
+            $executableName = "${projectName}_${runtimeIdentifier}${executableExtension}"
             $executablePath = Join-Path $publishDirectory $executableName
-            $mappingPath = Join-Path $publishDirectory 'sr_timestamp_mapping.json'
-            if (-not (Test-Path -LiteralPath $executablePath -PathType Leaf)) {
-                throw "Published executable is missing: $executablePath"
+            if (-not (Test-Path -LiteralPath $publishedExecutable -PathType Leaf)) {
+                throw "Published executable is missing: $publishedExecutable"
             }
+            Move-Item -LiteralPath $publishedExecutable -Destination $executablePath
+            $mappingPath = Join-Path $publishDirectory 'sr_timestamp_mapping.json'
             if (-not (Test-Path -LiteralPath $mappingPath -PathType Leaf)) {
                 throw "Timestamp mapping file is missing: $mappingPath"
             }
@@ -102,6 +105,9 @@ try {
             foreach ($publishedFile in Get-ChildItem -LiteralPath $publishDirectory -File |
                 Where-Object { $_.Extension -ne '.pdb' }) {
                 Copy-Item -LiteralPath $publishedFile.FullName -Destination $packageDirectory
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $packageDirectory $executableName) -PathType Leaf)) {
+                throw "Platform-named executable was not packaged: $executableName"
             }
 
             $assetPath = Join-Path $assetDirectory "$projectName-$runtimeIdentifier.zip"

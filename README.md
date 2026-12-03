@@ -120,10 +120,11 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 - Improved installed-map identity reconciliation to prevent repeat downloads of already-present beatmaps.
 - Documented the platform-specific default directories and current command options.
 - Added a reusable versioned release script to build, package, push, and republish all supported release assets.
+- Preserved platform-specific executable names (for example, `SRDownloadAll_linux-x64` and `SRDownloadAll_win-x64.exe`) inside release archives.
 
 ## Publishing a release
 
-Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. The PowerShell release script builds the solution, publishes and packages all ten self-contained platform builds, pushes the current commit to `main`, moves the matching `v<version>` tag to that commit, and creates or updates the GitHub release. Existing release assets with matching names are replaced. Release notes are taken from the matching `## Version <version>` highlights in this README; if that section has no bullets, commit subjects since the previous tag are used.
+Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. The PowerShell release script builds the solution, publishes and packages all ten self-contained platform builds, keeps the runtime identifier in each executable filename (for example, `SRDownloadAll_linux-x64` or `SRDownloadAll_win-x64.exe`), pushes the current commit to `main`, moves the matching `v<version>` tag to that commit, and creates or updates the GitHub release. Existing release assets with matching names are replaced. Release notes are taken from the matching `## Version <version>` highlights in this README; if that section has no bullets, commit subjects since the previous tag are used.
 
 Commit all intended changes and ensure the worktree is clean and includes the latest `origin/main`, then run from the repository:
 
