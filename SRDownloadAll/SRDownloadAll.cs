@@ -209,7 +209,7 @@ class SRDownloadAll
         }
         else
         {
-            if (!verbose)
+            if (!verbose && Console.IsOutputRedirected)
             {
                 WriteInfo("Scanning installed beatmaps...");
             }
@@ -379,7 +379,10 @@ class SRDownloadAll
             }
             else if (!dryRun)
             {
-                WriteSuccess($"Update complete: {result.NewMapsFound} new map(s) found.");
+                string completion = downloadAllBeatmaps
+                    ? $"Update complete: {result.NewMapsFound} new map(s) downloaded."
+                    : $"Update complete: {result.NewMapsFound} new map(s) found.";
+                WriteSuccess(completion);
             }
         }
     }

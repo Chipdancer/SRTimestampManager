@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -303,6 +304,12 @@ namespace SRTimestampLib
         public async Task RefreshLocalDatabase(CancellationToken cancellationToken = default)
         {
             var localHashes = new HashSet<string>();
+            int count = 0;
+            int totalFiles = 0;
+            int scannedCount = 0;
+            bool scanCancelled = false;
+            var progressLogger = logger as ISRProgressLogHandler;
+            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
 
             // Make sure local db state is up to date
             await db.Load();
@@ -319,15 +326,45 @@ namespace SRTimestampLib
                 var files = Directory.GetFiles(mapsDir, $"*{MAP_EXTENSION}");
                 logger.DebugLog($"Updating database with map files ({files.Length} found on disk, {db.GetNumberOfMaps()} in db)...");
                 // This will implicitly remove any entries that are only present in the db
-                int count = 0;
-                int totalFiles = files.Length;
+                totalFiles = files.Length;
+                var progressTimer = Stopwatch.StartNew();
+
+                void ReportScanProgress(bool force = false)
+                {
+                    if (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1) && scannedCount % 100 != 0)
+                    {
+                        return;
+                    }
+
+                    string status = $"Scanned {scannedCount}/{totalFiles} | Indexed {count}";
+                    if (useLiveProgress && progressLogger != null)
+                    {
+                        progressLogger.ProgressLog("Scanning installed beatmaps...", 0);
+                        progressLogger.ProgressLog(status, 1);
+                    }
+                    else
+                    {
+                        logger.DebugLog(status);
+                    }
+                    progressTimer.Restart();
+                }
+
+                ReportScanProgress(force: true);
                 foreach (var filePath in files)
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {
+                        scanCancelled = true;
+                        if (useLiveProgress && progressLogger != null)
+                        {
+                            progressLogger.ProgressLog(
+                                $"Scan cancelled after {scannedCount}/{totalFiles} files",
+                                1);
+                        }
                         return;
                     }
-                    
+
+                    scannedCount++;
                     var dbMetadata = db.GetFromPath(filePath);
                     if (dbMetadata != null)
                     {
@@ -348,6 +385,7 @@ namespace SRTimestampLib
                             {
                                 logger.DebugLog($"Skipping non-Synthriderz map {Path.GetFileName(filePath)}");
                             }
+                            ReportScanProgress();
                             continue;
                         }
 
@@ -356,7 +394,8 @@ namespace SRTimestampLib
                     }
 
                     count++;
-                    
+                    ReportScanProgress();
+
                     // Don't hog main thread
                     if (count % 20 == 0)
                     {
@@ -374,12 +413,36 @@ namespace SRTimestampLib
                         await db.Save();
                     }
                 }
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog(
+                        $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | Indexed {count}",
+                        0);
+                    progressLogger.ProgressLog("", 1);
+                }
+                else
+                {
+                    ReportScanProgress(force: true);
+                }
                 logger.DebugLog($"{totalFiles} local files processed");
             }
             catch (System.Exception e)
             {
                 logger.ErrorLog($"Failed to get local maps: {e.Message}");
                 return;
+            }
+            finally
+            {
+                if (useLiveProgress && progressLogger != null)
+                {
+                    if (scanCancelled)
+                    {
+                        progressLogger.ProgressLog(
+                            $"Installed beatmap scan cancelled: {scannedCount}/{totalFiles} files | Indexed {count}",
+                            0);
+                    }
+                    progressLogger.CompleteProgressLog();
+                }
             }
 
             // Successfully loaded maps
@@ -578,53 +641,89 @@ namespace SRTimestampLib
         /// <param name="mappings"></param>
         public async Task ApplyLocalMappings(LocalMapTimestampMappings mappings)
         {
-            var numProcessed = 0;
-            foreach (var mapping in mappings.MapTimestamps)
-            {
-                if (string.IsNullOrEmpty(mapping.hash))
-                    continue;
-                
-                numProcessed++;
-                
-                // If we have a local file for this mapping, apply the fix
-                var localMap = db.GetFromHash(mapping.hash);
-                if (localMap != null)
-                {
-                    if (!mappings.TryGetDateModified(localMap.hash, out var dateModifiedUtc))
-                    {
-                        logger.ErrorLog($"Couldn't get date modified for {localMap.hash}");
-                        continue;
-                    }
+            int numProcessed = 0;
+            int numUpdated = 0;
+            int totalMappings = mappings.MapTimestamps.Count;
+            var progressLogger = logger as ISRProgressLogHandler;
+            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
+            var progressTimer = Stopwatch.StartNew();
 
-                    if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, dateModifiedUtc, logger))
-                    {
-                        // logger.DebugLog($"Updated date modified for {Path.GetFileNameWithoutExtension(localMap.FilePath)} to {dateModifiedUtc}");
-                    }
-                    else
-                    {
-                        logger.ErrorLog($"Failed to update date modified for {localMap.FilePath} to {dateModifiedUtc.ToString()} ({localMap.hash})");
-                    }
+            void ReportProgress(bool force = false)
+            {
+                if (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1) && numProcessed % 100 != 0)
+                {
+                    return;
+                }
+
+                string status = $"Applied {numProcessed}/{totalMappings} timestamp mappings | Updated {numUpdated}";
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Applying local timestamp mappings...", 0);
+                    progressLogger.ProgressLog(status, 1);
                 }
                 else
                 {
-                    //logger.DebugLog("No local map found for mapping " + mapping.hash);
+                    logger.DebugLog(status);
                 }
-                
-                // Don't hog the main thread
-                if (numProcessed % 20 == 0)
+                progressTimer.Restart();
+            }
+
+            ReportProgress(force: true);
+            try
+            {
+                foreach (var mapping in mappings.MapTimestamps)
                 {
-                    await Task.Yield();
+                    numProcessed++;
+                    if (string.IsNullOrEmpty(mapping.hash))
+                    {
+                        ReportProgress();
+                        continue;
+                    }
+
+                    // If we have a local file for this mapping, apply the fix
+                    var localMap = db.GetFromHash(mapping.hash);
+                    if (localMap != null)
+                    {
+                        if (!mappings.TryGetDateModified(localMap.hash, out var dateModifiedUtc))
+                        {
+                            logger.ErrorLog($"Couldn't get date modified for {localMap.hash}");
+                            ReportProgress();
+                            continue;
+                        }
+
+                        if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, dateModifiedUtc, logger))
+                        {
+                            numUpdated++;
+                        }
+                        else
+                        {
+                            logger.ErrorLog($"Failed to update date modified for {localMap.FilePath} to {dateModifiedUtc} ({localMap.hash})");
+                        }
+                    }
+
+                    if (numProcessed % 20 == 0)
+                    {
+                        await Task.Yield();
+                    }
+                    ReportProgress();
                 }
-                
-                // Let user know work is being done
-                if (numProcessed % 500 == 0)
+
+                ReportProgress(force: true);
+                if (useLiveProgress && progressLogger != null)
                 {
-                    logger.DebugLog($"Processed {numProcessed} / {mappings.MapTimestamps.Count}...");
+                    progressLogger.ProgressLog(
+                        $"Finished applying local timestamp mappings: updated {numUpdated}",
+                        0);
+                }
+                logger.DebugLog("Finished applying local timestamp mappings");
+            }
+            finally
+            {
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.CompleteProgressLog();
                 }
             }
-            
-            logger.DebugLog($"Processed {mappings.MapTimestamps.Count} / {mappings.MapTimestamps.Count}...");
-            logger.DebugLog("Finished applying local timestamp mappings");
         }
 
         /// <summary>
@@ -635,22 +734,73 @@ namespace SRTimestampLib
         public void ApplyTimestampsFromIds()
         {
             var localMaps = db.GetLocalMapsCopy();
-            
-            // Use Jan 2, 2019 so that time offsets at most go to Jan 1 and not a diff year,
-            // and so Windows actually shows the timestamp since it's sane/recent
-            var startTime = new DateTime(2019, 1, 2);
-            
-            foreach (var map in localMaps)
-            {
-                var fileName = Path.GetFileNameWithoutExtension(map.FilePath);
+            int processed = 0;
+            int updated = 0;
+            int total = localMaps.Count;
+            var progressLogger = logger as ISRProgressLogHandler;
+            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
+            var progressTimer = Stopwatch.StartNew();
 
-                // Skip drafts
-                if (fileName.StartsWith("DRAFT"))
-                    continue;
-                
-                var fakeTimestamp = startTime + TimeSpan.FromMinutes(map.id);
-                logger.DebugLog($"Song {fileName}, id {map.id}, fake time {fakeTimestamp}");
-                FileUtils.TrySetDateModifiedUtc(map.FilePath, fakeTimestamp, logger);
+            void ReportProgress(bool force = false)
+            {
+                if (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1) && processed % 100 != 0)
+                {
+                    return;
+                }
+
+                string status = $"Processed {processed}/{total} beatmaps | Updated {updated}";
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Applying fake timestamps from beatmap IDs...", 0);
+                    progressLogger.ProgressLog(status, 1);
+                }
+                else
+                {
+                    logger.DebugLog(status);
+                }
+                progressTimer.Restart();
+            }
+
+            ReportProgress(force: true);
+            try
+            {
+                // Use Jan 2, 2019 so that time offsets at most go to Jan 1 and not a diff year,
+                // and so Windows actually shows the timestamp since it's sane/recent
+                var startTime = new DateTime(2019, 1, 2);
+
+                foreach (var map in localMaps)
+                {
+                    processed++;
+                    var fileName = Path.GetFileNameWithoutExtension(map.FilePath);
+
+                    // Skip drafts
+                    if (fileName.StartsWith("DRAFT"))
+                    {
+                        ReportProgress();
+                        continue;
+                    }
+
+                    var fakeTimestamp = startTime + TimeSpan.FromMinutes(map.id);
+                    logger.DebugLog($"Song {fileName}, id {map.id}, fake time {fakeTimestamp}");
+                    if (FileUtils.TrySetDateModifiedUtc(map.FilePath, fakeTimestamp, logger))
+                    {
+                        updated++;
+                    }
+                    ReportProgress();
+                }
+
+                ReportProgress(force: true);
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog($"Finished fake timestamp updates: {updated} beatmaps", 0);
+                }
+            }
+            finally
+            {
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.CompleteProgressLog();
+                }
             }
         }
 
@@ -1175,6 +1325,42 @@ namespace SRTimestampLib
                 .Where(id => id > 0)
                 .ToHashSet();
             bool cacheChanged = false;
+            int processedTracks = 0;
+            int totalTracks = 0;
+            int numUpdated = 0;
+            bool markerProgressStarted = false;
+            var markerProgressLogger = logger as ISRProgressLogHandler;
+            bool useLiveMarkerProgress = markerProgressLogger != null && !Console.IsOutputRedirected;
+            var markerProgressTimer = Stopwatch.StartNew();
+
+            void ReportMarkerProgress(bool force = false)
+            {
+                if (!force &&
+                    markerProgressTimer.Elapsed < TimeSpan.FromSeconds(1) &&
+                    processedTracks % 100 != 0)
+                {
+                    return;
+                }
+
+                string status = $"Processed {processedTracks}/{totalTracks} tracks | Updated {numUpdated}";
+                if (useLiveMarkerProgress && markerProgressLogger != null)
+                {
+                    markerProgressLogger.ProgressLog("Updating SynthDB song markers...", 0);
+                    markerProgressLogger.ProgressLog(status, 1);
+                }
+                else
+                {
+                    logger.DebugLog(status);
+                }
+                markerProgressStarted = true;
+                markerProgressTimer.Restart();
+            }
+
+            void TrackProcessed()
+            {
+                processedTracks++;
+                ReportMarkerProgress();
+            }
 
             foreach (var mapsForId in mapsById)
             {
@@ -1239,8 +1425,9 @@ namespace SRTimestampLib
                     "SELECT id, file_name, leaderboard_hash, song_name FROM TracksCache");
                 var cmdUpdateSongName = conn.CreateCommand(
                     "UPDATE TracksCache SET song_name = @song_name WHERE id = @id");
-                int numUpdated = 0;
                 var metadataByPath = new Dictionary<string, LocalSongFileMetadata?>(StringComparer.OrdinalIgnoreCase);
+                totalTracks = tracks.Count;
+                ReportMarkerProgress(force: true);
 
                 foreach (var track in tracks)
                 {
@@ -1254,6 +1441,7 @@ namespace SRTimestampLib
                         !apiMapHashes.Contains(hash) &&
                         !apiMapFileNames.Contains(fileName))
                     {
+                        TrackProcessed();
                         continue;
                     }
 
@@ -1385,6 +1573,7 @@ namespace SRTimestampLib
                         cacheChanged |= db.SetSongMarkersForFileName(
                             fileName,
                             marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                        TrackProcessed();
                         continue;
                     }
 
@@ -1394,6 +1583,7 @@ namespace SRTimestampLib
                     if (string.IsNullOrWhiteSpace(baseTitle))
                     {
                         logger.ErrorLog($"Could not determine a song name for SynthDB track '{fileName}'.");
+                        TrackProcessed();
                         continue;
                     }
 
@@ -1410,6 +1600,7 @@ namespace SRTimestampLib
                     cacheChanged |= db.SetSongMarkersForFileName(
                         fileName,
                         marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                    TrackProcessed();
                     if (numUpdated > 0 && numUpdated % 500 == 0)
                     {
                         await Task.Yield();
@@ -1417,10 +1608,28 @@ namespace SRTimestampLib
                 }
 
                 logger.DebugLog($"Updated SynthDB song markers for {numUpdated} map(s)");
+                if (useLiveMarkerProgress && markerProgressLogger != null)
+                {
+                    markerProgressLogger.ProgressLog(
+                        $"SynthDB song-marker update complete: {processedTracks}/{totalTracks} tracks | Updated {numUpdated}",
+                        0);
+                    markerProgressLogger.ProgressLog("", 1);
+                }
+                else
+                {
+                    ReportMarkerProgress(force: true);
+                }
             }
             catch (Exception e)
             {
                 logger.ErrorLog($"Failed to update SynthDB song markers: {e.Message}");
+            }
+            finally
+            {
+                if (markerProgressStarted && useLiveMarkerProgress && markerProgressLogger != null)
+                {
+                    markerProgressLogger.CompleteProgressLog();
+                }
             }
 
             if (cacheChanged && !await db.Save())
@@ -1540,16 +1749,46 @@ namespace SRTimestampLib
             logger.DebugLog("Getting map timestamps...");
 
             var mapTimestamps = new List<MapTimestamp>();
+            string[] mapPaths = Array.Empty<string>();
+            int processed = 0;
+            var progressLogger = logger as ISRProgressLogHandler;
+            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
+            var progressTimer = Stopwatch.StartNew();
+
+            void ReportProgress(bool force = false)
+            {
+                if (!force &&
+                    progressTimer.Elapsed < TimeSpan.FromSeconds(1) &&
+                    processed % 100 != 0)
+                {
+                    return;
+                }
+
+                string status = $"Scanned {processed}/{mapPaths.Length} | Timestamp mappings {mapTimestamps.Count}";
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Reading installed beatmap timestamps...", 0);
+                    progressLogger.ProgressLog(status, 1);
+                }
+                else
+                {
+                    logger.DebugLog(status);
+                }
+                progressTimer.Restart();
+            }
 
             try
             {
-                var mapPaths = GetCustomMapPaths();
+                mapPaths = GetCustomMapPaths();
+                ReportProgress(force: true);
                 foreach (var mapPath in mapPaths)
                 {
+                    processed++;
                     var mapMetadata = db.GetFromPath(mapPath);
                     if (mapMetadata == null)
                     {
                         logger.DebugLog($"No local map metadata for {mapPath}; skipping");
+                        ReportProgress();
                         continue;
                     }
 
@@ -1563,12 +1802,27 @@ namespace SRTimestampLib
                             modified_time_formatted = dateModifiedUtc.ToString(),
                         });
                     }
+                    ReportProgress();
+                }
+                ReportProgress(force: true);
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog(
+                        $"Read timestamps for {mapTimestamps.Count}/{mapPaths.Length} installed beatmaps",
+                        0);
                 }
             }
             catch (Exception e)
             {
                 logger.ErrorLog("Getting map timestamps failed: " + e.Message);
                 return new List<MapTimestamp>();
+            }
+            finally
+            {
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.CompleteProgressLog();
+                }
             }
 
             return mapTimestamps;

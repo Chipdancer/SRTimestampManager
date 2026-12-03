@@ -152,7 +152,8 @@
 #if !UNITY_2021_3_OR_NEWER
             if (_progressStartRow >= 0)
             {
-                Console.SetCursorPosition(0, _progressStartRow + 2);
+                int nextRow = string.IsNullOrEmpty(_progressLines[1]) ? 1 : 2;
+                Console.SetCursorPosition(0, _progressStartRow + nextRow);
                 _progressStartRow = -1;
                 Array.Clear(_progressLines, 0, _progressLines.Length);
             }

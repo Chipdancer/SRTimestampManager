@@ -189,9 +189,13 @@ internal static class ArchiveSummary
         var maps = new List<ArchiveFile>();
         var progressTimer = Stopwatch.StartNew();
         int processed = 0;
+        if (files.Count > 0)
+        {
+            LogProgress(true, $"Scanning summary metadata: 0/{files.Count:N0} files.");
+        }
         void ReportProgress()
         {
-            if (verbose && (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == files.Count))
+            if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == files.Count)
             {
                 LogProgress(
                     true,
@@ -261,6 +265,11 @@ internal static class ArchiveSummary
         bool verbose)
     {
         bool databaseChanged = false;
+        int totalComparisons = maps
+            .GroupBy(map => map.Id)
+            .Sum(group => Math.Max(0, group.Count(map => map.IsCurrent) - 1));
+        int completedComparisons = 0;
+        var progressTimer = Stopwatch.StartNew();
         foreach (var idGroup in maps.GroupBy(map => map.Id))
         {
             var currentFiles = idGroup.Where(map => map.IsCurrent)
@@ -276,9 +285,6 @@ internal static class ArchiveSummary
             string currentPath = currentFiles[0].Path;
             foreach (var oldFile in currentFiles.Skip(1))
             {
-                LogProgress(
-                    verbose,
-                    $"Comparing current versions: {Path.GetFileName(currentPath)} and {Path.GetFileName(oldFile.Path)}");
                 string fullPath = Path.GetFullPath(oldFile.Path);
                 if (!File.Exists(oldFile.Path))
                 {
@@ -286,6 +292,10 @@ internal static class ArchiveSummary
                     continue;
                 }
 
+                completedComparisons++;
+                ConsoleOutput.WriteLogLine(
+                    $"Checking current versions: {completedComparisons:N0}/{totalComparisons:N0} comparisons; " +
+                    $"comparing {Path.GetFileName(currentPath)} with {Path.GetFileName(oldFile.Path)}.");
                 bool identical;
                 try
                 {
@@ -295,6 +305,14 @@ internal static class ArchiveSummary
                 {
                     ConsoleOutput.WriteLine($"Failed to compare duplicate current file {oldFile.Path}: {e.Message}", ConsoleColor.Red, isError: true);
                     identical = false;
+                }
+                if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) ||
+                    completedComparisons == totalComparisons)
+                {
+                    LogProgress(
+                        true,
+                        $"Checked {completedComparisons:N0}/{totalComparisons:N0} current-version comparisons.");
+                    progressTimer.Restart();
                 }
 
                 if (identical)
@@ -359,6 +377,10 @@ internal static class ArchiveSummary
         int archivedFileCount = archivedFilesByFolder.Values.Sum(paths => paths.Length);
         var progressTimer = Stopwatch.StartNew();
         int processed = 0;
+        if (archivedFileCount > 0)
+        {
+            LogProgress(true, $"Checking archived copies: 0/{archivedFileCount:N0} files.");
+        }
         foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
         {
             if (!archivedFilesByFolder.TryGetValue(archiveName, out var archivedPaths))
@@ -369,7 +391,7 @@ internal static class ArchiveSummary
             foreach (string archivedPath in archivedPaths)
             {
                 processed++;
-                if (verbose && (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == archivedFileCount))
+                if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == archivedFileCount)
                 {
                     LogProgress(
                         true,
@@ -387,6 +409,12 @@ internal static class ArchiveSummary
                     LogProgress(
                         true,
                         $"Comparing archived copy {Path.GetFileName(archivedPath)} with {activePaths.Count} active file(s).");
+                }
+                else
+                {
+                    ConsoleOutput.WriteLogLine(
+                        $"Checking archived copy {processed:N0}/{archivedFileCount:N0}: " +
+                        $"{Path.GetFileName(archivedPath)} against {activePaths.Count} current file(s).");
                 }
 
                 bool identical = false;

@@ -288,44 +288,101 @@ namespace SRCustomLib
             var filesMoved = 0;
             var filesSkipped = 0;
             var filesDeleted = 0;
-            foreach (var file in toDownload)
+            int processedFiles = 0;
+            var progressLogger = _logger as ISRProgressLogHandler;
+            bool useLiveProgress = progressLogger != null;
+            void ReportMoveProgress(bool force = false)
             {
-                if (File.Exists(file.DownloadCompleteFullPath))
+                if (!force && processedFiles % 10 != 0)
                 {
-                    var parsed = await CustomFileManager.ParseLocalMap(file.DownloadCompleteFullPath, _logger);
-                    if (parsed == null)
-                    {
-                        _logger.ErrorLog($"Failed to parse at {file.DownloadCompleteFullPath}; deleting and skipping");
-                        FileUtils.DeleteFile(file.DownloadCompleteFullPath, _logger);
-                        filesDeleted++;
-                        continue;
-                    }
-
-                    var targetPath = GetFinalMapPath(file.Path);
-                    if (!FileUtils.MoveFileOverwrite(file.DownloadCompleteFullPath, targetPath, _logger))
-                    {
-                        _logger.ErrorLog(
-                            $"Failed to move file {file.DownloadCompleteFullPath} to custom songs dir! Skipping");
-                        filesSkipped++;
-                        continue;
-                    }
-
-                    parsed.FilePath = targetPath;
-                    downloadedMaps.Add(parsed);
-
-                    filesMoved++;
+                    return;
                 }
-                else if (File.Exists(file.DownloadIncompleteFullPath))
+
+                string status =
+                    $"Processed {processedFiles}/{toDownload.Count} | Downloaded {filesMoved} | Skipped {filesSkipped} | Deleted {filesDeleted}";
+                if (useLiveProgress && progressLogger != null)
                 {
-                    _logger.ErrorLog($"Incomplete download at {file.DownloadIncompleteFullPath}; deleting");
-                    filesDeleted++;
-                    FileUtils.DeleteFile(file.DownloadIncompleteFullPath, _logger);
+                    progressLogger.ProgressLog("Processing downloaded torrent maps...", 0);
+                    progressLogger.ProgressLog(status, 1);
                 }
                 else
                 {
-                    _logger.ErrorLog($"File {file.Path} download failed (not found); skipping");
-                    filesSkipped++;
+                    _logger.DebugLog(status);
                 }
+            }
+
+            ReportMoveProgress(force: true);
+            try
+            {
+                foreach (var file in toDownload)
+                {
+                    try
+                    {
+                        if (File.Exists(file.DownloadCompleteFullPath))
+                        {
+                            var parsed = await CustomFileManager.ParseLocalMap(file.DownloadCompleteFullPath, _logger);
+                            if (parsed == null)
+                            {
+                                _logger.ErrorLog($"Failed to parse at {file.DownloadCompleteFullPath}; deleting and skipping");
+                                FileUtils.DeleteFile(file.DownloadCompleteFullPath, _logger);
+                                filesDeleted++;
+                                continue;
+                            }
+
+                            var targetPath = GetFinalMapPath(file.Path);
+                            if (!FileUtils.MoveFileOverwrite(file.DownloadCompleteFullPath, targetPath, _logger))
+                            {
+                                _logger.ErrorLog(
+                                    $"Failed to move file {file.DownloadCompleteFullPath} to custom songs dir! Skipping");
+                                filesSkipped++;
+                                continue;
+                            }
+
+                            parsed.FilePath = targetPath;
+                            downloadedMaps.Add(parsed);
+
+                            filesMoved++;
+                            string message = $"Downloaded new beatmap: {Path.GetFileName(targetPath)}";
+                            if (progressLogger != null)
+                            {
+                                progressLogger.RecordProgressLog(message);
+                            }
+                            else
+                            {
+                                _logger.DebugLog(message);
+                            }
+                        }
+                        else if (File.Exists(file.DownloadIncompleteFullPath))
+                        {
+                            _logger.ErrorLog($"Incomplete download at {file.DownloadIncompleteFullPath}; deleting");
+                            filesDeleted++;
+                            FileUtils.DeleteFile(file.DownloadIncompleteFullPath, _logger);
+                        }
+                        else
+                        {
+                            _logger.ErrorLog($"File {file.Path} download failed (not found); skipping");
+                            filesSkipped++;
+                        }
+                    }
+                    finally
+                    {
+                        processedFiles++;
+                        ReportMoveProgress();
+                    }
+                }
+            }
+            finally
+            {
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.CompleteProgressLog();
+                }
+            }
+            ReportMoveProgress(force: true);
+            if (useLiveProgress && progressLogger != null)
+            {
+                progressLogger.ProgressLog($"Finished processing downloaded files: {filesMoved} downloaded", 0);
+                progressLogger.CompleteProgressLog();
             }
 
             // TODO delete empty files?
@@ -337,14 +394,43 @@ namespace SRCustomLib
             {
                 // await _customFileManager.AddLocalMaps(downloadedMaps.Select(mapMetadata => mapMetadata.FilePath).ToList());
                 var numProcessed = 0;
-                foreach (var map in downloadedMaps)
+                var numIndexed = 0;
+                if (useLiveProgress && progressLogger != null)
                 {
-                    await _customFileManager.AddLocalMap(map.FilePath, null);
-
-                    numProcessed++;
-                    if (numProcessed % 10 == 0)
+                    progressLogger.ProgressLog("Importing downloaded beatmaps...", 0);
+                    progressLogger.ProgressLog($"Processed 0/{downloadedMaps.Count} | Indexed 0", 1);
+                }
+                try
+                {
+                    foreach (var map in downloadedMaps)
                     {
-                        await Task.Yield();
+                        if (await _customFileManager.AddLocalMap(map.FilePath, null))
+                        {
+                            numIndexed++;
+                        }
+
+                        numProcessed++;
+                        if (useLiveProgress && progressLogger != null &&
+                            (numProcessed % 10 == 0 || numProcessed == downloadedMaps.Count))
+                        {
+                            progressLogger.ProgressLog(
+                                $"Processed {numProcessed}/{downloadedMaps.Count} | Indexed {numIndexed}",
+                                1);
+                        }
+                        if (numProcessed % 10 == 0)
+                        {
+                            await Task.Yield();
+                        }
+                    }
+                }
+                finally
+                {
+                    if (useLiveProgress && progressLogger != null)
+                    {
+                        progressLogger.ProgressLog(
+                            $"Beatmap import complete: {numProcessed} processed | {numIndexed} indexed",
+                            0);
+                        progressLogger.CompleteProgressLog();
                     }
                 }
                 await _customFileManager.db.Save();
@@ -409,41 +495,67 @@ namespace SRCustomLib
 
             _logger.DebugLog("Waiting for download...");
             var lastProgress = -1.0;
-            while (!downloadCompleted.Task.IsCompleted)
+            var progressLogger = _logger as ISRProgressLogHandler;
+            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
+            if (useLiveProgress && progressLogger != null)
             {
-                if (manager.State == TorrentState.Downloading && Math.Abs(manager.PartialProgress - lastProgress) >= 1f)
+                progressLogger.ProgressLog("Downloading selected torrent maps...", 0);
+                progressLogger.ProgressLog("Download progress: 0%", 1);
+            }
+            try
+            {
+                while (!downloadCompleted.Task.IsCompleted)
                 {
-                    _logger.DebugLog($"  Progress: {(int)manager.PartialProgress}%");
-                    lastProgress = manager.PartialProgress;
-                }
-                
-                if (manager.State == TorrentState.Error)
-                {
-                    _logger.ErrorLog($"Error while downloading! {manager.Error}");
-                    downloadCompleted.SetResult(false);
-                }
-
-                if (manager.State == TorrentState.Stopped)
-                {
-                    _logger.DebugLog($"Stopped. Partial progress is {manager.PartialProgress}");
-                    if (manager.PartialProgress >= 100)
+                    if (manager.State == TorrentState.Downloading && Math.Abs(manager.PartialProgress - lastProgress) >= 1f)
                     {
-                        downloadCompleted.SetResult(true);
+                        if (useLiveProgress && progressLogger != null)
+                        {
+                            progressLogger.ProgressLog(
+                                $"Download progress: {(int)manager.PartialProgress}%",
+                                1);
+                        }
+                        else
+                        {
+                            _logger.DebugLog($"  Progress: {(int)manager.PartialProgress}%");
+                        }
+                        lastProgress = manager.PartialProgress;
                     }
-                    else
+
+                    if (manager.State == TorrentState.Error)
                     {
+                        _logger.ErrorLog($"Error while downloading! {manager.Error}");
                         downloadCompleted.SetResult(false);
                     }
-                }
 
-                if (manager.State == TorrentState.Seeding)
+                    if (manager.State == TorrentState.Stopped)
+                    {
+                        _logger.DebugLog($"Stopped. Partial progress is {manager.PartialProgress}");
+                        if (manager.PartialProgress >= 100)
+                        {
+                            downloadCompleted.SetResult(true);
+                        }
+                        else
+                        {
+                            downloadCompleted.SetResult(false);
+                        }
+                    }
+
+                    if (manager.State == TorrentState.Seeding)
+                    {
+                        // Must be done if we're here
+                        _logger.DebugLog("Seeding! Marking as done to stop");
+                        downloadCompleted.SetResult(true);
+                    }
+
+                    await Task.Delay(1000, token);
+                }
+            }
+            finally
+            {
+                if (useLiveProgress && progressLogger != null)
                 {
-                    // Must be done if we're here
-                    _logger.DebugLog("Seeding! Marking as done to stop");
-                    downloadCompleted.SetResult(true);
+                    progressLogger.CompleteProgressLog();
                 }
-
-                await Task.Delay(1000, token);
             }
 
             var isSuccess = downloadCompleted.Task.IsCompletedSuccessfully && downloadCompleted.Task.Result;
@@ -500,43 +612,74 @@ namespace SRCustomLib
 
             var numFiles = files.Count;
             _logger.DebugLog($"Found {numFiles} files in torrent");
-            for (var i = 0; i < numFiles; i++)
+            int processedFiles = 0;
+            var progressLogger = _logger as ISRProgressLogHandler;
+            void ReportMetadataProgress(bool force = false)
             {
-                var file = files[i];
-
-                var trimmedName = file.Path.Trim();
-                if (!trimmedName.EndsWith(".synth"))
+                if (!force && processedFiles % 500 != 0)
                 {
-                    _logger.DebugLog($"Skipping non-map file {file.Path}");
-                    continue;
+                    return;
                 }
 
-                var metadata = new MapMetadata
+                string status = $"Cached {processedFiles}/{numFiles} torrent files";
+                if (progressLogger != null)
                 {
-                    // TODO get more metadata from newer maps, correlate file names with metadata
-                    FileName = trimmedName,
-                    DownloadedPath = GetFinalMapPath(trimmedName),
-                    PublishedAtTimestampSec = 0
-                };
-
-                if (localTimestampMappings.TryGetPublishedAtForFilename(trimmedName, out var publishedAt))
-                {
-                    metadata.PublishedAtTimestampSec = (int)(publishedAt - DateTime.UnixEpoch).TotalSeconds;
+                    progressLogger.ProgressLog("Refreshing torrent map metadata...", 0);
+                    progressLogger.ProgressLog(status, 1);
                 }
-
-                // _logger.DebugLog($"File: {file.Path}");
-                // _mapsByFileName[trimmedName] = metadata;
-                _mapMetadataRepo.AddToCache(metadata);
-
-                if (i % 500 == 0)
+                else
                 {
-                    _logger.DebugLog($"Processed {i}/{numFiles}");
+                    _logger.DebugLog(status);
                 }
             }
 
-            await _mapMetadataRepo.PersistCache();
+            ReportMetadataProgress(force: true);
+            try
+            {
+                for (var i = 0; i < numFiles; i++)
+                {
+                    var file = files[i];
+                    try
+                    {
+                        var trimmedName = file.Path.Trim();
+                        if (!trimmedName.EndsWith(".synth"))
+                        {
+                            _logger.DebugLog($"Skipping non-map file {file.Path}");
+                            continue;
+                        }
 
-            _logger.DebugLog($"Processed {numFiles}/{numFiles}; done processing files.");
+                        var metadata = new MapMetadata
+                        {
+                            FileName = trimmedName,
+                            DownloadedPath = GetFinalMapPath(trimmedName),
+                            PublishedAtTimestampSec = 0
+                        };
+
+                        if (localTimestampMappings.TryGetPublishedAtForFilename(trimmedName, out var publishedAt))
+                        {
+                            metadata.PublishedAtTimestampSec = (int)(publishedAt - DateTime.UnixEpoch).TotalSeconds;
+                        }
+
+                        _mapMetadataRepo.AddToCache(metadata);
+                    }
+                    finally
+                    {
+                        processedFiles++;
+                        ReportMetadataProgress();
+                    }
+                }
+
+                await _mapMetadataRepo.PersistCache();
+                ReportMetadataProgress(force: true);
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog($"Cached metadata for {numFiles} torrent files", 0);
+                }
+            }
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
+            }
         }
 
         /// <summary>
@@ -562,18 +705,42 @@ namespace SRCustomLib
             _logger.DebugLog("Unselecting all files to start...");
             var numProcessed = 0;
             var numFiles = _songTorrentManager.Files.Count;
-            foreach (var file in _songTorrentManager.Files)
+            var progressLogger = _logger as ISRProgressLogHandler;
+            void ReportPriorityProgress(bool force = false)
             {
-                await _songTorrentManager.SetFilePriorityAsync(file, Priority.DoNotDownload);
-                numProcessed++;
-
-                if (numProcessed % 100 == 0)
+                if (!force && numProcessed % 100 != 0)
                 {
-                    _logger.DebugLog($"  Processed {numProcessed} / {numFiles} files");
+                    return;
+                }
+
+                string status = $"Prepared {numProcessed}/{numFiles} torrent files";
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Preparing torrent map list...", 0);
+                    progressLogger.ProgressLog(status, 1);
+                }
+                else
+                {
+                    _logger.DebugLog(status);
                 }
             }
 
-            _logger.DebugLog($"  Processed {numFiles} / {numFiles} files");
+            ReportPriorityProgress(force: true);
+            try
+            {
+                foreach (var file in _songTorrentManager.Files)
+                {
+                    await _songTorrentManager.SetFilePriorityAsync(file, Priority.DoNotDownload);
+                    numProcessed++;
+                    ReportPriorityProgress();
+                }
+
+                ReportPriorityProgress(force: true);
+            }
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
+            }
             _logger.DebugLog("TorrentManager created with all maps set to DoNotDownload");
             return _songTorrentManager;
         }

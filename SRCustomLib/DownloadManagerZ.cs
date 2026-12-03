@@ -576,11 +576,17 @@ namespace SRCustomLib
                 int newMapsFound = mapsToDownload.Count;
                 logger.DebugLog($"{newMapsFound} new beatmaps found in ID range {firstId}-{lastId}");
 
-                var downloadTasks = new Queue<Task<bool>>();
+                var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
                 int completedDownloads = 0;
+                int successfulDownloads = 0;
                 int failedDownloads = 0;
                 void ReportDownloadProgress()
                 {
+                    if (newMapsFound == 0 || completedDownloads >= newMapsFound)
+                    {
+                        return;
+                    }
+
                     LogProgress(
                         $"Downloading beatmaps: {completedDownloads}/{newMapsFound}",
                         0);
@@ -589,7 +595,24 @@ namespace SRCustomLib
 
                 async Task CompleteOldestDownload()
                 {
-                    if (!await downloadTasks.Dequeue())
+                    var pending = downloadTasks.Dequeue();
+                    if (await pending.Task)
+                    {
+                        successfulDownloads++;
+                        string title = string.IsNullOrWhiteSpace(pending.Map.title)
+                            ? pending.Map.filename ?? $"beatmap {pending.Map.id}"
+                            : pending.Map.title;
+                        string message = $"Downloaded beatmap {pending.Map.id}: {title}";
+                        if (logger is ISRProgressLogHandler progressLogger)
+                        {
+                            progressLogger.RecordProgressLog(message);
+                        }
+                        else
+                        {
+                            logger.DebugLog(message);
+                        }
+                    }
+                    else
                     {
                         failedDownloads++;
                     }
@@ -602,7 +625,7 @@ namespace SRCustomLib
                 foreach (MapItem map in mapsToDownload)
                 {
                     logger.DebugLog($"{count}/{mapsToDownload.Count}: {map.id} {map.title}");
-                    downloadTasks.Enqueue(DownloadMap(map, tempDir, cancellationToken));
+                    downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
 
                     while (downloadTasks.Count > PARALLEL_DOWNLOAD_LIMIT)
@@ -626,7 +649,16 @@ namespace SRCustomLib
                 }
 
                 await customFileManager.db.Save(true);
-                LogProgress("Beatmap downloads complete", 0);
+                if (newMapsFound > 0)
+                {
+                    LogProgress(
+                        $"Beatmap downloads complete: {successfulDownloads} downloaded, {failedDownloads} failed",
+                        0);
+                    if (!Console.IsOutputRedirected)
+                    {
+                        LogProgress("", 1);
+                    }
+                }
                 CompleteProgressLog();
                 return new DownloadResult(true, newMapsFound);
             }
@@ -1728,6 +1760,7 @@ namespace SRCustomLib
             }
 
             int newMapsFound = 0;
+            int successfulDownloads = 0;
             try
             {
                 List<MapItem>? mapsFromSite = await GetMapsSinceTimeForDifficulties(sinceTime, selectedDifficulties, cancellationToken);
@@ -1742,26 +1775,73 @@ namespace SRCustomLib
                 newMapsFound = mapsToDownload.Count;
                 logger.DebugLog($"{newMapsFound} new files to download...");
 
+                var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
+                int completedDownloads = 0;
+                int failedDownloads = 0;
+
+                void ReportDownloadProgress()
+                {
+                    if (newMapsFound == 0 || completedDownloads >= newMapsFound)
+                    {
+                        return;
+                    }
+
+                    LogProgress(
+                        $"Downloading beatmaps: {completedDownloads}/{newMapsFound}",
+                        0);
+                    LogProgress(
+                        $"Downloaded {successfulDownloads} | Failed {failedDownloads}",
+                        1);
+                }
+
+                async Task CompleteOldestDownload()
+                {
+                    var pending = downloadTasks.Dequeue();
+                    if (await pending.Task)
+                    {
+                        successfulDownloads++;
+                        string title = string.IsNullOrWhiteSpace(pending.Map.title)
+                            ? pending.Map.filename ?? $"beatmap {pending.Map.id}"
+                            : pending.Map.title;
+                        string message = $"Downloaded beatmap {pending.Map.id}: {title}";
+                        if (logger is ISRProgressLogHandler progressLogger)
+                        {
+                            progressLogger.RecordProgressLog(message);
+                        }
+                        else
+                        {
+                            logger.DebugLog(message);
+                        }
+                    }
+                    else
+                    {
+                        failedDownloads++;
+                    }
+
+                    completedDownloads++;
+                    ReportDownloadProgress();
+                }
+
                 int count = 1;
-                var downloadTasks = new Queue<Task<bool>>();
+                ReportDownloadProgress();
                 foreach (MapItem map in mapsToDownload) {
                     logger.DebugLog($"{count}/{mapsToDownload.Count}: {map.id} {map.title}");
 
-                    downloadTasks.Enqueue(DownloadMap(map, tempDir));
+                    downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
 
                     // Limit the number of simultaneous downloads
                     while (downloadTasks.Count > PARALLEL_DOWNLOAD_LIMIT) {
                         // logger.DebugLog($"More than {PARALLEL_DOWNLOAD_LIMIT} downloads queued, waiting...");
                         // This is safe since we aren't adding any more to this while we wait
-                        await downloadTasks.Dequeue();
+                        await CompleteOldestDownload();
                     }
 
                     // Every so often for bulk downloads, save the database
                     if (count % 100 == 0) {
                         logger.DebugLog("Stopping new queued downloads...");
                         while (downloadTasks.Count > 0) {
-                            await downloadTasks.Dequeue();
+                            await CompleteOldestDownload();
                         }
 
                         logger.DebugLog("Saving current state to db...");
@@ -1773,7 +1853,7 @@ namespace SRCustomLib
 
                 // Wait for last downloads
                 while (downloadTasks.Count > 0) {
-                    await downloadTasks.Dequeue();
+                    await CompleteOldestDownload();
                 }
 
                 logger.DebugLog("Waiting for last downloads... Done waiting.");
@@ -1785,8 +1865,20 @@ namespace SRCustomLib
                 {
                     logger.ErrorLog("Failed to save database after downloads.");
                 }
+                if (newMapsFound > 0)
+                {
+                    LogProgress(
+                        $"Beatmap downloads complete: {successfulDownloads} downloaded, {failedDownloads} failed",
+                        0);
+                    if (!Console.IsOutputRedirected)
+                    {
+                        LogProgress("", 1);
+                    }
+                }
+                CompleteProgressLog();
             }
             catch (System.Exception e) {
+                CompleteProgressLog();
                 logger.ErrorLog($"Failed to download maps: {e.Message}");
                 return DownloadResult.failure;
             }
@@ -1941,7 +2033,10 @@ namespace SRCustomLib
 
             do
             {
-                LogProgress($"Requesting page {pageIndex}/{numPages}", 0);
+                if (!Console.IsOutputRedirected)
+                {
+                    LogProgress($"Requesting page {pageIndex}/{numPages}", 0);
+                }
 
                 MapPage? page = await GetMapPage(pageSize, pageIndex, sinceTime, selectedDifficulties, cancellationToken);
                 if (page == null)
@@ -1951,7 +2046,7 @@ namespace SRCustomLib
                     return null;
                 }
 
-                LogProgress($"Page {pageIndex}/{numPages} retrieved with {page.data.Count} elements", 1);
+                LogProgress($"Page {pageIndex}/{numPages} retrieved with {page.data.Count} elements", 0);
                 foreach (MapItem item in page.data)
                 {
                     // For now, don't care about existing files, just overwrite them

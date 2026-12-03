@@ -22,7 +22,7 @@ Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed v
 SRDownloadAll [SynthRidersUC-directory] [options]
 ```
 
-By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports processing phases, progress for long API operations, and totals; `--verbose` adds detailed database, request, and summary-scan diagnostics.
+By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Successful new beatmaps are named as they download. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
 ### Download selection
 
@@ -113,7 +113,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 
 ## Version 1.5.0
 
-- Added progress for bulk API operations, including ID scans, availability checks, downloads, and torrent metadata lookup. Summary inventory counts are printed at the end.
+- Expanded progress reporting across installed-file scans, SynthDB markers and timestamps, archive reconciliation, bulk API operations, and torrent processing. Successful new downloads are named in normal output, and duplicate completion lines are suppressed. Summary inventory counts are printed at the end.
 - Updated full-scan song markers for DRAFT, UNPUBLISHED, Automapper, and Beat Saber Convert maps using matched local files and cached API flags.
 - Added API-aware duplicate-hash handling, including safe archival, database replacement with the surviving file's metadata, and warnings when no automatic action is safe.
 - Reconciled identical ID/hash entries across Synth Riders installations to the selected installation's file path.
