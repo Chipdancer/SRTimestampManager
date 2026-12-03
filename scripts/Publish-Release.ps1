@@ -154,8 +154,8 @@ try {
     }
     $notes = @(
         '## Highlights',
-        '',
-        $releaseHighlights,
+        ''
+    ) + $releaseHighlights + @(
         '',
         'See the README for usage and feature details.'
     )
