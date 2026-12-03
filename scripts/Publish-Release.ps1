@@ -131,23 +131,39 @@ try {
         }
     }
 
-    $releaseCommits = @()
-    if ($previousTag) {
-        $releaseCommits = @(git log --format='- %s' "$previousTag..HEAD")
+    $readmeText = Get-Content -LiteralPath (Join-Path $repositoryRoot 'README.md') -Raw
+    $versionSectionPattern = "(?ms)^## Version $([regex]::Escape($Version))\r?\n(.*?)(?=^## |\z)"
+    $versionSection = [regex]::Match($readmeText, $versionSectionPattern)
+    $releaseHighlights = @()
+    if ($versionSection.Success) {
+        $releaseHighlights = @(
+            $versionSection.Groups[1].Value -split '\r?\n' |
+                Where-Object { $_ -match '^\s*-\s+' } |
+                ForEach-Object { $_.Trim() }
+        )
+    }
+
+    if ($releaseHighlights.Count -eq 0 -and $previousTag) {
+        $releaseHighlights = @(git log --format='- %s' "$previousTag..HEAD")
         if ($LASTEXITCODE -ne 0) {
             throw "Unable to list commits since $previousTag."
         }
     }
-    if ($releaseCommits.Count -eq 0) {
-        $releaseCommits = @('- Updated release assets.')
+    if ($releaseHighlights.Count -eq 0) {
+        $releaseHighlights = @('- Updated release assets.')
     }
-    @(
+    $notes = @(
         '## Highlights',
         '',
-        $releaseCommits,
+        $releaseHighlights,
         '',
         'See the README for usage and feature details.'
-    ) | Set-Content -LiteralPath $notesPath -Encoding UTF8
+    )
+    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText(
+        $notesPath,
+        (($notes -join [Environment]::NewLine) + [Environment]::NewLine),
+        $utf8WithoutBom)
 
     Invoke-Git -Arguments @('push', 'origin', 'HEAD:main')
     Invoke-Git -Arguments @('tag', '--force', $releaseTag, 'HEAD')
