@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $releaseTag = "v$Version"
+$versionAssetSuffix = $Version.Replace('.', '_')
 $projectNames = @('SRDownloadAll', 'SRTimestampFixer')
 $runtimeIdentifiers = @('linux-arm64', 'linux-x64', 'osx-arm64', 'osx-x64', 'win-x64')
 $releaseDirectory = Join-Path ([IO.Path]::GetTempPath()) (
@@ -110,7 +111,8 @@ try {
                 throw "Platform-named executable was not packaged: $executableName"
             }
 
-            $assetPath = Join-Path $assetDirectory "$projectName-$runtimeIdentifier.zip"
+            $assetName = '{0}-{1}_v{2}.zip' -f $projectName, $runtimeIdentifier, $versionAssetSuffix
+            $assetPath = Join-Path $assetDirectory $assetName
             Compress-Archive -Path (Join-Path $packageDirectory '*') `
                 -DestinationPath $assetPath -CompressionLevel Optimal
         }
@@ -180,6 +182,29 @@ try {
     if ($releaseExists) {
         Invoke-Gh -Arguments (@('release', 'upload', $releaseTag, '--clobber') + @($assetFiles | ForEach-Object { $_.FullName }))
         Invoke-Gh -Arguments @('release', 'edit', $releaseTag, '--title', "SRTimestampManager $releaseTag", '--notes-file', $notesPath)
+
+        $releaseJson = gh release view $releaseTag --json assets
+        if ($LASTEXITCODE -ne 0) {
+            throw "Unable to inspect uploaded assets for $releaseTag."
+        }
+        $expectedAssetNames = @{}
+        foreach ($assetFile in $assetFiles) {
+            $expectedAssetNames[$assetFile.Name] = $true
+        }
+        $releaseAssets = ($releaseJson | ConvertFrom-Json).assets
+        foreach ($releaseAsset in $releaseAssets) {
+            $isProjectArchive = $false
+            foreach ($projectName in $projectNames) {
+                if ($releaseAsset.name.StartsWith("$projectName-", [StringComparison]::OrdinalIgnoreCase) -and
+                    $releaseAsset.name.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) {
+                    $isProjectArchive = $true
+                    break
+                }
+            }
+            if ($isProjectArchive -and -not $expectedAssetNames.ContainsKey($releaseAsset.name)) {
+                Invoke-Gh -Arguments @('release', 'delete-asset', $releaseTag, $releaseAsset.name, '--yes')
+            }
+        }
     }
     else {
         Invoke-Gh -Arguments (@('release', 'create', $releaseTag, '--title', "SRTimestampManager $releaseTag", '--notes-file', $notesPath) + @($assetFiles | ForEach-Object { $_.FullName }))
