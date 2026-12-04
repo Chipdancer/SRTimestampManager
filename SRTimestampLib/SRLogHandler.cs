@@ -1,4 +1,7 @@
-﻿namespace SRTimestampLib
+﻿using System.Globalization;
+using System.Text;
+
+namespace SRTimestampLib
 {
     /// <summary>
     /// Abstracts logging. Matches with SRQuestDownloader
@@ -105,10 +108,10 @@
                 _progressStartRow = Console.CursorTop - 2;
             }
 
-            string displayMessage = FitProgressLine(message);
             int lineWidth = GetProgressLineWidth();
+            string displayMessage = FitProgressLine(message, lineWidth);
             Console.SetCursorPosition(0, _progressStartRow + line);
-            ConsoleOutput.Write(displayMessage.PadRight(lineWidth), line == 0 ? ConsoleColor.Cyan : ConsoleColor.Gray);
+            ConsoleOutput.Write(PadProgressLine(displayMessage, lineWidth), line == 0 ? ConsoleColor.Cyan : ConsoleColor.Gray);
             _progressLines[line] = displayMessage;
             Console.SetCursorPosition(0, _progressStartRow + 2);
 #endif
@@ -134,14 +137,15 @@
         {
             Console.SetCursorPosition(0, _progressStartRow);
             int lineWidth = GetProgressLineWidth();
-            for (int offset = 0; offset < message.Length || offset == 0; offset += lineWidth)
+            foreach (string line in WrapProgressMessage(message, lineWidth))
             {
-                int length = Math.Min(lineWidth, message.Length - offset);
-                string chunk = length > 0 ? message.Substring(offset, length) : "";
-                ConsoleOutput.WriteLine(chunk.PadRight(lineWidth), color);
+                ConsoleOutput.Write(PadProgressLine(line, lineWidth), color);
+                Console.WriteLine();
             }
-            ConsoleOutput.WriteLine(_progressLines[0].PadRight(lineWidth), ConsoleColor.Cyan);
-            ConsoleOutput.WriteLine(_progressLines[1].PadRight(lineWidth), ConsoleColor.Gray);
+            ConsoleOutput.Write(PadProgressLine(_progressLines[0], lineWidth), ConsoleColor.Cyan);
+            Console.WriteLine();
+            ConsoleOutput.Write(PadProgressLine(_progressLines[1], lineWidth), ConsoleColor.Gray);
+            Console.WriteLine();
             _progressStartRow = Console.CursorTop - 2;
             Console.SetCursorPosition(0, _progressStartRow + 2);
         }
@@ -161,13 +165,115 @@
         }
 
 #if !UNITY_2021_3_OR_NEWER
-        private static string FitProgressLine(string message)
+        private static IEnumerable<string> WrapProgressMessage(string message, int maxWidth)
         {
-            int maxLength = GetProgressLineWidth();
-            return message.Length <= maxLength ? message : message.Substring(0, maxLength);
+            message = message.Replace("\r\n", "\n").Replace('\r', '\n');
+            var line = new StringBuilder();
+            int lineWidth = 0;
+            var elements = StringInfo.GetTextElementEnumerator(message);
+            while (elements.MoveNext())
+            {
+                string element = elements.GetTextElement();
+                if (element is "\r" or "\n")
+                {
+                    yield return line.ToString();
+                    line.Clear();
+                    lineWidth = 0;
+                    continue;
+                }
+
+                int elementWidth = GetTextElementWidth(element);
+                if (lineWidth + elementWidth > maxWidth && line.Length > 0)
+                {
+                    yield return line.ToString();
+                    line.Clear();
+                    lineWidth = 0;
+                }
+
+                line.Append(element);
+                lineWidth += elementWidth;
+            }
+
+            if (line.Length > 0 || message.Length == 0 || message.EndsWith('\n') || message.EndsWith('\r'))
+            {
+                yield return line.ToString();
+            }
         }
 
-        private static int GetProgressLineWidth() => Math.Max(1, Console.WindowWidth - 1);
+        private static string FitProgressLine(string message, int maxWidth)
+        {
+            var line = new StringBuilder();
+            int lineWidth = 0;
+            var elements = StringInfo.GetTextElementEnumerator(message);
+            while (elements.MoveNext())
+            {
+                string element = elements.GetTextElement();
+                if (element is "\r" or "\n")
+                {
+                    break;
+                }
+
+                int elementWidth = GetTextElementWidth(element);
+                if (lineWidth + elementWidth > maxWidth)
+                {
+                    break;
+                }
+
+                line.Append(element);
+                lineWidth += elementWidth;
+            }
+
+            return line.ToString();
+        }
+
+        private static string PadProgressLine(string message, int width) =>
+            message + new string(' ', Math.Max(0, width - GetDisplayWidth(message)));
+
+        private static int GetDisplayWidth(string message)
+        {
+            int width = 0;
+            var elements = StringInfo.GetTextElementEnumerator(message);
+            while (elements.MoveNext())
+            {
+                width += GetTextElementWidth(elements.GetTextElement());
+            }
+
+            return width;
+        }
+
+        private static int GetTextElementWidth(string textElement)
+        {
+            int width = 0;
+            foreach (var rune in textElement.EnumerateRunes())
+            {
+                int value = rune.Value;
+                if (value is >= 0x1100 and <= 0x115F or
+                    >= 0x2329 and <= 0x232A or
+                    >= 0x2E80 and <= 0xA4CF or
+                    >= 0xAC00 and <= 0xD7A3 or
+                    >= 0xF900 and <= 0xFAFF or
+                    >= 0xFE10 and <= 0xFE19 or
+                    >= 0xFE30 and <= 0xFE6F or
+                    >= 0xFF00 and <= 0xFF60 or
+                    >= 0xFFE0 and <= 0xFFE6 or
+                    >= 0x1F300 and <= 0x1FAFF or
+                    >= 0x20000 and <= 0x3FFFD)
+                {
+                    width += 2;
+                }
+                else if (Rune.GetUnicodeCategory(rune) is not
+                    (UnicodeCategory.NonSpacingMark or
+                    UnicodeCategory.EnclosingMark or
+                    UnicodeCategory.Format))
+                {
+                    width++;
+                }
+            }
+
+            return width;
+        }
+
+        private static int GetProgressLineWidth() => Math.Max(1, Console.WindowWidth - 2);
 #endif
     }
 }
