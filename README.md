@@ -134,7 +134,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 
 ## Development
 
-The solution builds with the .NET 8 SDK. Formatting, analyzers, and tests run the same way locally and in CI:
+The solution builds with the .NET 10 SDK. Formatting, analyzers, and tests run the same way locally and in CI:
 
 ```powershell
 dotnet format SRTimestampManager.sln --verify-no-changes

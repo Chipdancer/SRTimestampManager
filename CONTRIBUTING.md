@@ -5,7 +5,7 @@ release is made.
 
 ## Set up
 
-Needs the .NET 8 SDK and Git. PowerShell 7 (`pwsh`) is needed only for the release script;
+Needs the .NET 10 SDK and Git. PowerShell 7 (`pwsh`) is needed only for the release script;
 Windows PowerShell 5.1 works for `scripts/Install-GitHooks.ps1`.
 
 ```powershell
