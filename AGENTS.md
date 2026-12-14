@@ -26,12 +26,12 @@ reason.
 ## The pipeline
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request: lint,
-test, and a full ten-archive package build. It publishes nothing.
+test, and a full five-archive package build. It publishes nothing.
 
 `.github/workflows/release.yml` runs on a `v*` tag or a manual dispatch naming an existing
 tag. It re-runs the checks, builds the archives, writes `SHA256SUMS.txt` and
 `release-notes.md`, and creates or updates the GitHub release. The tag is made by hand:
-`git tag v1.5.0 && git push origin v1.5.0`.
+`git tag v1.6.0 && git push origin v1.6.0`.
 
 `scripts/Publish-Release.ps1` is the only packaging implementation. `-BuildOnly` stops
 after the archives; `-NoPush` publishes an existing tag without pushing Git (what CI
@@ -39,11 +39,11 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
 
 ## Packaging details that bite
 
-- `Compress-Archive` writes every zip entry as `0644`. The script restores `0755` on the
-  platform-named executable for Linux and macOS archives; without it the app cannot run
+- `Compress-Archive` writes every zip entry as `0644`. The script restores `0755` on
+  both platform-named executables in Linux and macOS archives; without it the app cannot run
   after unzipping. CI checks the mode.
-- Archives are named `<Project>-<rid>_v<version with underscores>.zip`; the executable
-  inside keeps its runtime identifier, for example `SRDownloadAll_linux-x64`.
+- Archives are named `SRTimestampManager-<rid>_v<version with underscores>.zip` and hold
+  both tools, for example `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`.
 - `-BuildOnly` writes to `dist/release/`, which is ignored by Git. A release run uses a
   temporary directory for its intermediates.
 

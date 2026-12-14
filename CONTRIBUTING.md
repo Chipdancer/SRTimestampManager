@@ -30,7 +30,7 @@ pre-commit hook, the commands below, and CI.
 dotnet format SRTimestampManager.sln --verify-no-changes   # formatting, style, analyzers
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
-pwsh ./scripts/Publish-Release.ps1 -BuildOnly               # all ten release archives
+pwsh ./scripts/Publish-Release.ps1 -BuildOnly               # all five release archives
 ```
 
 `-BuildOnly` writes the archives, `SHA256SUMS.txt`, and `release-notes.md` to

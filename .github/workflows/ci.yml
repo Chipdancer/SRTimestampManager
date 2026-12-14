@@ -1,5 +1,5 @@
 # Checks code pushes to main and code pull requests: formatting, analyzers, tests,
-# and a full release build (all ten archives) so packaging breaks before a tag.
+# and a full release build (all five archives) so packaging breaks before a tag.
 # Docs-only changes are skipped. Publishing lives in release.yml.
 name: CI
 
@@ -103,24 +103,29 @@ jobs:
 
           failures = []
           archives = sorted(glob.glob("dist/release/*.zip"))
-          if len(archives) != 10:
-              failures.append(f"expected 10 archives, found {len(archives)}")
+          if len(archives) != 5:
+              failures.append(f"expected 5 archives, found {len(archives)}")
           for path in archives:
               archive_name = os.path.basename(path)
-              project, runtime = archive_name.split("_v")[0].split("-", 1)
-              executable = f"{project}_{runtime}"
+              stem = archive_name.split("_v")[0]
+              if not stem.startswith("SRTimestampManager-"):
+                  failures.append(f"{archive_name}: unexpected archive name")
+                  continue
+              runtime = stem[len("SRTimestampManager-"):]
+              executables = [f"SRDownloadAll_{runtime}", f"SRTimestampFixer_{runtime}"]
               if runtime == "win-x64":
-                  executable += ".exe"
+                  executables = [f"{name}.exe" for name in executables]
               with zipfile.ZipFile(path) as archive:
                   entries = {info.filename: info for info in archive.infolist()}
                   if "sr_timestamp_mapping.json" not in entries:
                       failures.append(f"{archive_name}: missing sr_timestamp_mapping.json")
-                  if executable not in entries:
-                      failures.append(f"{archive_name}: missing {executable}")
-                  elif runtime != "win-x64":
-                      mode = entries[executable].external_attr >> 16
-                      if mode & 0o777 != 0o755:
-                          failures.append(f"{archive_name}: {executable} mode is {oct(mode & 0o777)}, want 0o755")
+                  for executable in executables:
+                      if executable not in entries:
+                          failures.append(f"{archive_name}: missing {executable}")
+                      elif runtime != "win-x64":
+                          mode = entries[executable].external_attr >> 16
+                          if mode & 0o777 != 0o755:
+                              failures.append(f"{archive_name}: {executable} mode is {oct(mode & 0o777)}, want 0o755")
           if failures:
               raise SystemExit("\n".join(failures))
           print(f"checked {len(archives)} archives")

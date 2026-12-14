@@ -72,10 +72,10 @@ function Get-ProjectVersion {
 
 function Set-ZipFileMode {
     # Compress-Archive stores every entry as 0644, which leaves the published apphost
-    # without its executable bit. Set 0755 for the executable and 0644 for everything else.
+    # without its executable bit. Set 0755 for the executables and 0644 for everything else.
     param(
         [Parameter(Mandatory = $true)][string]$ZipPath,
-        [Parameter(Mandatory = $true)][string]$ExecutableName
+        [Parameter(Mandatory = $true)][string[]]$ExecutableNames
     )
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
@@ -84,7 +84,7 @@ function Set-ZipFileMode {
         [System.IO.Compression.ZipArchiveMode]::Update)
     try {
         foreach ($entry in $archive.Entries) {
-            $mode = if ($entry.FullName -eq $ExecutableName) { 0x81ED } else { 0x81A4 }
+            $mode = if ($ExecutableNames -contains $entry.FullName) { 0x81ED } else { 0x81A4 }
             $entry.ExternalAttributes = $mode -shl 16
         }
     }
@@ -233,9 +233,12 @@ try {
     Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.zip' -File -ErrorAction SilentlyContinue |
         Remove-Item -Force
     $assetNames = @()
-    foreach ($projectName in $projectNames) {
-        $projectPath = Join-Path $repositoryRoot "$projectName\$projectName.csproj"
-        foreach ($runtimeIdentifier in $runtimeIdentifiers) {
+    foreach ($runtimeIdentifier in $runtimeIdentifiers) {
+        $packageDirectory = Join-Path $intermediateDirectory "package-$runtimeIdentifier"
+        New-Item -ItemType Directory -Path $packageDirectory | Out-Null
+        $executableNames = @()
+        foreach ($projectName in $projectNames) {
+            $projectPath = Join-Path $repositoryRoot "$projectName\$projectName.csproj"
             $publishDirectory = Join-Path $intermediateDirectory "$projectName-$runtimeIdentifier"
             $publishArguments = @(
                 'publish',
@@ -268,30 +271,41 @@ try {
                 throw "Timestamp mapping file is missing: $mappingPath"
             }
 
-            $packageDirectory = Join-Path $intermediateDirectory "package-$projectName-$runtimeIdentifier"
-            New-Item -ItemType Directory -Path $packageDirectory | Out-Null
             foreach ($publishedFile in Get-ChildItem -LiteralPath $publishDirectory -File |
                 Where-Object { $_.Extension -ne '.pdb' }) {
+                $destinationPath = Join-Path $packageDirectory $publishedFile.Name
+                if (Test-Path -LiteralPath $destinationPath -PathType Leaf) {
+                    $existingHash = (Get-FileHash -LiteralPath $destinationPath -Algorithm SHA256).Hash
+                    $incomingHash = (Get-FileHash -LiteralPath $publishedFile.FullName -Algorithm SHA256).Hash
+                    if ($existingHash -ne $incomingHash) {
+                        throw "Conflicting $($publishedFile.Name) in the $runtimeIdentifier package."
+                    }
+                    continue
+                }
                 Copy-Item -LiteralPath $publishedFile.FullName -Destination $packageDirectory
             }
+            $executableNames += $executableName
+        }
+
+        foreach ($executableName in $executableNames) {
             if (-not (Test-Path -LiteralPath (Join-Path $packageDirectory $executableName) -PathType Leaf)) {
                 throw "Platform-named executable was not packaged: $executableName"
             }
-
-            $assetName = '{0}-{1}_v{2}.zip' -f $projectName, $runtimeIdentifier, $versionAssetSuffix
-            $assetPath = Join-Path $OutputDirectory $assetName
-            Compress-Archive -Path (Join-Path $packageDirectory '*') `
-                -DestinationPath $assetPath -CompressionLevel Optimal
-            if ($runtimeIdentifier -ne 'win-x64') {
-                Set-ZipFileMode -ZipPath $assetPath -ExecutableName $executableName
-            }
-            $assetNames += $assetName
         }
+
+        $assetName = "SRTimestampManager-${runtimeIdentifier}_v${versionAssetSuffix}.zip"
+        $assetPath = Join-Path $OutputDirectory $assetName
+        Compress-Archive -Path (Join-Path $packageDirectory '*') `
+            -DestinationPath $assetPath -CompressionLevel Optimal
+        if ($runtimeIdentifier -ne 'win-x64') {
+            Set-ZipFileMode -ZipPath $assetPath -ExecutableNames $executableNames
+        }
+        $assetNames += $assetName
     }
 
     $assetFiles = @(Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.zip' -File)
-    if ($assetFiles.Count -ne ($projectNames.Count * $runtimeIdentifiers.Count)) {
-        throw "Expected $($projectNames.Count * $runtimeIdentifiers.Count) release archives; found $($assetFiles.Count)."
+    if ($assetFiles.Count -ne $runtimeIdentifiers.Count) {
+        throw "Expected $($runtimeIdentifiers.Count) release archives; found $($assetFiles.Count)."
     }
 
     $checksumLines = @(
@@ -337,16 +351,9 @@ try {
         $expectedAssetNames[(Split-Path -Leaf $checksumsPath)] = $true
         $releaseAssets = ($releaseJson | ConvertFrom-Json).assets
         foreach ($releaseAsset in $releaseAssets) {
-            $isProjectArchive = $false
-            foreach ($projectName in $projectNames) {
-                if ($releaseAsset.name.StartsWith("$projectName-", [StringComparison]::OrdinalIgnoreCase) -and
-                    $releaseAsset.name.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase)) {
-                    $isProjectArchive = $true
-                    break
-                }
-            }
-            if (($isProjectArchive -or $releaseAsset.name -eq 'SHA256SUMS.txt') -and
-                -not $expectedAssetNames.ContainsKey($releaseAsset.name)) {
+            $isReleaseFile = $releaseAsset.name.EndsWith('.zip', [StringComparison]::OrdinalIgnoreCase) -or
+                $releaseAsset.name -eq 'SHA256SUMS.txt'
+            if ($isReleaseFile -and -not $expectedAssetNames.ContainsKey($releaseAsset.name)) {
                 Invoke-Gh -Arguments @('release', 'delete-asset', $releaseTag, $releaseAsset.name, '--yes')
             }
         }

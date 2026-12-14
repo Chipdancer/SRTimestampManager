@@ -114,6 +114,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 
 ## Version 1.6.0
 
+- Replaced the per-project release archives with one `SRTimestampManager-<rid>_v<version>.zip` per platform, containing both `SRDownloadAll` and `SRTimestampFixer`.
 - Added `--end-id` to bound `--all-beatmaps` scans; `--start-id` and `--end-id` define an inclusive range.
 - Changed the default `--all-beatmaps` scan end to 100 past the latest published ID (was 1,000), so a full scan does less speculative probing; when `--start-id` is at or beyond the latest published ID, the default end is 100 past the start.
 - Added automatic retries for network requests: three attempts with increasing delays for timeouts, rate limits, and server errors, and one retry for torrent downloads.
@@ -154,7 +155,7 @@ git tag v1.6.0
 git push origin v1.6.0
 ```
 
-The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all ten archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
+The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
 
 To build and inspect the archives locally without publishing:
 
@@ -168,4 +169,4 @@ To publish from a local machine instead (clean worktree, `gh` authenticated):
 pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
 ```
 
-Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. Archives are named `<Project>-<rid>_v<version with underscores>.zip`, for example `SRTimestampFixer-osx-x64_v1_5_0.zip`, and hold platform-named executables such as `SRDownloadAll_linux-x64` or `SRDownloadAll_win-x64.exe`. Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SRTimestampManager-<rid>_v<version with underscores>.zip`, for example `SRTimestampManager-osx-x64_v1_6_0.zip`, and contains both platform-named executables, such as `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`. Linux and macOS archives preserve the executable bit on both, and every release carries `SHA256SUMS.txt` for verification.
