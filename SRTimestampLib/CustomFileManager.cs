@@ -175,7 +175,7 @@ namespace SRTimestampLib
                 logger.ErrorLog("Failed to get files: " + e.Message);
             }
 
-            return new string[] { };
+            return Array.Empty<string>();
         }
 
         /// Returns list of all stages downloaded from synthriderz.com located in the given directory.
@@ -206,7 +206,7 @@ namespace SRTimestampLib
                 logger.ErrorLog("Failed to get files: " + e.Message);
             }
 
-            return new string[] { };
+            return Array.Empty<string>();
         }
 
         /// Returns list of all playlists downloaded from synthriderz.com located in the given directory.
@@ -233,7 +233,7 @@ namespace SRTimestampLib
                 logger.ErrorLog("Failed to get files: " + e.Message);
             }
 
-            return new string[] { };
+            return Array.Empty<string>();
         }
 
         /// Returns a new list with all maps in the source list that aren't contained in the user's custom song directory already
@@ -401,7 +401,7 @@ namespace SRTimestampLib
                     {
                         await Task.Yield();
                     }
-                    
+
                     if (count % 100 == 0)
                     {
                         if (_logVerbose)
@@ -467,14 +467,15 @@ namespace SRTimestampLib
             var destPath = Path.Join(FileUtils.CustomSongsPath, mapFileName);
             FileUtils.MoveFileOverwrite(filePath, destPath, logger);
 
-            if (publishedAtUtc.HasValue) {
+            if (publishedAtUtc.HasValue)
+            {
                 // logger.DebugLog($"Setting {mapFileName} file time to {publishedAtUtc.GetValueOrDefault()}");
                 FileUtils.TrySetDateModifiedUtc(destPath, publishedAtUtc.GetValueOrDefault(), logger);
             }
 
             return destPath;
         }
-        
+
         /// <summary>
         /// Parses local map file. Returns null if can't parse or no metadata
         /// </summary>
@@ -486,7 +487,7 @@ namespace SRTimestampLib
         {
             // logger.DebugLog($"Parsing map at {filePath}");
             var metadataFileName = "synthriderz.meta.json";
-            
+
             // Save original time, so if we modify it during reading we can still keep the original file time.
             bool hasOriginalTime = FileUtils.TryGetDateModifiedUtc(filePath, logger, out var originalDateModifiedUtc);
 
@@ -618,7 +619,7 @@ namespace SRTimestampLib
             var localTimestampMapping = JsonConvert.DeserializeObject<List<MapItem>>(File.ReadAllText(localTimestampMapFile));
             await Task.CompletedTask;
 #endif
-            
+
             if (localTimestampMapping == null || localTimestampMapping.Count == 0)
             {
                 logger.ErrorLog("Failed to read mappings from file!");
@@ -827,7 +828,7 @@ namespace SRTimestampLib
                 logger.ErrorLog("Failed to write timestamp mapping: " + e.Message);
             }
         }
-        
+
         /// <summary>
         /// Updates the SynthDB file with timestamp info for each of the given maps
         /// </summary>

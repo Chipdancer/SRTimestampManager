@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -34,17 +34,17 @@ namespace SRCustomLib
         private readonly ISRLogHandler _logger;
 
         private CachedMapMetadata _cachedMapMetadata = new();
-        
+
         private bool _hasInitialized;
         private bool _isDirty;
-        
-        private string CachePath => Path.Combine(FileUtils.GetPersistentFolder(), METADATA_CACHE_FILE);
+
+        private static string CachePath => Path.Combine(FileUtils.GetPersistentFolder(), METADATA_CACHE_FILE);
 
         public MapMetadataRepo(ISRLogHandler logger)
         {
             _logger = logger;
         }
-        
+
         /// <summary>
         /// Adds the metadata to the cache, optionally overwriting an existing entry
         /// </summary>
@@ -87,7 +87,7 @@ namespace SRCustomLib
             {
                 return;
             }
-            
+
             _logger.DebugLog("Loading map metadata...");
 
 #if UNITY_6000_2_OR_NEWER
@@ -95,7 +95,7 @@ namespace SRCustomLib
 #else
             _cachedMapMetadata = await FileUtils.ReadFileMemoryPack<CachedMapMetadata>(CachePath, _logger) ?? new();
 #endif
-            
+
             _hasInitialized = true;
         }
 
@@ -112,55 +112,55 @@ namespace SRCustomLib
             {
                 return cachedMetadata;
             }
-            
+
             MapMetadata? metadata = null;
             var escapedFileName = Uri.EscapeDataString(fileName);
-            
-                // First, try for Z
-                if (USE_Z)
-                {
-                    try
-                    {
-                        string request = GET_MAP_METADATA_URL_Z + "?s={\"filename\":\"" + escapedFileName + "\"}";
-                        var requestUri = new Uri(request);
-                        string? rawResult = await HttpUtils.Instance.GetStringAsync(requestUri, (int)timeout.TotalSeconds, _logger, cancellationToken);
 
-                        MapPage? metadataList = string.IsNullOrEmpty(rawResult) ? null : JsonConvert.DeserializeObject<MapPage>(rawResult);
-                        if (metadataList != null && metadataList.data.Count == 1)
-                        {
-                            metadata = MapMetadata.FromMapItem(metadataList.data[0]);
-                        }
-                    }
-                    catch (Exception e)
+            // First, try for Z
+            if (USE_Z)
+            {
+                try
+                {
+                    string request = GET_MAP_METADATA_URL_Z + "?s={\"filename\":\"" + escapedFileName + "\"}";
+                    var requestUri = new Uri(request);
+                    string? rawResult = await HttpUtils.Instance.GetStringAsync(requestUri, (int)timeout.TotalSeconds, _logger, cancellationToken);
+
+                    MapPage? metadataList = string.IsNullOrEmpty(rawResult) ? null : JsonConvert.DeserializeObject<MapPage>(rawResult);
+                    if (metadataList != null && metadataList.data.Count == 1)
                     {
-                        _logger.ErrorLog($"Failed to get metadata from Z for map '{fileName}': {e.Message}");
+                        metadata = MapMetadata.FromMapItem(metadataList.data[0]);
                     }
                 }
-
-                if (metadata == null && USE_SYN)
+                catch (Exception e)
                 {
-                    try
-                    {
-                        // Fallback on Syn, once that's up and functional
-                        var request = $"{GET_MAP_METADATA_URL_SYN}/{escapedFileName}";
-                        var requestUri = new Uri(request);
-                        var rawResult = await HttpUtils.Instance.GetStringAsync(requestUri, (int)timeout.TotalSeconds, _logger, cancellationToken);
-                        metadata = string.IsNullOrEmpty(rawResult) ? null : JsonConvert.DeserializeObject<MapMetadata>(rawResult);
-                    }
-                    catch (Exception e)
-                    {
-                        _logger.ErrorLog($"Failed to get metadata from Syn for map '{fileName}': {e.Message}");
-                    }
+                    _logger.ErrorLog($"Failed to get metadata from Z for map '{fileName}': {e.Message}");
                 }
-                
-                // If we found metadata, cache it for later
-                if (metadata != null)
-                {
-                    AddToCache(metadata, true);
-                }
+            }
 
-                // If we didn't get full metadata but had cached metadata, use that since it might be partial
-                return metadata ?? cachedMetadata;
+            if (metadata == null && USE_SYN)
+            {
+                try
+                {
+                    // Fallback on Syn, once that's up and functional
+                    var request = $"{GET_MAP_METADATA_URL_SYN}/{escapedFileName}";
+                    var requestUri = new Uri(request);
+                    var rawResult = await HttpUtils.Instance.GetStringAsync(requestUri, (int)timeout.TotalSeconds, _logger, cancellationToken);
+                    metadata = string.IsNullOrEmpty(rawResult) ? null : JsonConvert.DeserializeObject<MapMetadata>(rawResult);
+                }
+                catch (Exception e)
+                {
+                    _logger.ErrorLog($"Failed to get metadata from Syn for map '{fileName}': {e.Message}");
+                }
+            }
+
+            // If we found metadata, cache it for later
+            if (metadata != null)
+            {
+                AddToCache(metadata, true);
+            }
+
+            // If we didn't get full metadata but had cached metadata, use that since it might be partial
+            return metadata ?? cachedMetadata;
         }
     }
 }

@@ -1,0 +1,118 @@
+# Checks every push to main and every pull request: formatting, analyzers, tests,
+# and a full release build (all ten archives) so packaging breaks before a tag.
+# Publishing lives in release.yml.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: "8.0.x"
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        run: dotnet restore SRTimestampManager.sln
+
+      # .editorconfig holds the rules: whitespace, style, and the analyzer severities.
+      - name: Check formatting and analyzers
+        run: dotnet format SRTimestampManager.sln --verify-no-changes --no-restore
+
+      - name: Build with warnings as errors
+        run: dotnet build SRTimestampManager.sln -c Release --no-restore -warnaserror
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Test
+        env:
+          VSTEST_ARTIFACTS_DIRECTORY: ${{ runner.temp }}/vstest-artifacts
+        run: dotnet test SRTimestampManager.sln -c Release --logger "console;verbosity=normal"
+
+  package:
+    name: Package
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Same script the release uses, so a naming or packaging mistake fails here first.
+      - name: Build release archives
+        run: pwsh ./scripts/Publish-Release.ps1 -BuildOnly
+
+      - name: Verify checksums
+        working-directory: dist/release
+        run: sha256sum -c SHA256SUMS.txt
+
+      - name: Verify archive contents and executable bits
+        shell: python
+        run: |
+          import glob
+          import os
+          import zipfile
+
+          failures = []
+          archives = sorted(glob.glob("dist/release/*.zip"))
+          if len(archives) != 10:
+              failures.append(f"expected 10 archives, found {len(archives)}")
+          for path in archives:
+              archive_name = os.path.basename(path)
+              project, runtime = archive_name.split("_v")[0].split("-", 1)
+              executable = f"{project}_{runtime}"
+              if runtime == "win-x64":
+                  executable += ".exe"
+              with zipfile.ZipFile(path) as archive:
+                  entries = {info.filename: info for info in archive.infolist()}
+                  if "sr_timestamp_mapping.json" not in entries:
+                      failures.append(f"{archive_name}: missing sr_timestamp_mapping.json")
+                  if executable not in entries:
+                      failures.append(f"{archive_name}: missing {executable}")
+                  elif runtime != "win-x64":
+                      mode = entries[executable].external_attr >> 16
+                      if mode & 0o777 != 0o755:
+                          failures.append(f"{archive_name}: {executable} mode is {oct(mode & 0o777)}, want 0o755")
+          if failures:
+              raise SystemExit("\n".join(failures))
+          print(f"checked {len(archives)} archives")

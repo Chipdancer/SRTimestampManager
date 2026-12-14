@@ -1,4 +1,4 @@
-﻿namespace SRTimestampLib
+namespace SRTimestampLib
 {
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
     public static class ConsoleOutput

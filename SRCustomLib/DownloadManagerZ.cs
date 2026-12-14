@@ -1,7 +1,3 @@
-﻿using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
-using SRTimestampLib;
-using SRTimestampLib.Models;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -12,6 +8,10 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using SRTimestampLib;
+using SRTimestampLib.Models;
 
 // Avoid annoying warnings in Unity
 #nullable enable
@@ -26,7 +26,7 @@ namespace SRCustomLib
         private bool _logVerbose = false;
         public ISRLogHandler logger;
         public CustomFileManager customFileManager;
-        
+
         protected const int GET_PAGE_TIMEOUT_SEC = 3; // In case the site is down, fail quick
         protected const int GET_MAP_TIMEOUT_SEC = 60;
         protected const int PARALLEL_DOWNLOAD_LIMIT = 10;
@@ -409,7 +409,7 @@ namespace SRCustomLib
             }
         }
 
-        private string MissingBeatmapIdCachePath =>
+        private static string MissingBeatmapIdCachePath =>
             Path.Combine(FileUtils.GetPersistentFolder(), "SRDownloadAll_missing_beatmap_ids.json");
 
         private async Task<HashSet<int>> LoadMissingBeatmapIdCache(bool forceProbe)
@@ -1743,9 +1743,11 @@ namespace SRCustomLib
             }
 
             var tempDir = Path.Join(FileUtils.TempPath, "Download");
-            try {
+            try
+            {
                 // Delete anything from previous runs
-                if (Directory.Exists(tempDir)) {
+                if (Directory.Exists(tempDir))
+                {
                     logger.DebugLog($"Clearing temp directory at {tempDir}");
                     Directory.Delete(tempDir, true);
                 }
@@ -1754,7 +1756,8 @@ namespace SRCustomLib
                 logger.DebugLog($"(re)Creating temp directory at {tempDir}");
                 Directory.CreateDirectory(tempDir);
             }
-            catch (System.Exception e) {
+            catch (System.Exception e)
+            {
                 logger.ErrorLog("Failed to delete or create temp dir: " + e.Message);
                 return DownloadResult.failure;
             }
@@ -1768,7 +1771,7 @@ namespace SRCustomLib
                 {
                     return DownloadResult.failure;
                 }
-                
+
                 logger.DebugLog($"{mapsFromSite.Count} maps found since given time for given difficulties.");
 
                 var mapsToDownload = customFileManager.FilterOutExistingMaps(mapsFromSite);
@@ -1821,23 +1824,27 @@ namespace SRCustomLib
 
                 int count = 1;
                 ReportDownloadProgress();
-                foreach (MapItem map in mapsToDownload) {
+                foreach (MapItem map in mapsToDownload)
+                {
                     logger.DebugLog($"{count}/{mapsToDownload.Count}: {map.id} {map.title}");
 
                     downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
 
                     // Limit the number of simultaneous downloads
-                    while (downloadTasks.Count > PARALLEL_DOWNLOAD_LIMIT) {
+                    while (downloadTasks.Count > PARALLEL_DOWNLOAD_LIMIT)
+                    {
                         // logger.DebugLog($"More than {PARALLEL_DOWNLOAD_LIMIT} downloads queued, waiting...");
                         // This is safe since we aren't adding any more to this while we wait
                         await CompleteOldestDownload();
                     }
 
                     // Every so often for bulk downloads, save the database
-                    if (count % 100 == 0) {
+                    if (count % 100 == 0)
+                    {
                         logger.DebugLog("Stopping new queued downloads...");
-                        while (downloadTasks.Count > 0) {
+                        while (downloadTasks.Count > 0)
+                        {
                             await CompleteOldestDownload();
                         }
 
@@ -1849,7 +1856,8 @@ namespace SRCustomLib
                 }
 
                 // Wait for last downloads
-                while (downloadTasks.Count > 0) {
+                while (downloadTasks.Count > 0)
+                {
                     await CompleteOldestDownload();
                 }
 
@@ -1874,7 +1882,8 @@ namespace SRCustomLib
                 }
                 CompleteProgressLog();
             }
-            catch (System.Exception e) {
+            catch (System.Exception e)
+            {
                 CompleteProgressLog();
                 logger.ErrorLog($"Failed to download maps: {e.Message}");
                 return DownloadResult.failure;
@@ -1900,9 +1909,11 @@ namespace SRCustomLib
 
             var fullUrl = GetDownloadUrl(map);
 
-            try {
+            try
+            {
                 byte[]? rawMapData = await HttpUtils.Instance.GetBytesAsync(new Uri(fullUrl), GET_MAP_TIMEOUT_SEC, logger, cancellationToken);
-                if (rawMapData == null || rawMapData.Length == 0) {
+                if (rawMapData == null || rawMapData.Length == 0)
+                {
                     logger.ErrorLog($"Error getting map data from {fullUrl}");
                     return false;
                 }
@@ -1918,7 +1929,8 @@ namespace SRCustomLib
                     map,
                     supersededMapPaths.Count == 0 ? null : supersededMapPaths);
             }
-            catch (System.Exception e) {
+            catch (System.Exception e)
+            {
                 logger.ErrorLog($"Failed to download map {map.id} ({map.title}): {e.Message}");
             }
 
@@ -2024,7 +2036,8 @@ namespace SRCustomLib
             }
 
             // logger.DebugLog("Deserializing page...");
-            try {
+            try
+            {
                 MapPage? page = JsonConvert.DeserializeObject<MapPage>(rawPage);
                 if (page != null)
                 {
@@ -2032,7 +2045,8 @@ namespace SRCustomLib
                 }
                 return page;
             }
-            catch (System.Exception e) {
+            catch (System.Exception e)
+            {
                 logger.ErrorLog($"Failed to deserialize map page: {e.Message}");
                 return null;
             }
@@ -2115,7 +2129,8 @@ namespace SRCustomLib
         /// <returns>False on failure, true on success (even if none were changed)</returns>
         public async Task<bool> ApplyTimestampFixes(List<string> selectedDifficulties, CancellationToken cancellationToken = default)
         {
-            try {
+            try
+            {
                 var sinceTime = DateTime.UnixEpoch;
 
                 logger.DebugLog("Getting all map metadata from site");

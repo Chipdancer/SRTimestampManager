@@ -1,4 +1,4 @@
-﻿namespace SRCustomLib
+namespace SRCustomLib
 {
     public record DownloadResult(bool Success, int NewMapsFound, int NewMapsDownloaded = 0)
     {

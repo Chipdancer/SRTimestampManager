@@ -5,19 +5,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Title>SRTimestampLib</Title>
-    <Authors>bookdude13</Authors>
-    <RepositoryUrl>https://github.com/bookdude13/SRTimestampManager</RepositoryUrl>
-    <Version>1.5.0</Version>
-    <AssemblyVersion>1.5.0</AssemblyVersion>
-    <FileVersion>1.5.0</FileVersion>
     <SignAssembly>False</SignAssembly>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MemoryPack" Version="1.21.4" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="sqlite-net-pcl" Version="1.9.172" />
+    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="sqlite-net-pcl" />
   </ItemGroup>
 
 </Project>

@@ -123,14 +123,39 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 - Preserved platform-specific executable names (for example, `SRDownloadAll_linux-x64` and `SRDownloadAll_win-x64.exe`) inside release archives.
 - Included the release version in each ZIP filename, for example `SRTimestampFixer-osx-x64_v1_5_0.zip`.
 
-## Publishing a release
+## Development
 
-Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. The PowerShell release script builds and packages all ten self-contained platform builds with versioned archive names such as `SRTimestampFixer-osx-x64_v1_5_0.zip`. Executable names inside each archive retain the runtime identifier (for example, `SRDownloadAll_linux-x64` or `SRDownloadAll_win-x64.exe`). The script pushes the current commit to `main`, moves the matching `v<version>` tag to that commit, and creates or updates the GitHub release. Existing assets for these tools that do not match the current versioned filenames are removed after the replacements upload successfully. Release notes are taken from the matching `## Version <version>` highlights in this README; if that section has no bullets, commit subjects since the previous tag are used.
-
-Commit all intended changes and ensure the worktree is clean and includes the latest `origin/main`, then run from the repository:
+The solution builds with the .NET 8 SDK. Formatting, analyzers, and tests run the same way locally and in CI:
 
 ```powershell
-.\scripts\Publish-Release.ps1 -Version 1.5.0
+dotnet format SRTimestampManager.sln --verify-no-changes
+dotnet build SRTimestampManager.sln -c Release -warnaserror
+dotnet test SRTimestampManager.sln -c Release
 ```
 
-Use the desired numeric `major.minor.patch` version. The script requires the .NET SDK, Git, and an authenticated GitHub CLI (`gh`). It only pushes fast-forward updates to `main`; retagging an existing version is intentional so a release can be republished over the same version.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, and [docs/release.md](docs/release.md) for the release pipeline.
+
+## Publishing a release
+
+The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
+
+```sh
+git tag v1.5.0
+git push origin v1.5.0
+```
+
+The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all ten archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
+
+To build and inspect the archives locally without publishing:
+
+```powershell
+pwsh ./scripts/Publish-Release.ps1 -BuildOnly
+```
+
+To publish from a local machine instead (clean worktree, `gh` authenticated):
+
+```powershell
+pwsh ./scripts/Publish-Release.ps1 -Version 1.5.0
+```
+
+Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. Archives are named `<Project>-<rid>_v<version with underscores>.zip`, for example `SRTimestampFixer-osx-x64_v1_5_0.zip`, and hold platform-named executables such as `SRDownloadAll_linux-x64` or `SRDownloadAll_win-x64.exe`. Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

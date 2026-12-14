@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Threading.Tasks;
 using SRTimestampLib;
 
@@ -23,7 +23,7 @@ namespace SRTimestampFixerFakeTimes
             }
 
             var logger = new SRLogHandler();
-            
+
             // If we have an override for the synth directory, use that
             if (args.Length > 0)
             {
@@ -37,12 +37,12 @@ namespace SRTimestampFixerFakeTimes
 
                 FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
             }
-            
+
             var customFileManager = new CustomFileManager(logger);
 
             // Initialize
             await customFileManager.Initialize();
-            
+
             // Alternative, apply timestamps based on ids
             logger.DebugLog("Using map IDs as fake timestamps for ordering");
             customFileManager.ApplyTimestampsFromIds();

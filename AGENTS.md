@@ -1,0 +1,60 @@
+# Working on SRTimestampManager
+
+Read `CONTRIBUTING.md` first: setup, the checks, and the style rules. `docs/release.md`
+covers the archives and the release pipeline. This file records what a fresh session gets
+wrong.
+
+## The version is not yours to raise
+
+`<Version>` in `Directory.Build.props` is the one place the version is written. Do not
+change it, and do not create tags or releases, unless you have been asked for a release.
+The release script refuses a `-Version` that does not match it.
+
+## The checks
+
+```powershell
+dotnet format SRTimestampManager.sln --verify-no-changes
+dotnet build SRTimestampManager.sln -c Release -warnaserror
+dotnet test SRTimestampManager.sln -c Release
+pwsh ./scripts/Publish-Release.ps1 -BuildOnly
+```
+
+`dotnet format` is the source of truth for whitespace and style. Run it rather than
+editing alignment by hand. Analyzer suppressions live in `.editorconfig`, each with a
+reason.
+
+## The pipeline
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request: lint,
+test, and a full ten-archive package build. It publishes nothing.
+
+`.github/workflows/release.yml` runs on a `v*` tag or a manual dispatch naming an existing
+tag. It re-runs the checks, builds the archives, writes `SHA256SUMS.txt` and
+`release-notes.md`, and creates or updates the GitHub release. The tag is made by hand:
+`git tag v1.5.0 && git push origin v1.5.0`.
+
+`scripts/Publish-Release.ps1` is the only packaging implementation. `-BuildOnly` stops
+after the archives; `-NoPush` publishes an existing tag without pushing Git (what CI
+uses); with neither, it pushes `main`, moves the tag, and publishes from the local machine.
+
+## Packaging details that bite
+
+- `Compress-Archive` writes every zip entry as `0644`. The script restores `0755` on the
+  platform-named executable for Linux and macOS archives; without it the app cannot run
+  after unzipping. CI checks the mode.
+- Archives are named `<Project>-<rid>_v<version with underscores>.zip`; the executable
+  inside keeps its runtime identifier, for example `SRDownloadAll_linux-x64`.
+- `-BuildOnly` writes to `dist/release/`, which is ignored by Git. A release run uses a
+  temporary directory for its intermediates.
+
+## Tests
+
+`tests/SRTimestampLib.Tests` is part of the solution. Tests use real files in temporary
+directories and real objects, not mocks. `FileUtils.OverrideSynthCustomContentDir` is
+static, so test classes run one at a time
+(`[assembly: CollectionBehavior(DisableTestParallelization = true)]`).
+
+## Ask first
+
+Bumping the version, deleting or rewriting a release or a tag, changing a workflow's
+triggers or permissions, and adding a package dependency.

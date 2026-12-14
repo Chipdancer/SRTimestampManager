@@ -50,7 +50,7 @@ namespace SRTimestampLib
         {
             get { return Path.Combine(".", "sr_timestamp_mapping.json"); }
         }
-        
+
         public static string TorrentCacheDirectory
         {
             // Take advantage of the custom dir being present, and add our own
@@ -63,7 +63,7 @@ namespace SRTimestampLib
         }
 
         public static string CachedTorrentFile => Path.Combine(TorrentCacheDirectory, "cached.torrent");
-        
+
         public static string TorrentDownloadDirectory
         {
             // Take advantage of the custom dir being present, and add our own
@@ -128,7 +128,7 @@ namespace SRTimestampLib
             {
                 using (FileStream fs = new FileStream(filePath, FileMode.Create, FileAccess.ReadWrite))
                 {
-                    await fs.WriteAsync(bytes, 0, bytes.Length);
+                    await fs.WriteAsync(bytes);
                     return true;
                 }
             }
@@ -157,7 +157,7 @@ namespace SRTimestampLib
         {
             return await WriteToFile(Encoding.UTF8.GetBytes(contents), filePath, logger);
         }
-        
+
 #if !UNITY_6000_2_OR_NEWER
         /// <summary>
         /// Writes a value to the given file path as a memory packed file
@@ -192,7 +192,7 @@ namespace SRTimestampLib
             {
                 using (FileStream fs = new FileStream(filePath, FileMode.Append, FileAccess.Write))
                 {
-                    await fs.WriteAsync(bytes, 0, bytes.Length);
+                    await fs.WriteAsync(bytes);
                     return true;
                 }
             }
@@ -217,7 +217,7 @@ namespace SRTimestampLib
             {
                 return default(T);
             }
-            
+
             try
             {
                 using (Stream stream = new FileStream(filePath, FileMode.Open, FileAccess.Read))
@@ -268,11 +268,11 @@ namespace SRTimestampLib
             var di = new DirectoryInfo(dirPath);
             foreach (var file in di.EnumerateFiles())
             {
-                file.Delete(); 
+                file.Delete();
             }
             foreach (var dir in di.EnumerateDirectories())
             {
-                dir.Delete(true); 
+                dir.Delete(true);
             }
         }
 
@@ -306,6 +306,12 @@ namespace SRTimestampLib
         public static bool TryGetDateModifiedUtc(string filePath, ISRLogHandler logger, out DateTime dateModifiedUtc)
         {
             dateModifiedUtc = DateTime.UnixEpoch;
+
+            if (!File.Exists(filePath))
+            {
+                logger.ErrorLog($"Failed to get file dates for {Path.GetFileName(filePath)}: file does not exist");
+                return false;
+            }
 
             try
             {

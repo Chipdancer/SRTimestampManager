@@ -1,0 +1,38 @@
+#!/bin/sh
+# Lint what is about to be committed, and refuse the two things a linter cannot see:
+# a leftover merge conflict marker and a debugger breakpoint.
+#
+# Install once per clone:  pwsh ./scripts/Install-GitHooks.ps1
+# or:                      git config core.hooksPath .githooks
+set -u
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+if printf '%s\n' "$staged" | grep -qE '\.(cs|csproj|props|targets)$|(^|/)\.editorconfig$'; then
+    # The whole solution, not only the staged files: a renamed member breaks the files
+    # that still call it, and those are not part of this commit.
+    if command -v dotnet >/dev/null 2>&1; then
+        if ! dotnet format SRTimestampManager.sln --verify-no-changes >/dev/null; then
+            echo "pre-commit: formatting or analyzer errors (dotnet format SRTimestampManager.sln)" >&2
+            exit 1
+        fi
+    else
+        echo "pre-commit: dotnet not found; skipping the format check" >&2
+    fi
+fi
+
+if git diff --cached -U0 | grep -qE '^\+(<{7}|={7}|>{7})'; then
+    echo "pre-commit: a merge conflict marker is staged" >&2
+    exit 1
+fi
+
+if git diff --cached -U0 -- '*.cs' | grep -qE '^\+.*Debugger\.(Break|Launch)\('; then
+    echo "pre-commit: a debugger breakpoint is staged" >&2
+    exit 1
+fi
+
+exit 0

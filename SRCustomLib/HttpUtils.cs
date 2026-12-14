@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -61,9 +61,9 @@ namespace SRCustomLib
                 var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
                 cancellationToken.Register(timeoutCts.Cancel);
                 byte[] result = await _httpClient.GetByteArrayAsync(requestUri, timeoutCts.Token);
-                
+
                 // Apparently never returns as null, and callers might want an empty array.
-                
+
                 return result;
             }
             catch (HttpRequestException e)
@@ -71,7 +71,8 @@ namespace SRCustomLib
                 logger.ErrorLog("Error getting request: " + e.Message);
                 return null;
             }
-            catch (System.Exception e) {
+            catch (System.Exception e)
+            {
                 logger.ErrorLog($"Failed to get web page: {e.Message}");
                 return null;
             }
@@ -184,7 +185,8 @@ namespace SRCustomLib
                 logger.ErrorLog("Error getting request: " + e.Message);
                 return null;
             }
-            catch (System.Exception e) {
+            catch (System.Exception e)
+            {
                 logger.ErrorLog($"Failed to get web page: {e.Message}");
                 return null;
             }

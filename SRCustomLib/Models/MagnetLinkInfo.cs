@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 // Avoid annoying warnings in Unity
 #nullable enable

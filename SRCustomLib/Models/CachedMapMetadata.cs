@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 #if !UNITY_6000_2_OR_NEWER
 using MemoryPack;

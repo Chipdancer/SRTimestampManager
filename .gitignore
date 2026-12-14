@@ -136,3 +136,13 @@ $RECYCLE.BIN/
 .DS_Store
 
 _NCrunch*
+
+# =========================
+# Release and test output
+# =========================
+
+dist/
+TestResults/
+*.trx
+coverage*
+.dotnet/

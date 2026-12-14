@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Threading.Tasks;
 using SRTimestampLib;
 
@@ -23,7 +23,7 @@ namespace SRTimestampFixer
             }
 
             var logger = new SRLogHandler();
-            
+
             // If we have an override for the synth directory, use that
             if (args.Length > 0)
             {
@@ -37,7 +37,7 @@ namespace SRTimestampFixer
 
                 FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
             }
-            
+
             var customFileManager = new CustomFileManager(logger);
 
             // Initialize
@@ -48,7 +48,7 @@ namespace SRTimestampFixer
 
             // Apply saved timestamp values to all local files
             await customFileManager.ApplyLocalMappings(localMappings);
-            
+
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
             await customFileManager.UpdateSynthDBTimestamps();
         }

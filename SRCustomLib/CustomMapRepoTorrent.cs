@@ -1,4 +1,4 @@
-﻿// Avoid annoying warnings in Unity
+// Avoid annoying warnings in Unity
 #nullable enable
 
 using System;
@@ -22,7 +22,7 @@ namespace SRCustomLib
     {
         // Useful for testing, to not need to resolve the magnet file every time.
         private readonly bool CacheTorrentFile = true;
-        
+
         /// <summary>
         /// This is used if we don't have a cached file and can't get an online one for some reason.
         /// It should be updated each release, but it'll be out of date quickly, so the main source of truth is the online magnet file.
@@ -35,7 +35,7 @@ namespace SRCustomLib
         private MagnetLink? _magnetLink;
         private readonly MagnetLinkRepo _magnetLinkRepo;
         private readonly MapMetadataRepo _mapMetadataRepo;
-        private Torrent? _songTorrent = null;
+        private Torrent? _songTorrent;
 
         /// <summary>
         /// FileName from torrent -> the file information
@@ -45,7 +45,7 @@ namespace SRCustomLib
         private ClientEngine _clientEngine;
         private TorrentManager? _songTorrentManager;
         private CustomFileManager _customFileManager;
-        
+
         public bool IsInitialized { get; private set; }
 
         public CustomMapRepoTorrent(ISRLogHandler logger, CustomFileManager? customFileManager = null)
@@ -105,7 +105,7 @@ namespace SRCustomLib
             IsInitialized = true;
         }
 
-        private string GetFinalMapPath(string relativeFilePath)
+        private static string GetFinalMapPath(string relativeFilePath)
         {
             return Path.GetFullPath(Path.Combine(FileUtils.CustomSongsPath, Path.GetFileName(relativeFilePath)));
         }
@@ -274,7 +274,7 @@ namespace SRCustomLib
         private async Task<List<MapZMetadata>?> DownloadInternal(TorrentManager manager, List<ITorrentManagerFile> toDownload)
         {
             List<MapZMetadata> downloadedMaps = new List<MapZMetadata>();
-            
+
             _logger.DebugLog($"Starting {toDownload.Count} download(s)...");
             RefreshCts(TimeSpan.FromHours(1));
             var success = await DownloadAllSync(manager, _cts.Token);
@@ -388,7 +388,7 @@ namespace SRCustomLib
             // TODO delete empty files?
 
             _logger.DebugLog($"{filesMoved} files moved, {filesDeleted} deleted, {filesSkipped} skipped");
-            
+
             // Only bother with imports and db updates if there were actually any new songs updated
             if (downloadedMaps.Count > 0)
             {
@@ -434,10 +434,10 @@ namespace SRCustomLib
                     }
                 }
                 await _customFileManager.db.Save();
-        
+
                 // Might as well fix the timestamps while we're here :)
                 await _customFileManager.ApplyLocalMappings(await _customFileManager.GetLocalTimestampMappings());
-        
+
                 // Update the actual SR database as well, for faster game import (and ensured accuracy)
                 await _customFileManager.UpdateSynthDBTimestamps(
                     filePathsToUpdate: _customFileManager.GetNewlyAddedMapPaths());
@@ -584,14 +584,14 @@ namespace SRCustomLib
                 {
                     _songTorrent = GetTorrentFromCache();
                 }
-                
+
                 // Get from mag link if not found
                 if (_magnetLink != null)
                 {
                     _songTorrent ??= await GetTorrentFromMagLink(_magnetLink);
                 }
             }
-            
+
             return _songTorrent;
         }
 
@@ -698,7 +698,7 @@ namespace SRCustomLib
                 return null;
 
             _songTorrentManager = await _clientEngine.AddAsync(torrent, FileUtils.TorrentDownloadDirectory);
-            
+
             _logger.DebugLog($"Torrent has {_songTorrentManager.Files.Count} files");
 
             // Start with no files downloaded
@@ -751,7 +751,7 @@ namespace SRCustomLib
             await FileUtils.WriteToFile(torrentBytes, torrentCacheLocation, _logger);
         }
 
-        private Torrent? GetTorrentFromCache()
+        private static Torrent? GetTorrentFromCache()
         {
             var torrentCacheLocation = FileUtils.CachedTorrentFile;
             if (Torrent.TryLoad(torrentCacheLocation, out Torrent? torrent))

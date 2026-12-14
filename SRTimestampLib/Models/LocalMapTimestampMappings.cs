@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 
@@ -26,7 +26,7 @@ namespace SRTimestampLib.Models
         {
             if (string.IsNullOrEmpty(mapTimestamp.hash))
                 return;
-            
+
             MapTimestamps.Add(mapTimestamp);
 
             // Convert to DateTime for easier comparison/use in other APIs

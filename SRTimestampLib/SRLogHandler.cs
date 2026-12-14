@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.Text;
 
 namespace SRTimestampLib
@@ -23,7 +23,7 @@ namespace SRTimestampLib
         public void RecordProgressLog(string message);
         public void CompleteProgressLog();
     }
-    
+
     public class SRLogHandler : ISRLogHandler, ISRWarningLogHandler, ISRProgressLogHandler
     {
         public bool Verbose { get; set; } = true;

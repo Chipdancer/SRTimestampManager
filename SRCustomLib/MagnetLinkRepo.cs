@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -66,7 +66,7 @@ namespace SRCustomLib
                     _logger.DebugLog("Updating magnet link!");
                     // Assume the online link is newer; invalidate the cached .torrent
                     FileUtils.DeleteFile(FileUtils.CachedTorrentFile, _logger);
-                    
+
                     await FileUtils.WriteToFile(rawRemoteMagnet!, SongMagnetFilePath, _logger);
 
                     return remoteMagnet;
@@ -77,11 +77,11 @@ namespace SRCustomLib
                 // First time! Cache for later comparison
                 _logger.DebugLog("Caching magnet link");
                 await FileUtils.WriteToFile(rawRemoteMagnet!, SongMagnetFilePath, _logger);
-                
+
                 // In case this is updating from the version that cached the torrent but didn't save the magnet file,
                 // make sure the torrent file gets updated
                 FileUtils.DeleteFile(FileUtils.CachedTorrentFile, _logger);
-                
+
                 return remoteMagnet;
             }
             else if (!hasRemoteMagnet && hasLocalMagnet)
@@ -122,10 +122,10 @@ namespace SRCustomLib
         {
             currentMagnet = default;
             rawLink = null;
-            
+
             if (!File.Exists(SongMagnetFilePath))
                 return false;
-            
+
             rawLink = File.ReadAllText(SongMagnetFilePath);
             return MagnetLink.TryParse(rawLink, out currentMagnet);
         }

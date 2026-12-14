@@ -17,7 +17,7 @@ namespace SRTimestampLib
     {
         [JsonIgnore]
         private bool _logVerbose = false;
-        
+
         [JsonIgnore]
         private readonly string LOCAL_DATABASE_NAME = "SRQD_local.db";
         [JsonIgnore]
@@ -41,7 +41,7 @@ namespace SRTimestampLib
         /// </summary>
         [JsonProperty]
         public long LastFetchTimestampSec { get; private set; }
-        
+
         public List<MapZMetadata> GetLocalMapsCopy() => new(localMapMetadata);
 
         public HashSet<int> GetConfirmedMissingApiMapIdsCopy() =>
@@ -135,7 +135,7 @@ namespace SRTimestampLib
 
         [JsonIgnore]
         private readonly HashSet<string> _duplicateHashConflictKeys = new(StringComparer.OrdinalIgnoreCase);
-        
+
         [JsonIgnore]
         public readonly string Id;
 
@@ -151,12 +151,7 @@ namespace SRTimestampLib
         /// Returns null if not found
         public MapZMetadata? GetFromPath(string filePath)
         {
-            if (localMapPathLookup.ContainsKey(filePath))
-            {
-                return localMapPathLookup[filePath];
-            }
-
-            return null;
+            return localMapPathLookup.TryGetValue(filePath, out var metadata) ? metadata : null;
         }
 
         public List<MapZMetadata> GetLocalMapsByIdCopy(int id) =>
@@ -326,12 +321,7 @@ namespace SRTimestampLib
         /// Returns null if not found
         public MapZMetadata? GetFromHash(string hash)
         {
-            if (localMapHashLookup.ContainsKey(hash))
-            {
-                return localMapHashLookup[hash];
-            }
-
-            return null;
+            return localMapHashLookup.TryGetValue(hash, out var metadata) ? metadata : null;
         }
 
         public int GetNumberOfMaps()
@@ -564,7 +554,7 @@ namespace SRTimestampLib
             }
         }
 
-        private string GetTempFilePath()
+        private static string GetTempFilePath()
         {
             return Path.Join(FileUtils.TempPath, Guid.NewGuid().ToString());
         }
@@ -573,8 +563,9 @@ namespace SRTimestampLib
         {
             return Path.Join(FileUtils.GetPersistentFolder(), LOCAL_DATABASE_NAME);
         }
-        
-        public void SetLastDownloadedTime(DateTime lastDownloadedTime) {
+
+        public void SetLastDownloadedTime(DateTime lastDownloadedTime)
+        {
             DateTimeOffset dto = lastDownloadedTime;
             LastFetchTimestampSec = (int)dto.ToUnixTimeSeconds();
             _isDirty = true;

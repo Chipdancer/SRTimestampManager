@@ -1,0 +1,159 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    public sealed class FileUtilsTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly TestLogger _logger = new();
+
+        public FileUtilsTests()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "srtimestamp-tests-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_directory);
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        private string PathFor(string name) => Path.Combine(_directory, name);
+
+        [Fact]
+        public async Task WriteToFile_WritesUtf8Text()
+        {
+            var path = PathFor("note.txt");
+
+            Assert.True(await FileUtils.WriteToFile("héllo", path, _logger));
+
+            Assert.Equal("héllo", await File.ReadAllTextAsync(path));
+            Assert.Empty(_logger.ErrorMessages);
+        }
+
+        [Fact]
+        public async Task AppendToFile_KeepsExistingContents()
+        {
+            var path = PathFor("append.txt");
+            await FileUtils.WriteToFile("first\n", path, _logger);
+
+            Assert.True(await FileUtils.AppendToFile("second\n", path, _logger));
+
+            Assert.Equal("first\nsecond\n", await File.ReadAllTextAsync(path));
+        }
+
+        [Fact]
+        public async Task WriteToFileJson_RoundTripsTheValue()
+        {
+            var path = PathFor("map.json");
+            var item = new MapItem { id = 42, title = "Song", hash = "abc", published_at = "2024-01-01T00:00:00Z" };
+
+            Assert.True(await FileUtils.WriteToFileJson(item, path, _logger));
+            var read = await FileUtils.ReadFileJson<MapItem>(path, _logger);
+
+            Assert.NotNull(read);
+            Assert.Equal(42, read!.id);
+            Assert.Equal("Song", read.title);
+            Assert.Equal("abc", read.hash);
+            Assert.Equal("2024-01-01T00:00:00Z", read.published_at);
+        }
+
+        [Fact]
+        public async Task ReadFileJson_ReturnsNullWhenTheFileIsMissing()
+        {
+            Assert.Null(await FileUtils.ReadFileJson<MapItem>(PathFor("missing.json"), _logger));
+            Assert.Empty(_logger.ErrorMessages);
+        }
+
+        [Fact]
+        public async Task ReadFileJson_LogsAndReturnsNullForMalformedJson()
+        {
+            var path = PathFor("broken.json");
+            await File.WriteAllTextAsync(path, "{");
+
+            Assert.Null(await FileUtils.ReadFileJson<MapItem>(path, _logger));
+            Assert.Single(_logger.ErrorMessages);
+        }
+
+        [Fact]
+        public async Task WriteToFile_ReportsAnErrorInsteadOfThrowing()
+        {
+            var path = Path.Combine(_directory, "missing-directory", "file.txt");
+
+            Assert.False(await FileUtils.WriteToFile("text", path, _logger));
+            Assert.Single(_logger.ErrorMessages);
+        }
+
+        [Fact]
+        public async Task MoveFileOverwrite_ReplacesTheDestination()
+        {
+            var source = PathFor("source.txt");
+            var destination = PathFor("destination.txt");
+            await File.WriteAllTextAsync(source, "new");
+            await File.WriteAllTextAsync(destination, "old");
+
+            Assert.True(FileUtils.MoveFileOverwrite(source, destination, _logger));
+
+            Assert.False(File.Exists(source));
+            Assert.Equal("new", await File.ReadAllTextAsync(destination));
+        }
+
+        [Fact]
+        public async Task TrySetDateModifiedUtc_SetsEveryTimestamp()
+        {
+            var path = PathFor("dated.txt");
+            await File.WriteAllTextAsync(path, "content");
+            var timestamp = new DateTime(2020, 5, 4, 3, 2, 1, DateTimeKind.Utc);
+
+            Assert.True(FileUtils.TrySetDateModifiedUtc(path, timestamp, _logger));
+            Assert.True(FileUtils.TryGetDateModifiedUtc(path, _logger, out var readBack));
+
+            Assert.Equal(timestamp, readBack, TimeSpan.FromSeconds(1));
+            Assert.Equal(timestamp, File.GetLastAccessTimeUtc(path), TimeSpan.FromSeconds(1));
+            Assert.Equal(timestamp, File.GetCreationTimeUtc(path), TimeSpan.FromSeconds(1));
+        }
+
+        [Fact]
+        public void TryGetDateModifiedUtc_ReportsMissingFiles()
+        {
+            Assert.False(FileUtils.TryGetDateModifiedUtc(PathFor("absent.txt"), _logger, out var timestamp));
+            Assert.Equal(DateTime.UnixEpoch, timestamp);
+            Assert.Single(_logger.ErrorMessages);
+        }
+
+        [Fact]
+        public async Task DeleteFile_RemovesTheFile()
+        {
+            var path = PathFor("delete-me.txt");
+            await File.WriteAllTextAsync(path, "content");
+
+            Assert.True(FileUtils.DeleteFile(path, _logger));
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
+        public void EmptyDirectory_RemovesFilesAndSubdirectoriesButKeepsTheRoot()
+        {
+            File.WriteAllText(PathFor("file.txt"), "content");
+            var subdirectory = Path.Combine(_directory, "nested");
+            Directory.CreateDirectory(subdirectory);
+            File.WriteAllText(Path.Combine(subdirectory, "nested.txt"), "content");
+
+            FileUtils.EmptyDirectory(_directory);
+
+            Assert.True(Directory.Exists(_directory));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(_directory));
+        }
+    }
+}

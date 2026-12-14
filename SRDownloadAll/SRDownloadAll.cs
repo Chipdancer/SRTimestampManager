@@ -1,7 +1,7 @@
-﻿using SRCustomLib;
+using System.Text.RegularExpressions;
+using SRCustomLib;
 using SRTimestampLib;
 using SRTimestampLib.Models;
-using System.Text.RegularExpressions;
 
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
 namespace SRDownloadAll;
@@ -138,7 +138,7 @@ class SRDownloadAll
         }
 
         var runStartTime = DateTime.UtcNow;
-        
+
         // If we have an override for the synth directory, use that
         if (synthDir != null)
         {
