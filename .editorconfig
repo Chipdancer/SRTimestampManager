@@ -125,3 +125,7 @@ dotnet_diagnostic.CA1822.severity = warning # member can be static
 dotnet_diagnostic.CA1825.severity = warning # zero-length array allocation
 dotnet_diagnostic.CA1835.severity = warning # prefer the memory overload of stream async methods
 dotnet_diagnostic.CA1854.severity = warning # TryGetValue instead of ContainsKey then indexer
+
+# --- Tests ---------------------------------------------------------------
+[tests/**/*.cs]
+dotnet_diagnostic.xUnit1051.severity = none    # short temp-file tests do not need cancellation plumbing

@@ -21,7 +21,11 @@ namespace SRCustomLib
         private const int MaxAttempts = 3;
         private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(500);
 
-        private readonly HttpClient _httpClient = new();
+        private readonly HttpClient _httpClient = new()
+        {
+            // Each request has its own linked cancellation token with the caller's timeout.
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan
+        };
 
         /// <summary>
         /// Status codes worth another attempt: the request timed out, was rate limited,

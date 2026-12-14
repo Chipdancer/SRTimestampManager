@@ -53,7 +53,12 @@ namespace SRCustomLib
         public void AddToCache(MapMetadata metadata, bool overwriteExisting = false)
         {
             // TODO consider merging instead?
-            var trimmedName = metadata.FileName!.Trim();
+            var trimmedName = metadata.FileName?.Trim();
+            if (string.IsNullOrWhiteSpace(trimmedName))
+            {
+                return;
+            }
+
             if (overwriteExisting || !_cachedMapMetadata.MetadataByFileName.ContainsKey(trimmedName))
             {
                 _cachedMapMetadata.MetadataByFileName[trimmedName] = metadata;

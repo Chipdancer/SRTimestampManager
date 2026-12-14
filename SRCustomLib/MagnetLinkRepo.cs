@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Net.Http;
 using System.Threading.Tasks;
 using MonoTorrent;
 using Newtonsoft.Json;
@@ -23,7 +22,6 @@ namespace SRCustomLib
         private const string GET_MAGNET_API_URL = "https://synthriderz.com/api/beatmaps/torrent";
 
         private readonly ISRLogHandler _logger;
-        private readonly HttpClient _client = new();
 
         /// <summary>
         /// Where to save the cached magnet file. Used for comparing with new magnet files and avoiding extra work
@@ -102,8 +100,10 @@ namespace SRCustomLib
         {
             try
             {
-                _client.Timeout = timeout;
-                string? rawContents = await _client.GetStringAsync(url);
+                string? rawContents = await HttpUtils.Instance.GetStringAsync(
+                    new Uri(url),
+                    (int)timeout.TotalSeconds,
+                    _logger);
 
                 return string.IsNullOrEmpty(rawContents) ? null : JsonConvert.DeserializeObject<MagnetLinkInfo>(rawContents);
             }

@@ -1413,6 +1413,27 @@ namespace SRCustomLib
                 : "OLD_DRAFTS";
         }
 
+        internal static bool IsPathInside(string root, string path)
+        {
+            string relative = Path.GetRelativePath(root, path);
+            return !Path.IsPathRooted(relative) &&
+                   !string.Equals(relative, "..", StringComparison.Ordinal) &&
+                   !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+
+        internal static string GetSafeDownloadFileName(string? fileName, int id)
+        {
+            string safeName = Path.GetFileName(fileName ?? "");
+            if (string.IsNullOrWhiteSpace(safeName) ||
+                string.Equals(safeName, ".", StringComparison.Ordinal) ||
+                string.Equals(safeName, "..", StringComparison.Ordinal) ||
+                !safeName.EndsWith(".synth", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{id}.synth";
+            }
+            return safeName;
+        }
+
         private async Task<bool> InstallDownloadedMap(
             byte[] mapData,
             string fileName,
@@ -1425,8 +1446,24 @@ namespace SRCustomLib
                 return false;
             }
 
+            fileName = Path.GetFileName(fileName);
+            if (string.IsNullOrWhiteSpace(fileName) ||
+                string.Equals(fileName, ".", StringComparison.Ordinal) ||
+                string.Equals(fileName, "..", StringComparison.Ordinal))
+            {
+                logger.ErrorLog($"Refusing unsafe download file name: '{fileName}'");
+                return false;
+            }
+
             Directory.CreateDirectory(tempDirectory);
-            string tempPath = Path.Join(tempDirectory, fileName);
+            string tempRoot = Path.GetFullPath(tempDirectory);
+            string tempPath = Path.GetFullPath(Path.Combine(tempRoot, fileName));
+            if (!IsPathInside(tempRoot, tempPath))
+            {
+                logger.ErrorLog($"Refusing download path outside the temporary directory: {fileName}");
+                return false;
+            }
+
             if (!await FileUtils.WriteToFile(mapData, tempPath, logger))
             {
                 return false;
@@ -1436,7 +1473,15 @@ namespace SRCustomLib
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList() ?? new List<string>();
             var mapPathsToArchive = mapPathsToRemove.Where(File.Exists).ToList();
-            string destinationPath = Path.GetFullPath(Path.Combine(FileUtils.CustomSongsPath, fileName));
+            string customSongsRoot = Path.GetFullPath(FileUtils.CustomSongsPath);
+            string destinationPath = Path.GetFullPath(Path.Combine(customSongsRoot, fileName));
+            if (!IsPathInside(customSongsRoot, destinationPath))
+            {
+                logger.ErrorLog($"Refusing download destination outside CustomSongs: {fileName}");
+                FileUtils.DeleteFile(tempPath, logger);
+                return false;
+            }
+
             var destinationMap = customFileManager.db.GetFromPath(destinationPath);
 
             if (mapPathsToRemove.Count == 0 &&
@@ -1633,11 +1678,7 @@ namespace SRCustomLib
 
             if (!string.IsNullOrWhiteSpace(fileName))
             {
-                fileName = Path.GetFileName(fileName);
-                if (fileName.EndsWith(".synth", StringComparison.OrdinalIgnoreCase))
-                {
-                    return fileName;
-                }
+                return GetSafeDownloadFileName(fileName, id);
             }
 
             return $"{id}.synth";
@@ -1924,7 +1965,7 @@ namespace SRCustomLib
                     .ToList();
                 return await InstallDownloadedMap(
                     rawMapData,
-                    map.filename ?? $"{map.id}.synth",
+                    GetSafeDownloadFileName(map.filename, map.id),
                     destDir,
                     map,
                     supersededMapPaths.Count == 0 ? null : supersededMapPaths);

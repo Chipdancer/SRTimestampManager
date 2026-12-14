@@ -15,6 +15,7 @@ namespace SRDownloadAll;
 internal static class ArchiveSummary
 {
     private const string MetadataFileName = "synthriderz.meta.json";
+    private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
 
     public static List<MapZMetadata> GetUnpublishedMaps(string customSongsDirectory)
     {
@@ -627,6 +628,11 @@ internal static class ArchiveSummary
             var metadataEntry = archive.Entries.FirstOrDefault(entry =>
                 string.Equals(Path.GetFileName(entry.FullName), MetadataFileName, StringComparison.OrdinalIgnoreCase));
             if (metadataEntry == null)
+            {
+                return false;
+            }
+
+            if (metadataEntry.Length > MaxMetadataEntryBytes)
             {
                 return false;
             }

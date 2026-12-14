@@ -21,6 +21,10 @@ namespace SRTimestampLib
 {
     public class CustomFileManager
     {
+        // Metadata is a small JSON object; reject zip entries that would expand into an
+        // unbounded allocation before any parsing happens.
+        private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
+
         private sealed class DraftTrackSongName
         {
             public DraftTrackSongName()
@@ -501,6 +505,13 @@ namespace SRTimestampLib
                     {
                         if (entry.FullName == metadataFileName)
                         {
+                            if (entry.Length > MaxMetadataEntryBytes)
+                            {
+                                logger.ErrorLog(
+                                    $"Refusing oversized {metadataFileName} in map {Path.GetFileName(filePath)}: {entry.Length} bytes");
+                                return null;
+                            }
+
                             string metadataJson;
                             MapZMetadata? metadata;
                             using (BufferedStream entryBufferStream = new BufferedStream(entry.Open()))
@@ -1690,6 +1701,11 @@ namespace SRTimestampLib
                 string? songName = null;
                 foreach (var entry in archive.Entries)
                 {
+                    if (entry.Length > MaxMetadataEntryBytes)
+                    {
+                        continue;
+                    }
+
                     string entryName = Path.GetFileName(entry.FullName);
                     if (string.Equals(entryName, "beatmap.meta.json", StringComparison.OrdinalIgnoreCase))
                     {
