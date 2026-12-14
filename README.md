@@ -112,6 +112,13 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 ```
 
+## Version 1.7.0
+
+- Updated SQLite native binaries through `sqlite-net-pcl` 1.11.285, resolving the High-severity `SQLitePCLRaw.lib.e_sqlite3` advisory, and updated MemoryPack, Newtonsoft.Json, the test SDK, and xUnit v3.
+- Moved the applications and tests to .NET 10, with the libraries targeting .NET 8 and .NET 10 and the test project using the .NET 10 Microsoft.Testing.Platform runner.
+- Hardened downloads: remote filenames are reduced to a safe `.synth` basename, destinations outside `CustomSongs` are rejected, and oversized map metadata entries are skipped.
+- Added CodeQL scanning, pinned GitHub Actions by commit, cached NuGet packages, and removed shell interpolation of workflow inputs.
+
 ## Version 1.6.0
 
 - Replaced the per-project release archives with one `SRTimestampManager-<rid>_v<version>.zip` per platform, containing both `SRDownloadAll` and `SRTimestampFixer`.
@@ -151,8 +158,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, and [docs/release.md
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.6.0
-git push origin v1.6.0
+git tag v1.7.0
+git push origin v1.7.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -166,7 +173,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.7.0
 ```
 
 Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SRTimestampManager-<rid>_v<version with underscores>.zip`, for example `SRTimestampManager-osx-x64_v1_6_0.zip`, and contains both platform-named executables, such as `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`. Linux and macOS archives preserve the executable bit on both, and every release carries `SHA256SUMS.txt` for verification.
