@@ -31,12 +31,14 @@ class SRDownloadAll
         bool skipBeatSaberConvert = false;
         bool skipAutomapper = false;
         bool hasStartId = false;
+        bool hasEndId = false;
         bool summary = false;
         bool dryRun = false;
         bool updateExistingTimestamps = false;
         bool verbose = false;
         string? publishedMapPeriod = null;
         int startId = 1;
+        int endId = 0;
         string? synthDir = null;
         bool invalidArguments = false;
 
@@ -111,6 +113,15 @@ class SRDownloadAll
                 }
                 hasStartId = true;
             }
+            else if (arg.Equals("--end-id", StringComparison.OrdinalIgnoreCase))
+            {
+                if (hasEndId || i + 1 >= args.Length || !int.TryParse(args[++i], out endId) || endId < 1)
+                {
+                    invalidArguments = true;
+                    break;
+                }
+                hasEndId = true;
+            }
             else if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
             {
                 invalidArguments = true;
@@ -123,12 +134,13 @@ class SRDownloadAll
         }
 
         if (invalidArguments ||
-            ((hasStartId || ignoreDrafts || archiveOptionSpecified || forceProbe) && !downloadAllBeatmaps) ||
+            ((hasStartId || hasEndId || ignoreDrafts || archiveOptionSpecified || forceProbe) && !downloadAllBeatmaps) ||
+            (hasStartId && hasEndId && endId < startId) ||
             (forceSummaryRefresh && !summary) ||
             (publishedMapPeriod != null && downloadAllBeatmaps) ||
             (summary && (downloadAllBeatmaps || ignoreDrafts || archiveOptionSpecified || forceProbe ||
-                         skipBeatSaberConvert || skipAutomapper || hasStartId || publishedMapPeriod != null ||
-                         updateExistingTimestamps)) ||
+                         skipBeatSaberConvert || skipAutomapper || hasStartId || hasEndId ||
+                         publishedMapPeriod != null || updateExistingTimestamps)) ||
             (args.Contains("--archive-duplicate-drafts", StringComparer.OrdinalIgnoreCase) &&
              args.Contains("--delete-duplicate-drafts", StringComparer.OrdinalIgnoreCase)))
         {
@@ -230,7 +242,11 @@ class SRDownloadAll
             var latestPublishedBeatmapId = await zRepo.GetLatestPublishedBeatmapId(cancellationToken);
             if (latestPublishedBeatmapId.HasValue)
             {
-                int lastCandidateId = latestPublishedBeatmapId.Value + 1000;
+                int? requestedEndId = hasEndId ? endId : null;
+                int lastCandidateId = DownloadRange.GetScanEndId(
+                    startId,
+                    requestedEndId,
+                    latestPublishedBeatmapId.Value);
                 if (startId > lastCandidateId)
                 {
                     logger.ErrorLog($"Start ID {startId} is beyond the scan end ID {lastCandidateId}");
@@ -420,8 +436,9 @@ class SRDownloadAll
         ConsoleOutput.WriteLine("Download selection", ConsoleColor.Cyan);
         WriteHelpLine("--last-week | --last-month | --last-3months | --last-year | --all-time");
         WriteHelpLine("  Download published maps from a time period (choose one). Default: since the last successful run.");
-        WriteHelpLine("--all-beatmaps [--start-id <id>] [--ignore-drafts] [--force-probe]");
-        WriteHelpLine("  Probe beatmap IDs from <id> (default 1) through 1,000 past the latest published ID.");
+        WriteHelpLine("--all-beatmaps [--start-id <id>] [--end-id <id>] [--ignore-drafts] [--force-probe]");
+        WriteHelpLine("  Probe beatmap IDs from <start> (default 1) through <end>, or 100 past the latest published ID.");
+        WriteHelpLine("  A <start> at or beyond the latest published ID scans 100 past <start> when <end> is omitted.");
         WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts skips DRAFT- files.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");

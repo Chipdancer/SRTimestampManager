@@ -278,6 +278,19 @@ namespace SRCustomLib
             _logger.DebugLog($"Starting {toDownload.Count} download(s)...");
             RefreshCts(TimeSpan.FromHours(1));
             var success = await DownloadAllSync(manager, _cts.Token);
+            if (!success && !_cts.IsCancellationRequested)
+            {
+                _logger.DebugLog("Torrent download failed; stopping and retrying once...");
+                try
+                {
+                    await manager.StopAsync();
+                }
+                catch (Exception e)
+                {
+                    _logger.DebugLog($"Stop before retry failed: {e.Message}");
+                }
+                success = await DownloadAllSync(manager, _cts.Token);
+            }
             if (!success)
             {
                 _logger.ErrorLog("Download failed!");

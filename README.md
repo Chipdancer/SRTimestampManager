@@ -29,8 +29,9 @@ By default, SRDownloadAll downloads published maps since the last successful run
 | Option | Behavior |
 | --- | --- |
 | `--last-week`, `--last-month`, `--last-3months`, `--last-year`, `--all-time` | Download published maps within the selected period. Choose one; these cannot be combined with `--all-beatmaps`. |
-| `--all-beatmaps` | Probe beatmap IDs from `1` (or `--start-id`) through 1,000 past the latest published ID. |
+| `--all-beatmaps` | Probe beatmap IDs from `1` (or `--start-id`) through `--end-id`, or 100 past the latest published ID when no end is given. When the start ID is at or beyond the latest published ID, the default end is 100 past the start. |
 | `--start-id <id>` | Set the first ID for `--all-beatmaps`; the default is `1`. |
+| `--end-id <id>` | Set the last ID for `--all-beatmaps`; the default is 100 past the latest published ID, or 100 past the start ID when the start is at or beyond the latest. |
 | `--force-probe` | Retry IDs previously cached as missing during an all-beatmaps scan. |
 | `--ignore-drafts` | Skip downloaded filenames beginning with `DRAFT-` during an all-beatmaps scan. |
 | `--skip-converts` | Exclude Beat Saber conversions. |
@@ -77,7 +78,7 @@ Examples:
 ```powershell
 .\SRDownloadAll.exe 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 .\SRDownloadAll.exe --last-3months
-.\SRDownloadAll.exe --all-beatmaps --start-id 5000 --ignore-drafts
+.\SRDownloadAll.exe --all-beatmaps --start-id 5000 --end-id 6000 --ignore-drafts
 .\SRDownloadAll.exe --summary --dry-run --verbose
 ```
 
@@ -111,6 +112,13 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 ```
 
+## Version 1.6.0
+
+- Added `--end-id` to bound `--all-beatmaps` scans; `--start-id` and `--end-id` define an inclusive range.
+- Changed the default `--all-beatmaps` scan end to 100 past the latest published ID (was 1,000), so a full scan does less speculative probing; when `--start-id` is at or beyond the latest published ID, the default end is 100 past the start.
+- Added automatic retries for network requests: three attempts with increasing delays for timeouts, rate limits, and server errors, and one retry for torrent downloads.
+- Added .NET build, lint, test, and release tooling (central version/package files, analyzers, xUnit tests, CI, and a tag-driven release workflow).
+
 ## Version 1.5.0
 
 - Expanded progress reporting across installed-file scans, SynthDB markers and timestamps, archive reconciliation, bulk API operations, and torrent processing. Successful new downloads are listed in normal output with their ID, title, artist, mapper, and full filename; the final count reflects completed downloads. Duplicate completion lines are suppressed. Summary inventory counts are printed at the end.
@@ -140,8 +148,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, and [docs/release.md
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.5.0
-git push origin v1.5.0
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all ten archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -155,7 +163,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.5.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
 ```
 
 Releases are built for `SRDownloadAll` and `SRTimestampFixer` on Windows x64, Linux x64/arm64, and macOS x64/arm64. Archives are named `<Project>-<rid>_v<version with underscores>.zip`, for example `SRTimestampFixer-osx-x64_v1_5_0.zip`, and hold platform-named executables such as `SRDownloadAll_linux-x64` or `SRDownloadAll_win-x64.exe`. Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

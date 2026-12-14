@@ -26,7 +26,7 @@ SRTimestampFixer-<rid>_v<version>.zip
 ```
 
 `<rid>` is one of `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`.
-`<version>` replaces its dots with underscores, for example `_v1_5_0`.
+`<version>` replaces its dots with underscores, for example `_v1_6_0`.
 
 Each archive is a self-contained single-file build plus `sr_timestamp_mapping.json`, with
 `.pdb` files removed. The executable inside keeps its runtime identifier, for example
@@ -62,8 +62,8 @@ archive and `SHA256SUMS.txt`, and replace the notes.
 ### From GitHub
 
 ```sh
-git tag v1.5.0
-git push origin v1.5.0
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 `.github/workflows/release.yml` then verifies formatting and tests, builds the archives,
@@ -76,7 +76,7 @@ section has no bullets, the commit subjects since the previous tag are used.
 ### From a local machine
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.5.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
 ```
 
 The script requires a clean worktree that includes `origin/main`, the .NET SDK, and an
@@ -88,7 +88,7 @@ the same version.
 ### From CI without pushing
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.5.0 -NoPush -OutputDirectory dist/release
+pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0 -NoPush -OutputDirectory dist/release
 ```
 
 `-NoPush` requires the tag to exist and uses `GH_TOKEN` (or an authenticated `gh`) to

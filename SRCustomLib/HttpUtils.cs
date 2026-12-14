@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,7 +18,266 @@ namespace SRCustomLib
     {
         public static HttpUtils Instance { get; } = new();
 
-        private HttpClient _httpClient = new();
+        private const int MaxAttempts = 3;
+        private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(500);
+
+        private readonly HttpClient _httpClient = new();
+
+        /// <summary>
+        /// Status codes worth another attempt: the request timed out, was rate limited,
+        /// or the server failed. Other 4xx responses are permanent and are not retried.
+        /// </summary>
+        private static bool IsTransient(HttpStatusCode statusCode) =>
+            statusCode == HttpStatusCode.RequestTimeout ||
+            statusCode == HttpStatusCode.TooManyRequests ||
+            (int)statusCode >= 500;
+
+        private static async Task<bool> DelayBeforeRetryAsync(int attempt, CancellationToken cancellationToken)
+        {
+            var delay = TimeSpan.FromMilliseconds(
+                InitialRetryDelay.TotalMilliseconds * Math.Pow(2, attempt - 1));
+            try
+            {
+                await Task.Delay(delay, cancellationToken);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// GETs a URI and reads its content, retrying transient failures up to
+        /// <see cref="MaxAttempts"/> times with an increasing delay.
+        /// </summary>
+        private async Task<T?> GetContentWithRetryAsync<T>(
+            Uri requestUri,
+            int timeoutSec,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            Func<HttpResponseMessage, CancellationToken, Task<T>> readContent)
+            where T : class
+        {
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+                    using var response = await _httpClient.SendAsync(request, timeoutCts.Token);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        if (IsTransient(response.StatusCode) && attempt < MaxAttempts)
+                        {
+                            logger.DebugLog(
+                                $"Request to {requestUri} returned {(int)response.StatusCode}; " +
+                                $"retrying ({attempt}/{MaxAttempts})...");
+                            if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                            {
+                                return null;
+                            }
+                            continue;
+                        }
+                        logger.ErrorLog($"Error getting request: {(int)response.StatusCode} {response.ReasonPhrase}");
+                        return null;
+                    }
+                    return await readContent(response, timeoutCts.Token);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Timed out getting {requestUri} after {MaxAttempts} attempts");
+                        return null;
+                    }
+                    logger.DebugLog($"Request to {requestUri} timed out; retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return null;
+                    }
+                }
+                catch (HttpRequestException e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog("Error getting request: " + e.Message);
+                        return null;
+                    }
+                    logger.DebugLog(
+                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return null;
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Failed to get web page: {e.Message}");
+                        return null;
+                    }
+                    logger.DebugLog(
+                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return null;
+                    }
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// GETs a URI and returns the response for the caller to read and dispose,
+        /// retrying transient failures up to <see cref="MaxAttempts"/> times.
+        /// </summary>
+        private async Task<HttpResponseMessage?> SendGetWithRetryAsync(
+            Uri requestUri,
+            int timeoutSec,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            HttpCompletionOption completionOption)
+        {
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+                    var response = await _httpClient.SendAsync(request, completionOption, timeoutCts.Token);
+                    if (IsTransient(response.StatusCode) && attempt < MaxAttempts)
+                    {
+                        logger.DebugLog(
+                            $"Request to {requestUri} returned {(int)response.StatusCode}; " +
+                            $"retrying ({attempt}/{MaxAttempts})...");
+                        response.Dispose();
+                        if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                        {
+                            return null;
+                        }
+                        continue;
+                    }
+                    return response;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return null;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Timed out getting {requestUri} after {MaxAttempts} attempts");
+                        return null;
+                    }
+                    logger.DebugLog($"Request to {requestUri} timed out; retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return null;
+                    }
+                }
+                catch (HttpRequestException e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog("Error getting request: " + e.Message);
+                        return null;
+                    }
+                    logger.DebugLog(
+                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return null;
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Failed to get web page: {e.Message}");
+                        return null;
+                    }
+                    logger.DebugLog(
+                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return null;
+                    }
+                }
+            }
+            return null;
+        }
+
+#if UNITY_2021_3_OR_NEWER
+        /// <summary>
+        /// UnityWebRequest equivalent of <see cref="GetContentWithRetryAsync{T}"/>.
+        /// </summary>
+        private static async Task<T?> GetUnityContentWithRetryAsync<T>(
+            Uri requestUri,
+            int timeoutSec,
+            ISRLogHandler logger,
+            Func<UnityWebRequest, T> readContent)
+            where T : class
+        {
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+            {
+                try
+                {
+                    using var getRequest = UnityWebRequest.Get(requestUri);
+                    getRequest.timeout = timeoutSec;
+                    var asyncOp = getRequest.SendWebRequest();
+                    var timeoutTime = DateTime.Now.AddSeconds(timeoutSec);
+                    while (!asyncOp.isDone)
+                    {
+                        if (DateTime.Now > timeoutTime)
+                        {
+                            break;
+                        }
+                        await Task.Delay(10);
+                    }
+                    if (!asyncOp.isDone || !string.IsNullOrEmpty(getRequest.error))
+                    {
+                        if (attempt < MaxAttempts)
+                        {
+                            logger.DebugLog(
+                                $"Request to {requestUri} failed; retrying ({attempt}/{MaxAttempts})...");
+                            if (!await DelayBeforeRetryAsync(attempt, CancellationToken.None))
+                            {
+                                return null;
+                            }
+                            continue;
+                        }
+                        logger.ErrorLog("Error getting request: " + (getRequest.error ?? "timed out"));
+                        return null;
+                    }
+                    return readContent(getRequest);
+                }
+                catch (Exception e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Failed to get web page: {e.Message}");
+                        return null;
+                    }
+                    logger.DebugLog(
+                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, CancellationToken.None))
+                    {
+                        return null;
+                    }
+                }
+            }
+            return null;
+        }
+#endif
 
         /// <summary>
         /// Does an HTTP GET and returns the endpoint's response as a raw byte array
@@ -30,105 +290,40 @@ namespace SRCustomLib
         public async Task<byte[]?> GetBytesAsync(Uri requestUri, int timeoutSec, ISRLogHandler logger, CancellationToken cancellationToken = default)
         {
 #if UNITY_2021_3_OR_NEWER
-            try {
-                var getRequest = UnityWebRequest.Get(requestUri);
-                getRequest.timeout = timeoutSec;
-                var asyncOp = getRequest.SendWebRequest();
-                var startTime = DateTime.Now;
-                var timeoutTime = startTime.AddSeconds(timeoutSec);
-                while (!asyncOp.isDone) {
-                    if (DateTime.Now > timeoutTime) {
-                        logger.ErrorLog("Timed out waiting for page!");
-                        return null;
-                    }
-                    else {
-                        await Task.Delay(10);
-                    }
-                }
-                if (!string.IsNullOrEmpty(asyncOp.webRequest.error)) {
-                    logger.ErrorLog("Error getting request: " + asyncOp.webRequest.error);
-                    return null;
-                }
-                return getRequest.downloadHandler.data;
-            }
-            catch (System.Exception e) {
-                logger.ErrorLog($"Failed to get web page: {e.Message}");
-                return null;
-            }
+            return await GetUnityContentWithRetryAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                getRequest => getRequest.downloadHandler.data);
 #else
-            try
-            {
-                var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
-                cancellationToken.Register(timeoutCts.Cancel);
-                byte[] result = await _httpClient.GetByteArrayAsync(requestUri, timeoutCts.Token);
-
-                // Apparently never returns as null, and callers might want an empty array.
-
-                return result;
-            }
-            catch (HttpRequestException e)
-            {
-                logger.ErrorLog("Error getting request: " + e.Message);
-                return null;
-            }
-            catch (System.Exception e)
-            {
-                logger.ErrorLog($"Failed to get web page: {e.Message}");
-                return null;
-            }
+            return await GetContentWithRetryAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken,
+                (response, token) => response.Content.ReadAsByteArrayAsync(token));
 #endif
         }
 
-        public async Task<HttpResponseMessage?> GetAsync(Uri requestUri, int timeoutSec, ISRLogHandler logger, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
-                cancellationToken.Register(timeoutCts.Cancel);
-                var result = await _httpClient.GetAsync(requestUri, timeoutCts.Token);
+        public Task<HttpResponseMessage?> GetAsync(Uri requestUri, int timeoutSec, ISRLogHandler logger, CancellationToken cancellationToken = default) =>
+            SendGetWithRetryAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken,
+                HttpCompletionOption.ResponseContentRead);
 
-                // Apparently never returns as null, and callers might want an empty array.
-
-                return result;
-            }
-            catch (HttpRequestException e)
-            {
-                logger.ErrorLog("Error getting request: " + e.Message);
-                return null;
-            }
-            catch (System.Exception e)
-            {
-                logger.ErrorLog($"Failed to get web page: {e.Message}");
-                return null;
-            }
-        }
-
-        public async Task<HttpResponseMessage?> GetHeadersOnlyAsync(
+        public Task<HttpResponseMessage?> GetHeadersOnlyAsync(
             Uri requestUri,
             int timeoutSec,
             ISRLogHandler logger,
-            CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
-                return await _httpClient.GetAsync(
-                    requestUri,
-                    HttpCompletionOption.ResponseHeadersRead,
-                    timeoutCts.Token);
-            }
-            catch (HttpRequestException e)
-            {
-                logger.ErrorLog("Error getting request headers: " + e.Message);
-                return null;
-            }
-            catch (System.Exception e)
-            {
-                logger.ErrorLog($"Failed to get response headers: {e.Message}");
-                return null;
-            }
-        }
+            CancellationToken cancellationToken = default) =>
+            SendGetWithRetryAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken,
+                HttpCompletionOption.ResponseHeadersRead);
 
         /// <summary>
         /// Does an HTTP GET and returns the endpoint's response as a string
@@ -141,55 +336,28 @@ namespace SRCustomLib
         public async Task<string?> GetStringAsync(Uri requestUri, int timeoutSec, ISRLogHandler logger, CancellationToken cancellationToken = default)
         {
 #if UNITY_2021_3_OR_NEWER
-            try {
-                var getRequest = UnityWebRequest.Get(requestUri);
-                getRequest.timeout = timeoutSec;
-                var asyncOp = getRequest.SendWebRequest();
-                var startTime = DateTime.Now;
-                var timeoutTime = startTime.AddSeconds(timeoutSec);
-                while (!asyncOp.isDone) {
-                    if (DateTime.Now > timeoutTime) {
-                        logger.ErrorLog("Timed out waiting for page!");
-                        return null;
-                    }
-                    else {
-                        await Task.Delay(10);
-                    }
-                }
-                if (!string.IsNullOrEmpty(asyncOp.webRequest.error)) {
-                    logger.ErrorLog("Error getting request: " + asyncOp.webRequest.error);
-                    return null;
-                }
-                return getRequest.downloadHandler.text;
-            }
-            catch (System.Exception e) {
-                logger.ErrorLog($"Failed to get web page: {e.Message}");
-                return null;
-            }
+            return await GetUnityContentWithRetryAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                getRequest => getRequest.downloadHandler.text);
 #else
-            try
+            string? result = await GetContentWithRetryAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken,
+                (response, token) => response.Content.ReadAsStringAsync(token));
+            if (result == null)
             {
-                var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
-                cancellationToken.Register(timeoutCts.Cancel);
-                string? result = await _httpClient.GetStringAsync(requestUri, timeoutCts.Token);
-                if (string.IsNullOrEmpty(result))
-                {
-                    logger.ErrorLog("No result for request!");
-                    return null;
-                }
-
-                return result;
-            }
-            catch (HttpRequestException e)
-            {
-                logger.ErrorLog("Error getting request: " + e.Message);
                 return null;
             }
-            catch (System.Exception e)
+            if (result.Length == 0)
             {
-                logger.ErrorLog($"Failed to get web page: {e.Message}");
+                logger.ErrorLog("No result for request!");
                 return null;
             }
+            return result;
 #endif
         }
     }
