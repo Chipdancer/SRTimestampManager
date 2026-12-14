@@ -1,13 +1,21 @@
-# Checks every push to main and every pull request: formatting, analyzers, tests,
+# Checks code pushes to main and code pull requests: formatting, analyzers, tests,
 # and a full release build (all ten archives) so packaging breaks before a tag.
-# Publishing lives in release.yml.
+# Docs-only changes are skipped. Publishing lives in release.yml.
 name: CI
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "LICENSE"
   workflow_dispatch:
 
 permissions:
