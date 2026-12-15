@@ -5,6 +5,7 @@ using Xunit;
 
 namespace SRTimestampLib.Tests
 {
+    [Collection("FileUtils")]
     public sealed class LocalDatabaseTests : IDisposable
     {
         private readonly string _contentDirectory;

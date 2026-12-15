@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using SRCustomLib;
 using Xunit;
@@ -57,6 +55,84 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task DownloadToFileAsync_StreamsTheBodyToDisk()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, "payload");
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                var result = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(server.BaseUrl),
+                    path,
+                    5,
+                    _logger);
+
+                Assert.True(result.Success);
+                Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+                Assert.Equal("payload", await File.ReadAllTextAsync(path));
+                Assert.Equal(1, server.RequestCount);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task DownloadToFileAsync_RetriesTransientStatusCodes()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(503, "busy");
+            server.Enqueue(200, "payload");
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                var result = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(server.BaseUrl),
+                    path,
+                    5,
+                    _logger);
+
+                Assert.True(result.Success);
+                Assert.Equal("payload", await File.ReadAllTextAsync(path));
+                Assert.Equal(2, server.RequestCount);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task DownloadToFileAsync_ReturnsPermanentStatusWithoutWritingAFile()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                var result = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(server.BaseUrl),
+                    path,
+                    5,
+                    _logger);
+
+                Assert.False(result.Success);
+                Assert.Equal(HttpStatusCode.NotFound, result.StatusCode);
+                Assert.False(File.Exists(path));
+                Assert.Equal(1, server.RequestCount);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public async Task GetAsync_ReturnsTheSuccessfulResponseAfterRetries()
         {
             using var server = new TestHttpServer();
@@ -70,74 +146,5 @@ namespace SRTimestampLib.Tests
             Assert.Equal(2, server.RequestCount);
         }
 
-        private sealed class TestHttpServer : IDisposable
-        {
-            private readonly HttpListener _listener = new();
-            private readonly ConcurrentQueue<(int StatusCode, string Body)> _responses = new();
-            private readonly Task _loop;
-            private int _requestCount;
-
-            public TestHttpServer()
-            {
-                BaseUrl = $"http://127.0.0.1:{GetFreePort()}/";
-                _listener.Prefixes.Add(BaseUrl);
-                _listener.Start();
-                _loop = Task.Run(RunAsync);
-            }
-
-            public string BaseUrl { get; }
-
-            public int RequestCount => Volatile.Read(ref _requestCount);
-
-            public void Enqueue(int statusCode, string body) => _responses.Enqueue((statusCode, body));
-
-            private async Task RunAsync()
-            {
-                while (_listener.IsListening)
-                {
-                    HttpListenerContext context;
-                    try
-                    {
-                        context = await _listener.GetContextAsync();
-                    }
-                    catch (Exception)
-                    {
-                        return;
-                    }
-
-                    Interlocked.Increment(ref _requestCount);
-                    var (statusCode, body) = _responses.TryDequeue(out var queued)
-                        ? queued
-                        : (200, "ok");
-                    var bytes = Encoding.UTF8.GetBytes(body);
-                    context.Response.StatusCode = statusCode;
-                    context.Response.ContentLength64 = bytes.Length;
-                    await context.Response.OutputStream.WriteAsync(bytes);
-                    context.Response.Close();
-                }
-            }
-
-            private static int GetFreePort()
-            {
-                var listener = new TcpListener(IPAddress.Loopback, 0);
-                listener.Start();
-                int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                listener.Stop();
-                return port;
-            }
-
-            public void Dispose()
-            {
-                _listener.Stop();
-                _listener.Close();
-                try
-                {
-                    _loop.Wait(TimeSpan.FromSeconds(5));
-                }
-                catch (AggregateException)
-                {
-                }
-            }
-        }
     }
 }

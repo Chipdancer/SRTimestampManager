@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -316,6 +317,134 @@ namespace SRCustomLib
                 logger,
                 cancellationToken,
                 HttpCompletionOption.ResponseContentRead);
+
+        /// <summary>
+        /// Streams a GET response body directly to a file, retrying transient failures.
+        /// Returns the HTTP status and the server-provided file name when available.
+        /// </summary>
+        public async Task<(bool Success, HttpStatusCode? StatusCode, string? FileName)> DownloadToFileAsync(
+            Uri requestUri,
+            string filePath,
+            int timeoutSec,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken = default)
+        {
+#if UNITY_2021_3_OR_NEWER
+            byte[]? bytes = await GetBytesAsync(requestUri, timeoutSec, logger, cancellationToken);
+            if (bytes == null || bytes.Length == 0)
+            {
+                return (false, null, null);
+            }
+
+            try
+            {
+                await File.WriteAllBytesAsync(filePath, bytes, cancellationToken);
+                return (true, HttpStatusCode.OK, null);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to write download to {Path.GetFileName(filePath)}: {e.Message}");
+                return (false, null, null);
+            }
+#else
+            for (int attempt = 1; attempt <= MaxAttempts; attempt++)
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSec));
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+                    using var response = await _httpClient.SendAsync(
+                        request,
+                        HttpCompletionOption.ResponseHeadersRead,
+                        timeoutCts.Token);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        if (IsTransient(response.StatusCode) && attempt < MaxAttempts)
+                        {
+                            logger.DebugLog(
+                                $"Request to {requestUri} returned {(int)response.StatusCode}; " +
+                                $"retrying ({attempt}/{MaxAttempts})...");
+                            if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                            {
+                                return (false, response.StatusCode, null);
+                            }
+                            continue;
+                        }
+
+                        return (false, response.StatusCode, GetResponseFileName(response));
+                    }
+
+                    string? fileName = GetResponseFileName(response);
+                    using var source = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
+                    using var destination = new FileStream(
+                        filePath,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        bufferSize: 81920,
+                        FileOptions.Asynchronous);
+                    await source.CopyToAsync(destination, 81920, timeoutCts.Token);
+                    await destination.FlushAsync(timeoutCts.Token);
+                    return (true, response.StatusCode, fileName);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return (false, null, null);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Timed out downloading {requestUri} after {MaxAttempts} attempts");
+                        return (false, null, null);
+                    }
+                    logger.DebugLog($"Download from {requestUri} timed out; retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return (false, null, null);
+                    }
+                }
+                catch (HttpRequestException e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog("Error downloading request: " + e.Message);
+                        return (false, null, null);
+                    }
+                    logger.DebugLog(
+                        $"Download from {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return (false, null, null);
+                    }
+                }
+                catch (Exception e)
+                {
+                    if (attempt == MaxAttempts)
+                    {
+                        logger.ErrorLog($"Failed to download request: {e.Message}");
+                        return (false, null, null);
+                    }
+                    logger.DebugLog(
+                        $"Download from {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
+                    {
+                        return (false, null, null);
+                    }
+                }
+            }
+            return (false, null, null);
+#endif
+        }
+
+        private static string? GetResponseFileName(HttpResponseMessage response)
+        {
+            string? fileName = response.Content.Headers.ContentDisposition?.FileNameStar
+                ?? response.Content.Headers.ContentDisposition?.FileName;
+            fileName = fileName?.Trim('"');
+            return string.IsNullOrWhiteSpace(fileName) ? null : fileName;
+        }
 
         public Task<HttpResponseMessage?> GetHeadersOnlyAsync(
             Uri requestUri,

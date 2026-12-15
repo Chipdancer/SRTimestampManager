@@ -120,6 +120,31 @@ namespace SRCustomLib
             return missingIds;
         }
 
+        private async Task PrefetchMapMetadataAsync(IEnumerable<int> ids, CancellationToken cancellationToken)
+        {
+            var pending = ids
+                .Where(id => id > 0)
+                .Distinct()
+                .Where(id => !_mapsByIdCache.ContainsKey(id) && !_unavailableBeatmapIds.ContainsKey(id))
+                .ToList();
+            if (pending.Count == 0)
+            {
+                return;
+            }
+
+            logger.DebugLog($"Prefetching metadata for {pending.Count} installed beatmap(s)...");
+            for (int offset = 0; offset < pending.Count; offset += PARALLEL_DOWNLOAD_LIMIT)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                var batch = pending.Skip(offset).Take(PARALLEL_DOWNLOAD_LIMIT);
+                await Task.WhenAll(batch.Select(id => LookupMapAvailability(id, cancellationToken)));
+            }
+        }
+
         private async Task<(MapItem? Map, bool? IsAvailable)> LookupMapAvailability(
             int id,
             CancellationToken cancellationToken)
@@ -693,6 +718,9 @@ namespace SRCustomLib
             var existingMapsById = customFileManager.db.GetLocalMapsCopy()
                 .GroupBy(map => map.id)
                 .ToDictionary(group => group.Key, group => group.ToList());
+            await PrefetchMapMetadataAsync(
+                existingMapsById.Keys.Where(id => id >= firstId && id <= lastId),
+                cancellationToken);
             int downloadedCount = 0;
             int plannedCount = 0;
             int missingCount = 0;
@@ -932,30 +960,81 @@ namespace SRCustomLib
             List<string>? supersededMapPaths)
         {
             var requestUri = new Uri($"https://synthriderz.com/api/beatmaps/{id}/download");
+            string? tempPath = null;
             try
             {
-                using var response = customFileManager.DryRun
-                    ? await HttpUtils.Instance.GetHeadersOnlyAsync(requestUri, GET_MAP_TIMEOUT_SEC, logger, cancellationToken)
-                    : await HttpUtils.Instance.GetAsync(requestUri, GET_MAP_TIMEOUT_SEC, logger, cancellationToken);
-                if (response == null)
+                if (customFileManager.DryRun)
                 {
-                    logger.ErrorLog($"Failed to request beatmap {id}");
+                    using var response = await HttpUtils.Instance.GetHeadersOnlyAsync(
+                        requestUri,
+                        GET_MAP_TIMEOUT_SEC,
+                        logger,
+                        cancellationToken);
+                    if (response == null)
+                    {
+                        logger.ErrorLog($"Failed to request beatmap {id}");
+                        return new IdDownloadResult(IdDownloadStatus.Failed);
+                    }
+                    if (response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.Gone)
+                    {
+                        return new IdDownloadResult(IdDownloadStatus.Missing, Id: id);
+                    }
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        logger.ErrorLog($"Failed to download beatmap {id}: HTTP {(int)response.StatusCode}");
+                        return new IdDownloadResult(IdDownloadStatus.Failed);
+                    }
+
+                    var dryRunFileName = GetDownloadedFileName(response, id);
+                    var dryRunMap = await GetMapById(id, cancellationToken);
+                    bool dryRunIsDraft = IsDraftFileName(dryRunMap?.filename ?? dryRunFileName);
+                    if ((ignoreDrafts && dryRunIsDraft) ||
+                        (dryRunMap != null && customFileManager.ShouldSkipMap(dryRunMap)))
+                    {
+                        return new IdDownloadResult(IdDownloadStatus.Filtered);
+                    }
+
+                    return new IdDownloadResult(
+                        IdDownloadStatus.Planned,
+                        dryRunFileName,
+                        dryRunMap?.published,
+                        dryRunIsDraft,
+                        id);
+                }
+
+                var tempDir = Path.Join(FileUtils.TempPath, "Download");
+                tempPath = CreateTempDownloadPath(tempDir, $"{id}.synth");
+                if (tempPath == null)
+                {
                     return new IdDownloadResult(IdDownloadStatus.Failed);
                 }
 
-                if (response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.Gone)
+                var download = await HttpUtils.Instance.DownloadToFileAsync(
+                    requestUri,
+                    tempPath,
+                    GET_MAP_TIMEOUT_SEC,
+                    logger,
+                    cancellationToken);
+                if (!download.Success)
                 {
-                    return new IdDownloadResult(IdDownloadStatus.Missing, Id: id);
-                }
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    logger.ErrorLog($"Failed to download beatmap {id}: HTTP {(int)response.StatusCode}");
+                    if (download.StatusCode == HttpStatusCode.NotFound ||
+                        download.StatusCode == HttpStatusCode.Gone)
+                    {
+                        return new IdDownloadResult(IdDownloadStatus.Missing, Id: id);
+                    }
+                    if (download.StatusCode.HasValue)
+                    {
+                        logger.ErrorLog($"Failed to download beatmap {id}: HTTP {(int)download.StatusCode.Value}");
+                    }
+                    else
+                    {
+                        logger.ErrorLog($"Failed to download beatmap {id}");
+                    }
                     return new IdDownloadResult(IdDownloadStatus.Failed);
                 }
 
-                var fileName = GetDownloadedFileName(response, id);
                 var map = await GetMapById(id, cancellationToken);
+                string fileName = GetSafeDownloadFileName(download.FileName ?? map?.filename, id);
                 bool isDraft = IsDraftFileName(map?.filename ?? fileName);
                 if ((ignoreDrafts && isDraft) ||
                     (map != null && customFileManager.ShouldSkipMap(map)))
@@ -963,20 +1042,7 @@ namespace SRCustomLib
                     return new IdDownloadResult(IdDownloadStatus.Filtered);
                 }
 
-                if (customFileManager.DryRun)
-                {
-                    return new IdDownloadResult(IdDownloadStatus.Planned, fileName, map?.published, isDraft, id);
-                }
-
-                byte[] mapData = await response.Content.ReadAsByteArrayAsync();
-                if (mapData.Length == 0)
-                {
-                    logger.ErrorLog($"Downloaded beatmap {id} was empty");
-                    return new IdDownloadResult(IdDownloadStatus.Failed);
-                }
-
-                var tempDir = Path.Join(FileUtils.TempPath, "Download");
-                if (!await InstallDownloadedMap(mapData, fileName, tempDir, map, supersededMapPaths))
+                if (!await InstallDownloadedMap(tempPath, fileName, map, supersededMapPaths))
                 {
                     return new IdDownloadResult(IdDownloadStatus.Failed);
                 }
@@ -988,6 +1054,13 @@ namespace SRCustomLib
             {
                 logger.ErrorLog($"Failed to download beatmap {id}: {e.Message}");
                 return new IdDownloadResult(IdDownloadStatus.Failed);
+            }
+            finally
+            {
+                if (tempPath != null)
+                {
+                    DeleteTempDownload(tempPath);
+                }
             }
         }
 
@@ -1434,18 +1507,63 @@ namespace SRCustomLib
             return safeName;
         }
 
+        private void DeleteTempDownload(string tempPath)
+        {
+            if (File.Exists(tempPath))
+            {
+                FileUtils.DeleteFile(tempPath, logger);
+            }
+
+            string? directory = Path.GetDirectoryName(tempPath);
+            if (directory == null || !Directory.Exists(directory))
+            {
+                return;
+            }
+
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                {
+                    Directory.Delete(directory);
+                }
+            }
+            catch (Exception e)
+            {
+                logger.DebugLog($"Failed to remove temporary download directory {directory}: {e.Message}");
+            }
+        }
+
+        private string? CreateTempDownloadPath(string tempDirectory, string fileName)
+        {
+            string safeName = Path.GetFileName(fileName);
+            if (string.IsNullOrWhiteSpace(safeName) ||
+                string.Equals(safeName, ".", StringComparison.Ordinal) ||
+                string.Equals(safeName, "..", StringComparison.Ordinal))
+            {
+                logger.ErrorLog($"Refusing unsafe download file name: '{fileName}'");
+                return null;
+            }
+
+            string tempRoot = Path.GetFullPath(tempDirectory);
+            string tempPath = Path.GetFullPath(
+                Path.Combine(tempRoot, Guid.NewGuid().ToString("N"), safeName));
+            if (!IsPathInside(tempRoot, tempPath))
+            {
+                logger.ErrorLog($"Refusing download path outside the temporary directory: {fileName}");
+                return null;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(tempPath)!);
+            return tempPath;
+        }
+
         private async Task<bool> InstallDownloadedMap(
-            byte[] mapData,
+            string tempPath,
             string fileName,
-            string tempDirectory,
             MapItem? map,
             List<string>? supersededMapPaths)
         {
-            if (mapData.Length == 0)
-            {
-                return false;
-            }
-
+            tempPath = Path.GetFullPath(tempPath);
             fileName = Path.GetFileName(fileName);
             if (string.IsNullOrWhiteSpace(fileName) ||
                 string.Equals(fileName, ".", StringComparison.Ordinal) ||
@@ -1455,128 +1573,149 @@ namespace SRCustomLib
                 return false;
             }
 
-            Directory.CreateDirectory(tempDirectory);
-            string tempRoot = Path.GetFullPath(tempDirectory);
-            string tempPath = Path.GetFullPath(Path.Combine(tempRoot, fileName));
-            if (!IsPathInside(tempRoot, tempPath))
+            string? tempRoot = Path.GetDirectoryName(tempPath);
+            if (tempRoot == null || !IsPathInside(Path.GetFullPath(tempRoot), tempPath))
             {
                 logger.ErrorLog($"Refusing download path outside the temporary directory: {fileName}");
                 return false;
             }
 
-            if (!await FileUtils.WriteToFile(mapData, tempPath, logger))
+            if (!File.Exists(tempPath))
             {
+                logger.ErrorLog($"Downloaded file is missing: {Path.GetFileName(tempPath)}");
+                return false;
+            }
+            if (new FileInfo(tempPath).Length == 0)
+            {
+                logger.ErrorLog($"Downloaded beatmap {map?.id} was empty");
                 return false;
             }
 
-            var mapPathsToRemove = supersededMapPaths?
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList() ?? new List<string>();
-            var mapPathsToArchive = mapPathsToRemove.Where(File.Exists).ToList();
-            string customSongsRoot = Path.GetFullPath(FileUtils.CustomSongsPath);
-            string destinationPath = Path.GetFullPath(Path.Combine(customSongsRoot, fileName));
-            if (!IsPathInside(customSongsRoot, destinationPath))
+            try
             {
-                logger.ErrorLog($"Refusing download destination outside CustomSongs: {fileName}");
-                FileUtils.DeleteFile(tempPath, logger);
-                return false;
-            }
-
-            var destinationMap = customFileManager.db.GetFromPath(destinationPath);
-
-            if (mapPathsToRemove.Count == 0 &&
-                File.Exists(destinationPath) &&
-                map != null &&
-                map.id > 0 &&
-                !string.IsNullOrWhiteSpace(map.hash) &&
-                FilesAreIdentical(tempPath, destinationPath))
-            {
-                var refreshedMetadata = await CustomFileManager.ParseLocalMap(destinationPath, logger, map);
-                if (refreshedMetadata == null)
+                var mapPathsToRemove = supersededMapPaths?
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList() ?? new List<string>();
+                var mapPathsToArchive = mapPathsToRemove.Where(File.Exists).ToList();
+                string customSongsRoot = Path.GetFullPath(FileUtils.CustomSongsPath);
+                string destinationPath = Path.GetFullPath(Path.Combine(customSongsRoot, fileName));
+                if (!IsPathInside(customSongsRoot, destinationPath))
                 {
+                    logger.ErrorLog($"Refusing download destination outside CustomSongs: {fileName}");
                     return false;
+                }
+
+                var destinationMap = customFileManager.db.GetFromPath(destinationPath);
+
+                if (mapPathsToRemove.Count == 0 &&
+                    File.Exists(destinationPath) &&
+                    map != null &&
+                    map.id > 0 &&
+                    !string.IsNullOrWhiteSpace(map.hash) &&
+                    FilesAreIdentical(tempPath, destinationPath))
+                {
+                    var refreshedMetadata = await CustomFileManager.ParseLocalMap(destinationPath, logger, map);
+                    if (refreshedMetadata == null)
+                    {
+                        return false;
+                    }
+
+                    if (destinationMap != null &&
+                        (destinationMap.id != refreshedMetadata.id ||
+                         !string.Equals(destinationMap.hash, refreshedMetadata.hash, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (!customFileManager.db.RemoveMapByPath(destinationMap.FilePath))
+                        {
+                            logger.ErrorLog($"Failed to refresh local database entry for identical map: {destinationPath}");
+                            return false;
+                        }
+
+                        if (!customFileManager.db.TryAddMap(refreshedMetadata, logger))
+                        {
+                            logger.ErrorLog($"Failed to register refreshed metadata for identical map: {destinationPath}");
+                            return false;
+                        }
+                    }
+                    else if (destinationMap == null &&
+                             !customFileManager.db.TryAddMap(refreshedMetadata, logger))
+                    {
+                        logger.ErrorLog($"Failed to register identical map in the local database: {destinationPath}");
+                        return false;
+                    }
+
+                    File.Delete(tempPath);
+                    logger.DebugLog(
+                        $"Downloaded payload for beatmap {map.id} matches the installed file; refreshed metadata without archiving or replacing it.");
+                    return true;
                 }
 
                 if (destinationMap != null &&
-                    (destinationMap.id != refreshedMetadata.id ||
-                     !string.Equals(destinationMap.hash, refreshedMetadata.hash, StringComparison.OrdinalIgnoreCase)))
+                    !mapPathsToRemove.Any(path => string.Equals(
+                        Path.GetFullPath(path),
+                        destinationPath,
+                        StringComparison.OrdinalIgnoreCase)))
                 {
-                    if (!customFileManager.db.RemoveMapByPath(destinationMap.FilePath))
-                    {
-                        logger.ErrorLog($"Failed to refresh local database entry for identical map: {destinationPath}");
-                        return false;
-                    }
-
-                    if (!customFileManager.db.TryAddMap(refreshedMetadata, logger))
-                    {
-                        logger.ErrorLog($"Failed to register refreshed metadata for identical map: {destinationPath}");
-                        return false;
-                    }
+                    mapPathsToRemove.Add(destinationMap.FilePath);
                 }
-                else if (destinationMap == null &&
-                         !customFileManager.db.TryAddMap(refreshedMetadata, logger))
+                if (File.Exists(destinationPath) &&
+                    !mapPathsToArchive.Any(path => string.Equals(
+                        Path.GetFullPath(path),
+                        destinationPath,
+                        StringComparison.OrdinalIgnoreCase)))
                 {
-                    logger.ErrorLog($"Failed to register identical map in the local database: {destinationPath}");
+                    mapPathsToArchive.Add(destinationPath);
+                }
+
+                if (mapPathsToArchive.Count > 0 && !MoveUpdatedMapsToArchive(mapPathsToArchive, fileName))
+                {
                     return false;
                 }
 
-                File.Delete(tempPath);
-                logger.DebugLog(
-                    $"Downloaded payload for beatmap {map.id} matches the installed file; refreshed metadata without archiving or replacing it.");
-                return true;
-            }
-
-            if (destinationMap != null &&
-                !mapPathsToRemove.Any(path => string.Equals(
-                    Path.GetFullPath(path),
-                    destinationPath,
-                    StringComparison.OrdinalIgnoreCase)))
-            {
-                mapPathsToRemove.Add(destinationMap.FilePath);
-            }
-            if (File.Exists(destinationPath) &&
-                !mapPathsToArchive.Any(path => string.Equals(
-                    Path.GetFullPath(path),
-                    destinationPath,
-                    StringComparison.OrdinalIgnoreCase)))
-            {
-                mapPathsToArchive.Add(destinationPath);
-            }
-
-            if (mapPathsToArchive.Count > 0 && !MoveUpdatedMapsToArchive(mapPathsToArchive, fileName))
-            {
-                return false;
-            }
-
-            DateTime? apiTimestampUtc = map?.GetBestAvailableTimestampUtc();
-            string finalPath = customFileManager.MoveCustomSong(tempPath, apiTimestampUtc);
-            if (mapPathsToRemove.Count > 0)
-            {
-                foreach (var supersededMapPath in mapPathsToRemove)
+                DateTime? apiTimestampUtc = map?.GetBestAvailableTimestampUtc();
+                string finalPath = customFileManager.MoveCustomSong(tempPath, apiTimestampUtc, fileName);
+                if (mapPathsToRemove.Count > 0)
                 {
-                    var existingMap = customFileManager.db.GetFromPath(supersededMapPath);
-                    if (existingMap != null &&
-                        !customFileManager.db.RemoveMapByPath(existingMap.FilePath))
+                    foreach (var supersededMapPath in mapPathsToRemove)
                     {
-                        logger.ErrorLog($"Failed to remove superseded map database entry: {supersededMapPath}");
-                        return false;
+                        var existingMap = customFileManager.db.GetFromPath(supersededMapPath);
+                        if (existingMap != null &&
+                            !customFileManager.db.RemoveMapByPath(existingMap.FilePath))
+                        {
+                            logger.ErrorLog($"Failed to remove superseded map database entry: {supersededMapPath}");
+                            return false;
+                        }
                     }
                 }
-            }
 
-            if (!await customFileManager.AddLocalMap(finalPath, map))
+                if (!await customFileManager.AddLocalMap(finalPath, map))
+                {
+                    logger.ErrorLog($"Failed to register downloaded beatmap {map?.id}: {fileName}");
+                    return false;
+                }
+
+                await Task.Yield();
+                DateTime? fileTimestampUtc = apiTimestampUtc;
+                if (!fileTimestampUtc.HasValue)
+                {
+                    fileTimestampUtc = customFileManager.GetArchiveFileTimestampUtc(finalPath);
+                    if (fileTimestampUtc.HasValue)
+                    {
+                        logger.DebugLog(
+                            $"Using archive timestamp {fileTimestampUtc.Value:O} for {Path.GetFileName(finalPath)}");
+                    }
+                }
+
+                if (fileTimestampUtc.HasValue)
+                {
+                    FileUtils.TrySetDateModifiedUtc(finalPath, fileTimestampUtc.Value, logger);
+                }
+
+                return true;
+            }
+            finally
             {
-                logger.ErrorLog($"Failed to register downloaded beatmap {map?.id}: {fileName}");
-                return false;
+                DeleteTempDownload(tempPath);
             }
-
-            await Task.Yield();
-            if (apiTimestampUtc.HasValue)
-            {
-                FileUtils.TrySetDateModifiedUtc(finalPath, apiTimestampUtc.Value, logger);
-            }
-
-            return true;
         }
 
         private bool MoveFileToArchive(
@@ -1950,10 +2089,23 @@ namespace SRCustomLib
 
             var fullUrl = GetDownloadUrl(map);
 
+            string? tempPath = null;
             try
             {
-                byte[]? rawMapData = await HttpUtils.Instance.GetBytesAsync(new Uri(fullUrl), GET_MAP_TIMEOUT_SEC, logger, cancellationToken);
-                if (rawMapData == null || rawMapData.Length == 0)
+                string fileName = GetSafeDownloadFileName(map.filename, map.id);
+                tempPath = CreateTempDownloadPath(destDir, fileName);
+                if (tempPath == null)
+                {
+                    return false;
+                }
+
+                var download = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(fullUrl),
+                    tempPath,
+                    GET_MAP_TIMEOUT_SEC,
+                    logger,
+                    cancellationToken);
+                if (!download.Success)
                 {
                     logger.ErrorLog($"Error getting map data from {fullUrl}");
                     return false;
@@ -1964,15 +2116,21 @@ namespace SRCustomLib
                     .Select(existingMap => existingMap.FilePath)
                     .ToList();
                 return await InstallDownloadedMap(
-                    rawMapData,
-                    GetSafeDownloadFileName(map.filename, map.id),
-                    destDir,
+                    tempPath,
+                    fileName,
                     map,
                     supersededMapPaths.Count == 0 ? null : supersededMapPaths);
             }
             catch (System.Exception e)
             {
                 logger.ErrorLog($"Failed to download map {map.id} ({map.title}): {e.Message}");
+            }
+            finally
+            {
+                if (tempPath != null)
+                {
+                    DeleteTempDownload(tempPath);
+                }
             }
 
             return false;

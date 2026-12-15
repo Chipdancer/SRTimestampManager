@@ -2,12 +2,14 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Threading.Tasks;
+using SQLite;
 using SRTimestampLib;
 using SRTimestampLib.Models;
 using Xunit;
 
 namespace SRTimestampLib.Tests
 {
+    [Collection("FileUtils")]
     public sealed class CustomFileManagerTimestampTests : IDisposable
     {
         private readonly string _directory;
@@ -52,6 +54,94 @@ namespace SRTimestampLib.Tests
                 "[{\"hash\":\"old-hash\",\"filename\":\"song.synth\",\"modified_time\":1714979289}]");
 
             AssertTimestamp(mapPath);
+        }
+
+        [Fact]
+        public void MoveCustomSong_UsesExplicitDestinationFileName()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+            string sourcePath = Path.Combine(_directory, "source.synth");
+            File.WriteAllBytes(sourcePath, new byte[] { 1, 2, 3 });
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                string finalPath = manager.MoveCustomSong(sourcePath, null, "renamed.synth");
+
+                Assert.Equal(Path.Combine(songsDirectory, "renamed.synth"), finalPath);
+                Assert.True(File.Exists(finalPath));
+                Assert.False(File.Exists(sourcePath));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBTimestamps_AppliesArchiveTimestampToFileAndDatabase()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+
+            string mapPath = Path.Combine(songsDirectory, "song.synth");
+            var archiveTime = new DateTimeOffset(2024, 5, 6, 7, 8, 8, TimeSpan.Zero);
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadataEntry.Open()))
+                {
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                }
+
+                var beatmapEntry = archive.CreateEntry("beatmap.meta.json");
+                beatmapEntry.LastWriteTime = archiveTime;
+                using (var writer = new StreamWriter(beatmapEntry.Open()))
+                {
+                    writer.Write("{}");
+                }
+            }
+
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (leaderboard_hash, file_name, date_created) VALUES (?, ?, NULL)",
+                    "hash-42",
+                    "song.synth");
+            }
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+
+                var manager = new CustomFileManager(_logger);
+                manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    useArchiveFallback: true,
+                    filePathsToUpdate: new[] { mapPath });
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(archiveTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+
+            using var verification = new SQLiteConnection(databasePath);
+            int dateCreated = verification.ExecuteScalar<int>(
+                "SELECT date_created FROM TracksCache WHERE leaderboard_hash = ?",
+                "hash-42");
+            Assert.Equal((int)(archiveTime.UtcDateTime - DateTime.UnixEpoch).TotalSeconds, dateCreated);
         }
 
         private (string SynthRoot, string MapPath) CreateSynthMap()

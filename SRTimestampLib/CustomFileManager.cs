@@ -465,9 +465,11 @@ namespace SRTimestampLib
         /// Moves a custom song to the proper synth directory
         /// Sets dateModified to the published date (if provided), for in-game time ordering.
         /// Returns the final path of the song
-        public string MoveCustomSong(string filePath, DateTime? publishedAtUtc = null)
+        public string MoveCustomSong(string filePath, DateTime? publishedAtUtc = null, string? destinationFileName = null)
         {
-            var mapFileName = Path.GetFileName(filePath);
+            var mapFileName = string.IsNullOrWhiteSpace(destinationFileName)
+                ? Path.GetFileName(filePath)
+                : Path.GetFileName(destinationFileName);
             var destPath = Path.Join(FileUtils.CustomSongsPath, mapFileName);
             FileUtils.MoveFileOverwrite(filePath, destPath, logger);
 
@@ -1124,6 +1126,25 @@ namespace SRTimestampLib
                         continue;
                     }
 
+                    if (timestamp.Value != lastWriteUtc)
+                    {
+                        FileUtils.TrySetDateModifiedUtc(map.FilePath, timestamp.Value, logger);
+                        if (useArchiveFallback &&
+                            TryGetFileFingerprint(
+                                map.FilePath,
+                                out long updatedFileLength,
+                                out long updatedLastWriteUtcTicks,
+                                out _) &&
+                            db.SetArchiveTimestampCache(
+                                map.FilePath,
+                                updatedFileLength,
+                                updatedLastWriteUtcTicks,
+                                timestamp))
+                        {
+                            archiveCacheChanged = true;
+                        }
+                    }
+
                     cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
                     cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
                     cmdUpdateByHash.ExecuteNonQuery();
@@ -1168,6 +1189,11 @@ namespace SRTimestampLib
 
                     if (timestamp.HasValue)
                     {
+                        if (File.GetLastWriteTimeUtc(filePath) != timestamp.Value)
+                        {
+                            FileUtils.TrySetDateModifiedUtc(filePath, timestamp.Value, logger);
+                        }
+
                         cmdUpdateByFileName.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
                         cmdUpdateByFileName.Bind("@file_name", Path.GetFileName(filePath));
                         numProcessed += cmdUpdateByFileName.ExecuteNonQuery();
@@ -1314,6 +1340,9 @@ namespace SRTimestampLib
 
             return false;
         }
+
+        public DateTime? GetArchiveFileTimestampUtc(string filePath) =>
+            GetLatestArchiveFileTimestampUtc(filePath);
 
         private DateTime? GetLatestArchiveFileTimestampUtc(string filePath)
         {
