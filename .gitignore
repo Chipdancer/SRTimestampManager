@@ -146,3 +146,6 @@ TestResults/
 *.trx
 coverage*
 .dotnet/
+
+# Agent workspace state
+.openhands/

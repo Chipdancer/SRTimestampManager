@@ -112,19 +112,15 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 ```
 
-## Unreleased
+## Version 1.6.0
 
 - Fixed `SRTimestampFixer` ignoring the compact `sr_timestamp_mapping.json` format written by `SRTimestampFileGen`, so the filesystem timestamps of `.synth` files are now updated along with the Synth Riders database. Filename matching is used when the stored hash no longer matches.
-
-## Version 1.7.0
-
+- Fixed `SRDownloadAll` fresh downloads so the `.synth` filesystem timestamp uses the API timestamp when available, otherwise the newest timestamp inside the archive. Timestamp repair now writes the resolved time to both the file and SynthDB.
+- Streamed `.synth` downloads to disk, gave parallel downloads unique temporary paths, prefetched installed-map metadata in parallel, and cleaned up temporary files and directories.
 - Updated SQLite native binaries through `sqlite-net-pcl` 1.11.285, resolving the High-severity `SQLitePCLRaw.lib.e_sqlite3` advisory, and updated MemoryPack, Newtonsoft.Json, the test SDK, and xUnit v3.
 - Moved the applications and tests to .NET 10, with the libraries targeting .NET 8 and .NET 10 and the test project using the .NET 10 Microsoft.Testing.Platform runner.
 - Hardened downloads: remote filenames are reduced to a safe `.synth` basename, destinations outside `CustomSongs` are rejected, and oversized map metadata entries are skipped.
 - Added CodeQL scanning, pinned GitHub Actions by commit, cached NuGet packages, and removed shell interpolation of workflow inputs.
-
-## Version 1.6.0
-
 - Replaced the per-project release archives with one `SRTimestampManager-<rid>_v<version>.zip` per platform, containing both `SRDownloadAll` and `SRTimestampFixer`.
 - Added `--end-id` to bound `--all-beatmaps` scans; `--start-id` and `--end-id` define an inclusive range.
 - Changed the default `--all-beatmaps` scan end to 100 past the latest published ID (was 1,000), so a full scan does less speculative probing; when `--start-id` is at or beyond the latest published ID, the default end is 100 past the start.
