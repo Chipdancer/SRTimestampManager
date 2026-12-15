@@ -476,7 +476,7 @@ namespace SRTimestampLib
             if (publishedAtUtc.HasValue)
             {
                 // logger.DebugLog($"Setting {mapFileName} file time to {publishedAtUtc.GetValueOrDefault()}");
-                FileUtils.TrySetDateModifiedUtc(destPath, publishedAtUtc.GetValueOrDefault(), logger);
+                FileUtils.TrySetDateModifiedUtcIfDifferent(destPath, publishedAtUtc.GetValueOrDefault(), logger);
             }
 
             return destPath;
@@ -603,7 +603,7 @@ namespace SRTimestampLib
                 if (hasOriginalTime && File.Exists(filePath))
                 {
                     // Restore initial time before we changed it by looking (and possibly changing the synth metadata)
-                    FileUtils.TrySetDateModifiedUtc(filePath, originalDateModifiedUtc, logger);
+                    FileUtils.TrySetDateModifiedUtcIfDifferent(filePath, originalDateModifiedUtc, logger);
                 }
             }
 
@@ -776,7 +776,7 @@ namespace SRTimestampLib
                             mappedPaths.Add(Path.GetFullPath(localMap.FilePath));
                         }
 
-                        if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, dateModifiedUtc, logger))
+                        if (FileUtils.TrySetDateModifiedUtcIfDifferent(localMap.FilePath, dateModifiedUtc, logger))
                         {
                             numUpdated++;
                         }
@@ -808,7 +808,7 @@ namespace SRTimestampLib
                         continue;
                     }
 
-                    if (FileUtils.TrySetDateModifiedUtc(mapPath, archiveTimestampUtc.Value, logger))
+                    if (FileUtils.TrySetDateModifiedUtcIfDifferent(mapPath, archiveTimestampUtc.Value, logger))
                     {
                         numUpdated++;
                         numArchiveFallbacks++;
@@ -892,7 +892,7 @@ namespace SRTimestampLib
 
                     var fakeTimestamp = startTime + TimeSpan.FromMinutes(map.id);
                     logger.DebugLog($"Song {fileName}, id {map.id}, fake time {fakeTimestamp}");
-                    if (FileUtils.TrySetDateModifiedUtc(map.FilePath, fakeTimestamp, logger))
+                    if (FileUtils.TrySetDateModifiedUtcIfDifferent(map.FilePath, fakeTimestamp, logger))
                     {
                         updated++;
                     }
@@ -1179,8 +1179,7 @@ namespace SRTimestampLib
 
                     cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
                     cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
-                    cmdUpdateByHash.ExecuteNonQuery();
-                    numProcessed++;
+                    numProcessed += cmdUpdateByHash.ExecuteNonQuery();
 
                     if (scannedCount % 250 == 0)
                     {

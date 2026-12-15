@@ -125,6 +125,23 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task TrySetDateModifiedUtcIfDifferent_OnlyWritesWhenChanged()
+        {
+            var path = PathFor("dated-if-different.txt");
+            await File.WriteAllTextAsync(path, "content");
+            var timestamp = new DateTime(2021, 6, 7, 8, 9, 10, DateTimeKind.Utc);
+            var untouchedAccessTime = new DateTime(2019, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+            Assert.True(FileUtils.TrySetDateModifiedUtcIfDifferent(path, timestamp, _logger));
+            Assert.Equal(timestamp, File.GetLastWriteTimeUtc(path), TimeSpan.FromSeconds(1));
+
+            File.SetLastAccessTimeUtc(path, untouchedAccessTime);
+
+            Assert.False(FileUtils.TrySetDateModifiedUtcIfDifferent(path, timestamp, _logger));
+            Assert.Equal(untouchedAccessTime, File.GetLastAccessTimeUtc(path), TimeSpan.FromSeconds(1));
+        }
+
+        [Fact]
         public void TryGetDateModifiedUtc_ReportsMissingFiles()
         {
             Assert.False(FileUtils.TryGetDateModifiedUtc(PathFor("absent.txt"), _logger, out var timestamp));

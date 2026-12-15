@@ -1707,7 +1707,7 @@ namespace SRCustomLib
 
                 if (fileTimestampUtc.HasValue)
                 {
-                    FileUtils.TrySetDateModifiedUtc(finalPath, fileTimestampUtc.Value, logger);
+                    FileUtils.TrySetDateModifiedUtcIfDifferent(finalPath, fileTimestampUtc.Value, logger);
                 }
 
                 return true;
@@ -2379,7 +2379,7 @@ namespace SRCustomLib
                                 logger.DebugLog($"{Path.GetFileNameWithoutExtension(fileName)}: {originalTimeUtc} => {publishedAtUtc}");
                             }
                         }
-                        FileUtils.TrySetDateModifiedUtc(localMetadata.FilePath, publishedAtUtc.GetValueOrDefault(), logger);
+                        FileUtils.TrySetDateModifiedUtcIfDifferent(localMetadata.FilePath, publishedAtUtc.GetValueOrDefault(), logger);
                     }
 
                     numProcessed++;

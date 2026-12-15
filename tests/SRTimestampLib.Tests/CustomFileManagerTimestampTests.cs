@@ -141,13 +141,17 @@ namespace SRTimestampLib.Tests
                 manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
 
                 await manager.ApplyLocalMappings(mappings);
+                Assert.Equal(mappingTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+
+                var untouchedAccessTime = new DateTime(2019, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                File.SetLastAccessTimeUtc(mapPath, untouchedAccessTime);
+                await manager.ApplyLocalMappings(mappings);
+                Assert.Equal(untouchedAccessTime, File.GetLastAccessTimeUtc(mapPath), TimeSpan.FromSeconds(1));
             }
             finally
             {
                 FileUtils.OverrideSynthCustomContentDir = originalOverride;
             }
-
-            Assert.Equal(mappingTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
         }
 
         [Fact]
