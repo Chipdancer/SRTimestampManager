@@ -66,7 +66,7 @@ namespace SRTimestampFixer
             Console.WriteLine("       SRTimestampFixer --help | -h | /?");
             Console.WriteLine();
             Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
-            Console.WriteLine("The tool updates song file timestamps and the Synth Riders database.");
+            Console.WriteLine("The tool updates .synth file timestamps and the Synth Riders database.");
         }
     }
 #endif

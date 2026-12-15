@@ -84,7 +84,7 @@ Examples:
 
 ## SRTimestampFixer
 
-Applies the saved `sr_timestamp_mapping.json` timestamp corrections to custom songs in the Synth Riders content directory and updates the Synth Riders database.
+Applies the saved `sr_timestamp_mapping.json` timestamp corrections to `.synth` files in the Synth Riders content directory and updates the Synth Riders database. Both the filesystem timestamps and the database entries are updated.
 
 ```text
 SRTimestampFixer [SynthRidersUC-directory]
@@ -111,6 +111,10 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 ```text
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 ```
+
+## Unreleased
+
+- Fixed `SRTimestampFixer` ignoring the compact `sr_timestamp_mapping.json` format written by `SRTimestampFileGen`, so the filesystem timestamps of `.synth` files are now updated along with the Synth Riders database. Filename matching is used when the stored hash no longer matches.
 
 ## Version 1.7.0
 
@@ -158,8 +162,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, and [docs/release.md
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.7.0
-git push origin v1.7.0
+git tag v1.6.0
+git push origin v1.6.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -173,7 +177,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.7.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
 ```
 
 Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SRTimestampManager-<rid>_v<version with underscores>.zip`, for example `SRTimestampManager-osx-x64_v1_6_0.zip`, and contains both platform-named executables, such as `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`. Linux and macOS archives preserve the executable bit on both, and every release carries `SHA256SUMS.txt` for verification.

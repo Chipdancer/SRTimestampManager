@@ -619,18 +619,6 @@ namespace SRTimestampLib
 
 #if UNITY_2021_3_OR_NEWER
             var localTimestampMapping = await Unity.Template.VR.AddressableUtil.LoadAndParseText<List<MapItem>>("sr_timestamp_mapping");
-#else
-            var localTimestampMapFile = FileUtils.MappingFilePath;
-            if (!File.Exists(localTimestampMapFile))
-            {
-                logger.ErrorLog("No mapping file found!");
-                return mappings;
-            }
-
-            var localTimestampMapping = JsonConvert.DeserializeObject<List<MapItem>>(File.ReadAllText(localTimestampMapFile));
-            await Task.CompletedTask;
-#endif
-
             if (localTimestampMapping == null || localTimestampMapping.Count == 0)
             {
                 logger.ErrorLog("Failed to read mappings from file!");
@@ -639,9 +627,70 @@ namespace SRTimestampLib
 
             foreach (var mapping in localTimestampMapping)
             {
-                //logger.DebugLog($"Mapping {mapping.hash} {mapping.modified_time} {mapping.modified_time_formatted}");
                 mappings.Add(mapping);
             }
+#else
+            var localTimestampMapFile = FileUtils.MappingFilePath;
+            if (!File.Exists(localTimestampMapFile))
+            {
+                logger.ErrorLog("No mapping file found!");
+                return mappings;
+            }
+
+            JArray localTimestampMapping;
+            try
+            {
+                localTimestampMapping = JArray.Parse(File.ReadAllText(localTimestampMapFile));
+            }
+            catch (JsonException e)
+            {
+                logger.ErrorLog($"Failed to read mappings from file: {e.Message}");
+                return mappings;
+            }
+
+            if (localTimestampMapping.Count == 0)
+            {
+                logger.ErrorLog("Failed to read mappings from file!");
+                return mappings;
+            }
+
+            foreach (var entry in localTimestampMapping.OfType<JObject>())
+            {
+                string? hash = entry.Value<string>("hash");
+                if (string.IsNullOrEmpty(hash))
+                {
+                    continue;
+                }
+
+                string? filename = entry.Value<string>("filename");
+                DateTime? dateModifiedUtc = null;
+                string? publishedAt = entry.Value<string>("published_at");
+                if (!string.IsNullOrWhiteSpace(publishedAt))
+                {
+                    dateModifiedUtc = new MapItem { published_at = publishedAt }.GetPublishedAtUtc();
+                }
+
+                if (!dateModifiedUtc.HasValue &&
+                    long.TryParse(entry["modified_time"]?.ToString(), out long modifiedTime) &&
+                    modifiedTime > 0 &&
+                    modifiedTime <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+                {
+                    dateModifiedUtc = DateTime.UnixEpoch.AddSeconds(modifiedTime);
+                }
+
+                if (!dateModifiedUtc.HasValue)
+                {
+                    continue;
+                }
+
+                mappings.Add(new MapItem
+                {
+                    hash = hash,
+                    filename = filename,
+                    published_at = dateModifiedUtc.Value.ToString("O"),
+                });
+            }
+#endif
 
             await Task.CompletedTask;
             return mappings;
@@ -694,9 +743,24 @@ namespace SRTimestampLib
 
                     // If we have a local file for this mapping, apply the fix
                     var localMap = db.GetFromHash(mapping.hash);
+                    if (localMap == null && !string.IsNullOrEmpty(mapping.filename))
+                    {
+                        string mappedPath = Path.GetFullPath(
+                            Path.Combine(FileUtils.CustomSongsPath, Path.GetFileName(mapping.filename)));
+                        localMap = db.GetFromPath(mappedPath);
+                    }
+
                     if (localMap != null)
                     {
-                        if (!mappings.TryGetDateModified(localMap.hash, out var dateModifiedUtc))
+                        bool hasDateModified = mappings.TryGetDateModified(localMap.hash, out var dateModifiedUtc);
+                        if (!hasDateModified)
+                        {
+                            hasDateModified = mappings.TryGetPublishedAtForFilename(
+                                Path.GetFileName(localMap.FilePath),
+                                out dateModifiedUtc);
+                        }
+
+                        if (!hasDateModified)
                         {
                             logger.ErrorLog($"Couldn't get date modified for {localMap.hash}");
                             ReportProgress();
@@ -1815,6 +1879,7 @@ namespace SRTimestampLib
                         mapTimestamps.Add(new MapTimestamp
                         {
                             hash = mapHash,
+                            filename = Path.GetFileName(mapPath),
                             modified_time = (long)((dateModifiedUtc - DateTime.UnixEpoch).TotalSeconds),
                             modified_time_formatted = dateModifiedUtc.ToString(),
                         });

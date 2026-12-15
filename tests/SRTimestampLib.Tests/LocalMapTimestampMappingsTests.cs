@@ -47,6 +47,46 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void Add_MapTimestampUsesModifiedTimeAndFilename()
+        {
+            var mappings = new LocalMapTimestampMappings();
+            var modifiedAt = new DateTime(2024, 5, 6, 7, 8, 9, DateTimeKind.Utc);
+            mappings.Add(new MapTimestamp
+            {
+                hash = "hash-1",
+                filename = "song.synth",
+                modified_time = (long)(modifiedAt - DateTime.UnixEpoch).TotalSeconds,
+            });
+
+            Assert.True(mappings.TryGetDateModified("hash-1", out var byHash));
+            Assert.True(mappings.TryGetPublishedAtForFilename("song.synth", out var byFilename));
+            Assert.Equal(modifiedAt, byHash, TimeSpan.FromSeconds(1));
+            Assert.Equal(modifiedAt, byFilename, TimeSpan.FromSeconds(1));
+        }
+
+        [Fact]
+        public void Add_MapTimestampWithoutFilenameStillIndexesHash()
+        {
+            var mappings = new LocalMapTimestampMappings();
+            mappings.Add(new MapTimestamp
+            {
+                hash = "hash-1",
+                modified_time = 1714979289,
+            });
+
+            Assert.True(mappings.TryGetDateModified("hash-1", out _));
+        }
+
+        [Fact]
+        public void Add_MapTimestampWithInvalidTimeIsIgnored()
+        {
+            var mappings = new LocalMapTimestampMappings();
+            mappings.Add(new MapTimestamp { hash = "hash-1", modified_time = 0 });
+
+            Assert.False(mappings.TryGetDateModified("hash-1", out _));
+        }
+
+        [Fact]
         public void Add_DoesNotReplaceTheFirstEntryForADuplicateHash()
         {
             var mappings = new LocalMapTimestampMappings();

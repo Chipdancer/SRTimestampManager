@@ -17,10 +17,10 @@ namespace SRTimestampLib.Models
         public List<MapItem> MapTimestamps = new();
 
         [JsonIgnore]
-        private Dictionary<string, DateTime> _hashToDateModifiedUtc = new();
+        private Dictionary<string, DateTime> _hashToDateModifiedUtc = new(StringComparer.OrdinalIgnoreCase);
 
         [JsonIgnore]
-        private Dictionary<string, DateTime> _filenameToDateModifiedUtc = new();
+        private Dictionary<string, DateTime> _filenameToDateModifiedUtc = new(StringComparer.OrdinalIgnoreCase);
 
         public void Add(MapItem mapTimestamp)
         {
@@ -28,35 +28,54 @@ namespace SRTimestampLib.Models
                 return;
 
             MapTimestamps.Add(mapTimestamp);
+            AddLookup(mapTimestamp.hash, mapTimestamp.filename, mapTimestamp.GetPublishedAtUtc());
+        }
 
-            // Convert to DateTime for easier comparison/use in other APIs
-            // var dateModifiedUtc = DateTime.UnixEpoch + TimeSpan.FromSeconds(mapTimestamp.modified_time);
-            var dateModifiedUtc = mapTimestamp.GetPublishedAtUtc();
-            if (dateModifiedUtc == null)
-            {
+        /// <summary>
+        /// Adds an entry from the compact mapping format written by SRTimestampFileGen.
+        /// </summary>
+        public void Add(MapTimestamp mapTimestamp)
+        {
+            if (string.IsNullOrEmpty(mapTimestamp.hash))
                 return;
-            }
-            //Debug.Log($"Time {mapTimestamp.modified_time} => {dateModifiedUtc.ToString()}");
 
-            if (_hashToDateModifiedUtc.TryGetValue(mapTimestamp.hash, out var hashDateModified))
+            DateTime? dateModifiedUtc = null;
+            if (mapTimestamp.modified_time > 0 &&
+                mapTimestamp.modified_time <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
             {
-                Debug.LogError($"Duplicate entry in file for hash {mapTimestamp.hash}. Times are {dateModifiedUtc.Value} and {hashDateModified}");
-                return;
-            }
-            _hashToDateModifiedUtc.Add(mapTimestamp.hash, dateModifiedUtc.Value);
-
-            if (string.IsNullOrEmpty(mapTimestamp.filename))
-            {
-                Debug.LogError($"Null or empty filename being added! Hash is {mapTimestamp.hash}");
-                return;
+                dateModifiedUtc = DateTime.UnixEpoch.AddSeconds(mapTimestamp.modified_time);
             }
 
-            if (_filenameToDateModifiedUtc.TryGetValue(mapTimestamp.filename, out var filenameDateModified))
+            MapTimestamps.Add(new MapItem
             {
-                Debug.LogError($"Duplicate entry in file for filename {mapTimestamp.filename}. Times are {dateModifiedUtc.Value} and {filenameDateModified}");
+                hash = mapTimestamp.hash,
+                filename = mapTimestamp.filename,
+                published_at = dateModifiedUtc?.ToString("O"),
+            });
+            AddLookup(mapTimestamp.hash, mapTimestamp.filename, dateModifiedUtc);
+        }
+
+        private void AddLookup(string hash, string? filename, DateTime? dateModifiedUtc)
+        {
+            if (!dateModifiedUtc.HasValue)
+                return;
+
+            if (_hashToDateModifiedUtc.TryGetValue(hash, out var hashDateModified))
+            {
+                Debug.LogError($"Duplicate entry in file for hash {hash}. Times are {dateModifiedUtc.Value} and {hashDateModified}");
                 return;
             }
-            _filenameToDateModifiedUtc.Add(mapTimestamp.filename, dateModifiedUtc.Value);
+            _hashToDateModifiedUtc.Add(hash, dateModifiedUtc.Value);
+
+            if (string.IsNullOrEmpty(filename))
+                return;
+
+            if (_filenameToDateModifiedUtc.TryGetValue(filename, out var filenameDateModified))
+            {
+                Debug.LogError($"Duplicate entry in file for filename {filename}. Times are {dateModifiedUtc.Value} and {filenameDateModified}");
+                return;
+            }
+            _filenameToDateModifiedUtc.Add(filename, dateModifiedUtc.Value);
         }
 
         public bool TryGetDateModified(string hash, out DateTime dateModified)

@@ -9,6 +9,7 @@ namespace SRTimestampLib.Models
     public class MapTimestamp
     {
         public string hash = "";
+        public string filename = "";
         public long modified_time;
         public string modified_time_formatted = "";
     }
