@@ -117,6 +117,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 - Fixed `SRTimestampFixer` ignoring the compact `sr_timestamp_mapping.json` format written by `SRTimestampFileGen`, so the filesystem timestamps of `.synth` files are now updated along with the Synth Riders database. Filename matching is used when the stored hash no longer matches.
 - Fixed `SRDownloadAll` fresh downloads so the `.synth` filesystem timestamp uses the API timestamp when available, otherwise the newest timestamp inside the archive. Timestamp repair now writes the resolved time to both the file and SynthDB.
 - Streamed `.synth` downloads to disk, gave parallel downloads unique temporary paths, prefetched installed-map metadata in parallel, and cleaned up temporary files and directories.
+- Renamed packaged executables to `<tool>-<rid>` (for example `SRDownloadAll-linux-x64`) so names align with .NET runtime identifiers and archive names.
 - Updated SQLite native binaries through `sqlite-net-pcl` 1.11.285, resolving the High-severity `SQLitePCLRaw.lib.e_sqlite3` advisory, and updated MemoryPack, Newtonsoft.Json, the test SDK, and xUnit v3.
 - Moved the applications and tests to .NET 10, with the libraries targeting .NET 8 and .NET 10 and the test project using the .NET 10 Microsoft.Testing.Platform runner.
 - Hardened downloads: remote filenames are reduced to a safe `.synth` basename, destinations outside `CustomSongs` are rejected, and oversized map metadata entries are skipped.
@@ -176,4 +177,4 @@ To publish from a local machine instead (clean worktree, `gh` authenticated):
 pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SRTimestampManager-<rid>_v<version with underscores>.zip`, for example `SRTimestampManager-osx-x64_v1_6_0.zip`, and contains both platform-named executables, such as `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`. Linux and macOS archives preserve the executable bit on both, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SRTimestampManager-<rid>_v<version with underscores>.zip`, for example `SRTimestampManager-osx-x64_v1_6_0.zip`, and contains both platform-named executables, such as `SRDownloadAll-linux-x64` and `SRTimestampFixer-linux-x64`. Linux and macOS archives preserve the executable bit on both, and every release carries `SHA256SUMS.txt` for verification.

@@ -122,7 +122,7 @@ jobs:
                   failures.append(f"{archive_name}: unexpected archive name")
                   continue
               runtime = stem[len("SRTimestampManager-"):]
-              executables = [f"SRDownloadAll_{runtime}", f"SRTimestampFixer_{runtime}"]
+              executables = [f"SRDownloadAll-{runtime}", f"SRTimestampFixer-{runtime}"]
               if runtime == "win-x64":
                   executables = [f"{name}.exe" for name in executables]
               with zipfile.ZipFile(path) as archive:

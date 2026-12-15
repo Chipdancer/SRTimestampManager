@@ -29,7 +29,7 @@ SRTimestampManager-<rid>_v<version>.zip
 
 Each archive holds self-contained single-file builds of both tools plus
 `sr_timestamp_mapping.json`, with `.pdb` files removed. The executables keep their runtime
-identifier, for example `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`, or the
+identifier, for example `SRDownloadAll-linux-x64` and `SRTimestampFixer-linux-x64`, or the
 `.exe` equivalents on Windows, so an unpacked archive is self-describing.
 
 `SHA256SUMS.txt` and `release-notes.md` are written next to the archives. Checksums use

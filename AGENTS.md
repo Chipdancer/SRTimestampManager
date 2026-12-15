@@ -43,7 +43,7 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
   both platform-named executables in Linux and macOS archives; without it the app cannot run
   after unzipping. CI checks the mode.
 - Archives are named `SRTimestampManager-<rid>_v<version with underscores>.zip` and hold
-  both tools, for example `SRDownloadAll_linux-x64` and `SRTimestampFixer_linux-x64`.
+  both tools, for example `SRDownloadAll-linux-x64` and `SRTimestampFixer-linux-x64`.
 - `-BuildOnly` writes to `dist/release/`, which is ignored by Git. A release run uses a
   temporary directory for its intermediates.
 

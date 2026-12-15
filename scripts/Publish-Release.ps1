@@ -260,7 +260,7 @@ try {
                 $executableExtension = '.exe'
             }
             $publishedExecutable = Join-Path $publishDirectory ($projectName + $executableExtension)
-            $executableName = "${projectName}_${runtimeIdentifier}${executableExtension}"
+            $executableName = "${projectName}-${runtimeIdentifier}${executableExtension}"
             $executablePath = Join-Path $publishDirectory $executableName
             if (-not (Test-Path -LiteralPath $publishedExecutable -PathType Leaf)) {
                 throw "Published executable is missing: $publishedExecutable"
