@@ -706,7 +706,9 @@ namespace SRTimestampLib
         {
             int numProcessed = 0;
             int numUpdated = 0;
+            int numArchiveFallbacks = 0;
             int totalMappings = mappings.MapTimestamps.Count;
+            var mappedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var progressLogger = logger as ISRProgressLogHandler;
             bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
             var progressTimer = Stopwatch.StartNew();
@@ -769,6 +771,7 @@ namespace SRTimestampLib
                             continue;
                         }
 
+                        mappedPaths.Add(localMap.FilePath);
                         if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, dateModifiedUtc, logger))
                         {
                             numUpdated++;
@@ -786,14 +789,40 @@ namespace SRTimestampLib
                     ReportProgress();
                 }
 
+                // Draft and unpublished maps often have no mapping entry. Fall back to the
+                // newest timestamp inside the .synth archive for those files.
+                foreach (var localMap in db.GetLocalMapsCopy())
+                {
+                    if (string.IsNullOrEmpty(localMap.FilePath) ||
+                        mappedPaths.Contains(localMap.FilePath))
+                    {
+                        continue;
+                    }
+
+                    DateTime? archiveTimestampUtc = GetLatestArchiveFileTimestampUtc(localMap.FilePath);
+                    if (!archiveTimestampUtc.HasValue)
+                    {
+                        continue;
+                    }
+
+                    if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, archiveTimestampUtc.Value, logger))
+                    {
+                        numUpdated++;
+                        numArchiveFallbacks++;
+                    }
+                }
+
                 ReportProgress(force: true);
                 if (useLiveProgress && progressLogger != null)
                 {
                     progressLogger.ProgressLog(
-                        $"Finished applying local timestamp mappings: updated {numUpdated}",
+                        $"Finished applying local timestamp mappings: updated {numUpdated} " +
+                        $"({numArchiveFallbacks} from archives)",
                         0);
                 }
-                logger.DebugLog("Finished applying local timestamp mappings");
+                logger.DebugLog(
+                    $"Finished applying local timestamp mappings: updated {numUpdated} " +
+                    $"({numArchiveFallbacks} from archives)");
             }
             finally
             {

@@ -115,6 +115,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]
 ## Version 1.6.0
 
 - Fixed `SRTimestampFixer` ignoring the compact `sr_timestamp_mapping.json` format written by `SRTimestampFileGen`, so the filesystem timestamps of `.synth` files are now updated along with the Synth Riders database. Filename matching is used when the stored hash no longer matches.
+- Fixed `SRTimestampFixer` leaving DRAFT and other maps without a mapping entry at their download time; those files now fall back to the newest timestamp inside the `.synth` archive.
 - Fixed `SRDownloadAll` fresh downloads so the `.synth` filesystem timestamp uses the API timestamp when available, otherwise the newest timestamp inside the archive. Timestamp repair now writes the resolved time to both the file and SynthDB.
 - Streamed `.synth` downloads to disk, gave parallel downloads unique temporary paths, prefetched installed-map metadata in parallel, and cleaned up temporary files and directories.
 - Renamed packaged executables to `<tool>-<rid>` (for example `SRDownloadAll-linux-x64`) so names align with .NET runtime identifiers and archive names.
