@@ -771,7 +771,11 @@ namespace SRTimestampLib
                             continue;
                         }
 
-                        mappedPaths.Add(localMap.FilePath);
+                        if (!string.IsNullOrEmpty(localMap.FilePath))
+                        {
+                            mappedPaths.Add(Path.GetFullPath(localMap.FilePath));
+                        }
+
                         if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, dateModifiedUtc, logger))
                         {
                             numUpdated++;
@@ -789,23 +793,22 @@ namespace SRTimestampLib
                     ReportProgress();
                 }
 
-                // Draft and unpublished maps often have no mapping entry. Fall back to the
-                // newest timestamp inside the .synth archive for those files.
-                foreach (var localMap in db.GetLocalMapsCopy())
+                // Draft and unpublished maps often have no mapping entry, and may not be
+                // indexed. Fall back to the newest timestamp inside each .synth archive.
+                foreach (string mapPath in GetCustomMapPaths())
                 {
-                    if (string.IsNullOrEmpty(localMap.FilePath) ||
-                        mappedPaths.Contains(localMap.FilePath))
+                    if (mappedPaths.Contains(Path.GetFullPath(mapPath)))
                     {
                         continue;
                     }
 
-                    DateTime? archiveTimestampUtc = GetLatestArchiveFileTimestampUtc(localMap.FilePath);
+                    DateTime? archiveTimestampUtc = GetLatestArchiveFileTimestampUtc(mapPath);
                     if (!archiveTimestampUtc.HasValue)
                     {
                         continue;
                     }
 
-                    if (FileUtils.TrySetDateModifiedUtc(localMap.FilePath, archiveTimestampUtc.Value, logger))
+                    if (FileUtils.TrySetDateModifiedUtc(mapPath, archiveTimestampUtc.Value, logger))
                     {
                         numUpdated++;
                         numArchiveFallbacks++;

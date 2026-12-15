@@ -87,7 +87,6 @@ namespace SRTimestampLib.Tests
             {
                 FileUtils.OverrideSynthCustomContentDir = synthRoot;
                 var manager = new CustomFileManager(_logger);
-                manager.db.TryAddMap(new MapZMetadata(12421, "draft-hash", mapPath), _logger);
 
                 await manager.ApplyLocalMappings(new LocalMapTimestampMappings());
             }
