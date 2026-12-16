@@ -56,13 +56,48 @@ jobs:
       - name: Check formatting and analyzers
         run: dotnet format SRTimestampManager.sln --verify-no-changes --no-restore
 
+      - name: Check analyzer fixes
+        run: dotnet format analyzers SRTimestampManager.sln --verify-no-changes --no-restore
+
       - name: Build with warnings as errors
         run: dotnet build SRTimestampManager.sln -c Release --no-restore -warnaserror
 
-  test:
-    name: Test
+  security:
+    name: Security audit
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      # NuGetAudit in Directory.Build.props turns a vulnerable direct or transitive
+      # package into NU190x, and WarningsAsErrors makes the restore fail.
+      - name: Audit packages
+        run: dotnet restore SRTimestampManager.sln
+
+      - name: List vulnerable packages
+        run: dotnet list SRTimestampManager.sln package --vulnerable --include-transitive
+
+      - name: List deprecated packages
+        run: dotnet list SRTimestampManager.sln package --deprecated
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

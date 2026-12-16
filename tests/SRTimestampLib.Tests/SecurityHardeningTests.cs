@@ -56,6 +56,30 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void IsPathInside_RejectsSymlinkEscape()
+        {
+            string root = Path.Combine(_directory, "root");
+            string outside = Path.Combine(_directory, "outside");
+            Directory.CreateDirectory(root);
+            Directory.CreateDirectory(outside);
+            File.WriteAllText(Path.Combine(outside, "secret.synth"), "secret");
+
+            string link = Path.Combine(root, "link");
+            try
+            {
+                Directory.CreateSymbolicLink(link, outside);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is PlatformNotSupportedException)
+            {
+                return;
+            }
+
+            Assert.False(FileUtils.IsPathInside(root, Path.Combine(link, "secret.synth")));
+            Assert.False(DownloadManagerZ.IsPathInside(root, link));
+            Assert.True(FileUtils.IsPathInside(root, Path.Combine(root, "song.synth")));
+        }
+
+        [Fact]
         public void TempDirectoryScope_RemovesItsDirectoryOnDispose()
         {
             string path;

@@ -422,19 +422,8 @@ namespace SRTimestampLib
             return true;
         }
 
-        private static bool IsPathWithinDirectory(string filePath, string directoryPath)
-        {
-            string fullDirectoryPath = Path.GetFullPath(directoryPath);
-            if (!fullDirectoryPath.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal) &&
-                !fullDirectoryPath.EndsWith(Path.AltDirectorySeparatorChar.ToString(), StringComparison.Ordinal))
-            {
-                fullDirectoryPath += Path.DirectorySeparatorChar;
-            }
-
-            return Path.GetFullPath(filePath).StartsWith(
-                fullDirectoryPath,
-                StringComparison.OrdinalIgnoreCase);
-        }
+        private static bool IsPathWithinDirectory(string filePath, string directoryPath) =>
+            FileUtils.IsPathInside(directoryPath, filePath);
 
         /// Remove maps that aren't in the list of hashes
         public void RemoveMissingHashes(HashSet<string> savedHashes)

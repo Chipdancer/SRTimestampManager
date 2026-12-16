@@ -104,6 +104,66 @@ namespace SRTimestampLib
 #endif
         }
 
+        /// <summary>
+        /// Returns true when <paramref name="path"/> resolves inside <paramref name="root"/>.
+        /// Symbolic links are resolved first, so a link inside the root cannot point outside it.
+        /// </summary>
+        public static bool IsPathInside(string root, string path)
+        {
+            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(path))
+            {
+                return false;
+            }
+
+            string realRoot = ResolvePath(root);
+            string realPath = ResolvePath(path);
+            string relative = Path.GetRelativePath(realRoot, realPath);
+            return !Path.IsPathRooted(relative) &&
+                   !string.Equals(relative, "..", StringComparison.Ordinal) &&
+                   !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+
+        private static string ResolvePath(string path)
+        {
+            string fullPath = Path.GetFullPath(path);
+            string? root = Path.GetPathRoot(fullPath);
+            if (string.IsNullOrEmpty(root))
+            {
+                return fullPath;
+            }
+
+            string current = root;
+            string remainder = fullPath.Substring(root.Length);
+            foreach (string part in remainder.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries))
+            {
+                string candidate = Path.Combine(current, part);
+                try
+                {
+                    FileSystemInfo info = Directory.Exists(candidate)
+                        ? new DirectoryInfo(candidate)
+                        : new FileInfo(candidate);
+                    FileSystemInfo? target = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (target != null)
+                    {
+                        candidate = target.FullName;
+                    }
+                }
+                catch (IOException)
+                {
+                    // A broken link cannot be resolved; keep the literal path.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+
+                current = candidate;
+            }
+
+            return Path.GetFullPath(current);
+        }
+
         /// Attempts to move a file, overwriting if dstPath already exists.
         /// Uses an atomic rename when possible and a same-directory temp file otherwise.
         /// Returns true if the destination contains the source contents, false if it failed.

@@ -1496,13 +1496,7 @@ namespace SRCustomLib
                 : "OLD_DRAFTS";
         }
 
-        internal static bool IsPathInside(string root, string path)
-        {
-            string relative = Path.GetRelativePath(root, path);
-            return !Path.IsPathRooted(relative) &&
-                   !string.Equals(relative, "..", StringComparison.Ordinal) &&
-                   !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-        }
+        internal static bool IsPathInside(string root, string path) => FileUtils.IsPathInside(root, path);
 
         internal static string GetSafeDownloadFileName(string? fileName, int id)
         {

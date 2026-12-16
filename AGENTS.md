@@ -14,6 +14,7 @@ The release script refuses a `-Version` that does not match it.
 
 ```powershell
 dotnet format SRTimestampManager.sln --verify-no-changes
+dotnet format analyzers SRTimestampManager.sln --verify-no-changes
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly
