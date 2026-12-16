@@ -26,16 +26,30 @@ namespace SRTimestampLib
                 return @"C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC\";
             }
 
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             if (Environment.OSVersion.Platform == PlatformID.MacOSX)
             {
-                var relativePath = "~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC/";
-                return Path.GetFullPath(relativePath);
+                return Path.Combine(
+                    home,
+                    "Library",
+                    "Application Support",
+                    "Steam",
+                    "steamapps",
+                    "common",
+                    "SynthRiders",
+                    "SynthRidersUC");
             }
 
             if (Environment.OSVersion.Platform == PlatformID.Unix)
             {
-                var relativePath = "~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC/";
-                return Path.GetFullPath(relativePath);
+                return Path.Combine(
+                    home,
+                    ".steam",
+                    "steam",
+                    "steamapps",
+                    "common",
+                    "SynthRiders",
+                    "SynthRidersUC");
             }
 
             // Debug.LogError("Unknown platform " + Environment.OSVersion.Platform);
