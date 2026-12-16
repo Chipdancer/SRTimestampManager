@@ -1,5 +1,5 @@
 # Publishes a GitHub release for a version tag. The tag names the release and is
-# created by hand (git tag v1.6.0 && git push origin v1.6.0); this workflow builds
+# created by hand (git tag v1.6.1 && git push origin v1.6.1); this workflow builds
 # the five archives, writes SHA256SUMS.txt and release-notes.md, and creates or
 # updates the release. A manual run republishes an existing tag, for example after
 # a failed upload. Pull requests never reach this workflow.
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to (re)publish, for example v1.6.0
+        description: Existing tag to (re)publish, for example v1.6.1
         required: true
         type: string
 
