@@ -110,6 +110,30 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void MoveFileOverwrite_ReportsMissingSource()
+        {
+            var source = PathFor("missing.txt");
+            var destination = PathFor("destination.txt");
+
+            Assert.False(FileUtils.MoveFileOverwrite(source, destination, _logger));
+            Assert.Contains(_logger.ErrorMessages, message => message.Contains("missing file"));
+        }
+
+        [Fact]
+        public void QuarantineFile_MovesFileIntoCorruptSubdirectory()
+        {
+            var source = PathFor("broken.synth");
+            File.WriteAllText(source, "not a zip");
+
+            string? quarantined = FileUtils.QuarantineFile(source, "test", _logger);
+
+            Assert.NotNull(quarantined);
+            Assert.False(File.Exists(source));
+            Assert.True(File.Exists(quarantined));
+            Assert.Equal(Path.Combine(_directory, "CORRUPT", "broken.synth"), quarantined);
+        }
+
+        [Fact]
         public async Task TrySetDateModifiedUtc_SetsEveryTimestamp()
         {
             var path = PathFor("dated.txt");
@@ -158,6 +182,49 @@ namespace SRTimestampLib.Tests
 
             Assert.True(FileUtils.DeleteFile(path, _logger));
             Assert.False(File.Exists(path));
+        }
+
+        [Fact]
+        public void DefaultContentDirCandidates_AreAbsoluteAndDoNotContainTildes()
+        {
+            var candidates = FileUtils.GetDefaultSynthCustomContentDirCandidates();
+
+            Assert.NotEmpty(candidates);
+            Assert.All(candidates, candidate => Assert.True(Path.IsPathRooted(candidate)));
+            Assert.All(candidates, candidate => Assert.DoesNotContain("~", candidate));
+        }
+
+        [Fact]
+        public void SynthCustomContentDir_UsesTheExplicitOverride()
+        {
+            string original = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = _directory;
+                Assert.Equal(_directory, FileUtils.SynthCustomContentDir);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = original;
+            }
+        }
+
+        [Fact]
+        public void SynthCustomContentDir_UsesTheEnvironmentOverride()
+        {
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            string? originalEnvironment = Environment.GetEnvironmentVariable("SYNTHRIDERS_UC");
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = "";
+                Environment.SetEnvironmentVariable("SYNTHRIDERS_UC", _directory);
+                Assert.Equal(_directory, FileUtils.SynthCustomContentDir);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("SYNTHRIDERS_UC", originalEnvironment);
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
         }
 
         [Fact]

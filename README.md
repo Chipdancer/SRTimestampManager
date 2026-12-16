@@ -1,25 +1,47 @@
-# SRTimestampManager
+# SynthRiderzManager
 
 Standalone utilities for downloading Synth Riders custom beatmaps, repairing song timestamps, and generating local timestamp mappings. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, or `/?`.
+
+The primary entry point is `srm`:
+
+```text
+srm download [options]     # download and reconcile custom beatmaps
+srm fix [directory]        # apply saved timestamp corrections
+srm gen                    # generate sr_timestamp_mapping.json
+srm fake-times [directory] # assign ordered timestamps from beatmap IDs
+srm --version
+```
+
+The original executables (`SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileGen`, and `SRTimestampFixerFakeTimes`) remain available as legacy aliases with their original arguments.
 
 ## Synth Riders custom content directory
 
 Tools that accept `[SynthRidersUC-directory]` use the platform default when the argument is omitted:
 
-| Platform | Default location |
+| Platform | Default locations, checked in order |
 | --- | --- |
-| Windows | `C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC` |
+| Windows | `C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC`, then `C:\Program Files\Steam\steamapps\common\SynthRiders\SynthRidersUC` |
 | macOS | `~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC` |
-| Linux | `~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC` |
+| Linux | `~/.steam/steam`, `~/.steam/root`, `~/.local/share/Steam`, the Steam Flatpak data directory, then the Steam Snap data directory, each under `steamapps/common/SynthRiders/SynthRidersUC` |
 
-Pass a different directory as the optional positional argument when Synth Riders is installed elsewhere.
+Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different directory as the optional positional argument when Synth Riders is installed elsewhere.
 
-## SRDownloadAll
+## Concurrency and recovery
+
+Only one SynthRiderzManager process may touch the shared data at a time. A lock file in
+the per-user application data directory makes a second run stop with the holder's PID and
+start time; the operating system releases the lock if a process crashes. `SRQD_local.db`
+writes are serialized, written to a temporary file, and replaced atomically with a backup,
+so an interrupted save leaves the previous database usable. SynthDB updates run in a
+transaction and also keep a backup.
+
+## Download (`srm download` / `SRDownloadAll`)
 
 Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed versions, and updates the Synth Riders database.
 
 ```text
-SRDownloadAll [SynthRidersUC-directory] [options]
+srm download [SynthRidersUC-directory] [options]
+SRDownloadAll [SynthRidersUC-directory] [options]   # legacy alias
 ```
 
 By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
@@ -76,40 +98,43 @@ On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are chec
 Examples:
 
 ```powershell
-.\SRDownloadAll.exe 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
-.\SRDownloadAll.exe --last-3months
-.\SRDownloadAll.exe --all-beatmaps --start-id 5000 --end-id 6000 --ignore-drafts
-.\SRDownloadAll.exe --summary --dry-run --verbose
+srm download 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
+srm download --last-3months
+srm download --all-beatmaps --start-id 5000 --end-id 6000 --ignore-drafts
+srm download --summary --dry-run --verbose
 ```
 
-## SRTimestampFixer
+## Fix (`srm fix` / `SRTimestampFixer`)
 
 Applies the saved `sr_timestamp_mapping.json` timestamp corrections to `.synth` files in the Synth Riders content directory and updates the Synth Riders database. Both the filesystem timestamps and the database entries are updated.
 
 ```text
-SRTimestampFixer [SynthRidersUC-directory]
+srm fix [SynthRidersUC-directory]
+SRTimestampFixer [SynthRidersUC-directory]   # legacy alias
 ```
 
 Example:
 
 ```powershell
-.\SRTimestampFixer.exe 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
+srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 ```
 
-## SRTimestampFileGen
+## Generate mapping (`srm gen` / `SRTimestampFileGen`)
 
 Generates `sr_timestamp_mapping.json` from locally installed custom songs and writes it to the current working directory. It uses the platform's default Synth Riders custom content directory.
 
 ```text
-SRTimestampFileGen
+srm gen
+SRTimestampFileGen   # legacy alias
 ```
 
-## SRTimestampFixerFakeTimes
+## Fake times (`srm fake-times` / `SRTimestampFixerFakeTimes`)
 
 Legacy workaround that assigns ordered timestamps based on beatmap IDs and updates the Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 
 ```text
-SRTimestampFixerFakeTimes [SynthRidersUC-directory]
+srm fake-times [SynthRidersUC-directory]
+SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
 ## Version 1.6.0
@@ -179,4 +204,4 @@ To publish from a local machine instead (clean worktree, `gh` authenticated):
 pwsh ./scripts/Publish-Release.ps1 -Version 1.6.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SRTimestampManager-<rid>_v<version with underscores>.zip`, for example `SRTimestampManager-osx-x64_v1_6_0.zip`, and contains both platform-named executables, such as `SRDownloadAll-linux-x64` and `SRTimestampFixer-linux-x64`. Linux and macOS archives preserve the executable bit on both, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_0.zip`, and contains the primary `srm` executable plus the legacy platform-named executables, such as `srm-linux-x64`, `SRDownloadAll-linux-x64`, and `SRTimestampFixer-linux-x64`. Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

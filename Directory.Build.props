@@ -7,6 +7,8 @@
   <PropertyGroup>
     <Version>1.6.0</Version>
     <Authors>bookdude13</Authors>
+    <Company>SynthRiderzManager</Company>
+    <Product>SynthRiderzManager</Product>
     <RepositoryUrl>https://github.com/bookdude13/SRTimestampManager</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <Nullable>enable</Nullable>
@@ -19,6 +21,11 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Deterministic>true</Deterministic>
+    <!-- Audit direct and transitive packages during restore; a known vulnerable package fails the build. -->
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsAsErrors>
     <!-- SQLitePCLRaw ships alpine-* runtime identifiers; their absence on other RIDs is expected. -->
     <NoWarn>$(NoWarn);NETSDK1206</NoWarn>
   </PropertyGroup>

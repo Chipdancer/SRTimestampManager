@@ -15,4 +15,8 @@
     <PackageReference Include="sqlite-net-pcl" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SRTimestampLib.Tests" />
+  </ItemGroup>
+
 </Project>

@@ -5,9 +5,11 @@ using SRTimestampLib;
 namespace SRTimestampFixer
 {
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
-    internal class SRTimestampFixer
+    public class SRTimestampFixer
     {
-        static async Task Main(string[] args)
+        static async Task Main(string[] args) => await RunAsync(args);
+
+        public static async Task RunAsync(string[] args)
         {
             if (args.Any(IsHelpOption))
             {
@@ -23,6 +25,11 @@ namespace SRTimestampFixer
             }
 
             var logger = new SRLogHandler();
+            using var installLock = InstallLock.AcquireOrNull(logger);
+            if (installLock == null)
+            {
+                return;
+            }
 
             // If we have an override for the synth directory, use that
             if (args.Length > 0)
@@ -39,18 +46,19 @@ namespace SRTimestampFixer
             }
 
             var customFileManager = new CustomFileManager(logger);
+            using var cancellation = ConsoleCancellationScope.Create();
 
             // Initialize
-            await customFileManager.Initialize();
+            await customFileManager.Initialize(cancellation.Token);
             var localMappings = await customFileManager.GetLocalTimestampMappings();
 
             logger.DebugLog($"{localMappings.MapTimestamps.Count} mappings found");
 
             // Apply saved timestamp values to all local files
-            await customFileManager.ApplyLocalMappings(localMappings);
+            await customFileManager.ApplyLocalMappings(localMappings, cancellation.Token);
 
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
-            await customFileManager.UpdateSynthDBTimestamps();
+            await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
         }
 
         private static bool IsHelpOption(string arg) =>

@@ -133,6 +133,59 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task DownloadToFileAsync_RefusesAnOversizedContentLength()
+        {
+            using var server = new TestHttpServer();
+            server.EnqueueContentLength(200, (2L * 1024 * 1024 * 1024) + 1);
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                var result = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(server.BaseUrl),
+                    path,
+                    5,
+                    _logger);
+
+                Assert.False(result.Success);
+                Assert.False(File.Exists(path));
+                Assert.Contains(_logger.ErrorMessages, message => message.Contains("limit"));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task DownloadToFileAsync_RemovesAPartialFileWhenTheBodyIsTruncated()
+        {
+            using var server = new TestHttpServer();
+            for (int i = 0; i < 3; i++)
+            {
+                server.Enqueue(200, "short", contentLength: 1024);
+            }
+
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                await File.WriteAllTextAsync(path, "previous");
+                var result = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(server.BaseUrl),
+                    path,
+                    1,
+                    _logger);
+
+                Assert.False(result.Success);
+                Assert.False(File.Exists(path));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
         public async Task GetAsync_ReturnsTheSuccessfulResponseAfterRetries()
         {
             using var server = new TestHttpServer();

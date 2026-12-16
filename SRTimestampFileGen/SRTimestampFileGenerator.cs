@@ -9,7 +9,9 @@ namespace SRTimestampFileGenerator
     /// </summary>
     public class SRTimestampFileGenerator
     {
-        static async Task Main(string[] args)
+        static async Task Main(string[] args) => await RunAsync(args);
+
+        public static async Task RunAsync(string[] args)
         {
             if (args.Any(arg =>
                 arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
@@ -28,9 +30,16 @@ namespace SRTimestampFileGenerator
             }
 
             var logger = new SRLogHandler();
-            var customFileManager = new CustomFileManager(logger);
+            using var installLock = InstallLock.AcquireOrNull(logger);
+            if (installLock == null)
+            {
+                return;
+            }
 
-            await customFileManager.Initialize();
+            var customFileManager = new CustomFileManager(logger);
+            using var cancellation = ConsoleCancellationScope.Create();
+
+            await customFileManager.Initialize(cancellation.Token);
             customFileManager.RefreshLocalMapTimestampMapping();
         }
 

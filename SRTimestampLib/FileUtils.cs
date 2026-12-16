@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,31 +22,80 @@ namespace SRTimestampLib
 #if UNITY_ANDROID && !UNITY_EDITOR
         public readonly static string SynthCustomContentDir = "/sdcard/SynthRidersUC/";
 #else
+        internal static IReadOnlyList<string> GetDefaultSynthCustomContentDirCandidates()
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return new[]
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC",
+                    @"C:\Program Files\Steam\steamapps\common\SynthRiders\SynthRidersUC",
+                };
+            }
+
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            {
+                return new[]
+                {
+                    Path.Combine(
+                        home,
+                        "Library",
+                        "Application Support",
+                        "Steam",
+                        "steamapps",
+                        "common",
+                        "SynthRiders",
+                        "SynthRidersUC"),
+                };
+            }
+
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                string[] steamRoots =
+                {
+                    Path.Combine(home, ".steam", "steam"),
+                    Path.Combine(home, ".steam", "root"),
+                    Path.Combine(home, ".local", "share", "Steam"),
+                    Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+                    Path.Combine(home, "snap", "steam", "common", ".local", "share", "Steam"),
+                };
+                return steamRoots
+                    .Select(root => Path.Combine(
+                        root,
+                        "steamapps",
+                        "common",
+                        "SynthRiders",
+                        "SynthRidersUC"))
+                    .ToArray();
+            }
+
+            return new[] { "/sdcard/SynthRidersUC" };
+        }
+
         private static string GetDefaultSynthCustomContentDir()
         {
-            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
-            {
-                return @"C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC\";
-            }
-
-            if (Environment.OSVersion.Platform == PlatformID.MacOSX)
-            {
-                var relativePath = "~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC/";
-                return Path.GetFullPath(relativePath);
-            }
-
-            if (Environment.OSVersion.Platform == PlatformID.Unix)
-            {
-                var relativePath = "~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC/";
-                return Path.GetFullPath(relativePath);
-            }
-
-            // Debug.LogError("Unknown platform " + Environment.OSVersion.Platform);
-            return "/sdcard/SynthRidersUC";
+            IReadOnlyList<string> candidates = GetDefaultSynthCustomContentDirCandidates();
+            return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
         }
 
         public static string OverrideSynthCustomContentDir = "";
-        public static string SynthCustomContentDir => !string.IsNullOrEmpty(OverrideSynthCustomContentDir) ? OverrideSynthCustomContentDir : GetDefaultSynthCustomContentDir();
+
+        public static string SynthCustomContentDir
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(OverrideSynthCustomContentDir))
+                {
+                    return OverrideSynthCustomContentDir;
+                }
+
+                string? environmentOverride = Environment.GetEnvironmentVariable("SYNTHRIDERS_UC");
+                return !string.IsNullOrWhiteSpace(environmentOverride)
+                    ? environmentOverride
+                    : GetDefaultSynthCustomContentDir();
+            }
+        }
 #endif
 
         public static string MappingFilePath
@@ -104,22 +156,305 @@ namespace SRTimestampLib
 #endif
         }
 
+        /// <summary>
+        /// Returns true when <paramref name="path"/> resolves inside <paramref name="root"/>.
+        /// Symbolic links are resolved first, so a link inside the root cannot point outside it.
+        /// </summary>
+        public static bool IsPathInside(string root, string path)
+        {
+            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(path))
+            {
+                return false;
+            }
+
+            string realRoot = ResolvePath(root);
+            string realPath = ResolvePath(path);
+            string relative = Path.GetRelativePath(realRoot, realPath);
+            return !Path.IsPathRooted(relative) &&
+                   !string.Equals(relative, "..", StringComparison.Ordinal) &&
+                   !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        }
+
+        private static string ResolvePath(string path)
+        {
+            string fullPath = Path.GetFullPath(path);
+            string? root = Path.GetPathRoot(fullPath);
+            if (string.IsNullOrEmpty(root))
+            {
+                return fullPath;
+            }
+
+            string current = root;
+            string remainder = fullPath.Substring(root.Length);
+            foreach (string part in remainder.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries))
+            {
+                string candidate = Path.Combine(current, part);
+                try
+                {
+                    FileSystemInfo info = Directory.Exists(candidate)
+                        ? new DirectoryInfo(candidate)
+                        : new FileInfo(candidate);
+                    FileSystemInfo? target = info.ResolveLinkTarget(returnFinalTarget: true);
+                    if (target != null)
+                    {
+                        candidate = target.FullName;
+                    }
+                }
+                catch (IOException)
+                {
+                    // A broken link cannot be resolved; keep the literal path.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+
+                current = candidate;
+            }
+
+            return Path.GetFullPath(current);
+        }
+
         /// Attempts to move a file, overwriting if dstPath already exists.
-        /// Returns true if it succeeded, false if it failed.
+        /// Uses an atomic rename when possible and a same-directory temp file otherwise.
+        /// Returns true if the destination contains the source contents, false if it failed.
         public static bool MoveFileOverwrite(string srcPath, string destPath, ISRLogHandler logger)
         {
+            if (string.IsNullOrWhiteSpace(srcPath) || string.IsNullOrWhiteSpace(destPath))
+            {
+                logger.ErrorLog("Cannot move a file with an empty source or destination path.");
+                return false;
+            }
+
+            string? tempPath = null;
             try
             {
-                File.Copy(srcPath, destPath, true);
-                File.Delete(srcPath);
+                string source = Path.GetFullPath(srcPath);
+                string destination = Path.GetFullPath(destPath);
+                if (!File.Exists(source))
+                {
+                    logger.ErrorLog($"Cannot move missing file {srcPath}.");
+                    return false;
+                }
+
+                if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string? destinationDirectory = Path.GetDirectoryName(destination);
+                if (string.IsNullOrEmpty(destinationDirectory))
+                {
+                    logger.ErrorLog($"Cannot move {srcPath} to a destination without a directory.");
+                    return false;
+                }
+
+                Directory.CreateDirectory(destinationDirectory);
+
+                try
+                {
+                    File.Move(source, destination, overwrite: true);
+                    return true;
+                }
+                catch (IOException)
+                {
+                    // Cross-volume moves and some platforms do not support rename-overwrite.
+                }
+
+                tempPath = Path.Combine(
+                    destinationDirectory,
+                    $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
+                CopyFileDurable(source, tempPath);
+
+                if (File.Exists(destination))
+                {
+                    try
+                    {
+                        File.Replace(tempPath, destination, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Copy(tempPath, destination, overwrite: true);
+                        File.Delete(tempPath);
+                    }
+                }
+                else
+                {
+                    File.Move(tempPath, destination);
+                }
+
+                tempPath = null;
+
+                try
+                {
+                    File.Delete(source);
+                }
+                catch (System.Exception e)
+                {
+                    // The destination is already correct; leaving the source is safer than
+                    // reporting a failed move that would cause a retry to overwrite it.
+                    logger.ErrorLog($"Moved {srcPath} to {destPath}, but could not remove the source: {e.Message}");
+                }
+
                 return true;
             }
             catch (System.Exception e)
             {
                 logger.ErrorLog($"Failed to move {srcPath} to {destPath}! {e.Message}");
+                return false;
+            }
+            finally
+            {
+                if (tempPath != null)
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            File.Delete(tempPath);
+                        }
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup; the temp file is harmless.
+                    }
+                }
+            }
+        }
+
+        private static void CopyFileDurable(string sourcePath, string destinationPath)
+        {
+            using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var destination = new FileStream(
+                destinationPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None);
+            source.CopyTo(destination);
+            destination.Flush(flushToDisk: true);
+        }
+
+        /// <summary>
+        /// Copies a file through a same-directory temp file and flushes it before replacing
+        /// the destination, so an interrupted copy does not leave a truncated backup.
+        /// </summary>
+        public static bool TryCopyFileDurable(string sourcePath, string destinationPath, ISRLogHandler logger)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath) || string.IsNullOrWhiteSpace(destinationPath))
+            {
+                logger.ErrorLog("Cannot copy a file with an empty source or destination path.");
+                return false;
             }
 
-            return false;
+            string? tempPath = null;
+            try
+            {
+                string source = Path.GetFullPath(sourcePath);
+                string destination = Path.GetFullPath(destinationPath);
+                if (!File.Exists(source))
+                {
+                    logger.ErrorLog($"Cannot copy missing file {sourcePath}.");
+                    return false;
+                }
+
+                string? destinationDirectory = Path.GetDirectoryName(destination);
+                if (string.IsNullOrEmpty(destinationDirectory))
+                {
+                    logger.ErrorLog($"Cannot copy {sourcePath} to a destination without a directory.");
+                    return false;
+                }
+
+                Directory.CreateDirectory(destinationDirectory);
+                tempPath = Path.Combine(
+                    destinationDirectory,
+                    $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
+                CopyFileDurable(source, tempPath);
+
+                if (File.Exists(destination))
+                {
+                    try
+                    {
+                        File.Replace(tempPath, destination, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Copy(tempPath, destination, overwrite: true);
+                        File.Delete(tempPath);
+                    }
+                }
+                else
+                {
+                    File.Move(tempPath, destination);
+                }
+
+                tempPath = null;
+                return true;
+            }
+            catch (System.Exception e)
+            {
+                logger.ErrorLog($"Failed to copy {sourcePath} to {destinationPath}: {e.Message}");
+                return false;
+            }
+            finally
+            {
+                if (tempPath != null)
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            File.Delete(tempPath);
+                        }
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup; the temp file is harmless.
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Moves a corrupt file into a CORRUPT subdirectory next to it so it is not retried
+        /// forever and is not silently deleted.
+        /// </summary>
+        public static string? QuarantineFile(string filePath, string reason, ISRLogHandler logger)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            {
+                return null;
+            }
+
+            try
+            {
+                string source = Path.GetFullPath(filePath);
+                string? directory = Path.GetDirectoryName(source);
+                if (string.IsNullOrEmpty(directory))
+                {
+                    logger.ErrorLog($"Cannot quarantine {filePath}: it has no parent directory.");
+                    return null;
+                }
+
+                string quarantineDirectory = Path.Combine(directory, "CORRUPT");
+                Directory.CreateDirectory(quarantineDirectory);
+                string destination = Path.Combine(quarantineDirectory, Path.GetFileName(source));
+                if (File.Exists(destination))
+                {
+                    destination = Path.Combine(
+                        quarantineDirectory,
+                        $"{Path.GetFileNameWithoutExtension(source)}-{Guid.NewGuid():N}{Path.GetExtension(source)}");
+                }
+
+                File.Move(source, destination);
+                logger.ErrorLog($"Quarantined {Path.GetFileName(source)} in {quarantineDirectory}: {reason}");
+                return destination;
+            }
+            catch (System.Exception e)
+            {
+                logger.ErrorLog($"Failed to quarantine {filePath}: {e.Message}");
+                return null;
+            }
         }
 
         public static async Task<bool> WriteToFile(byte[] bytes, string filePath, ISRLogHandler logger)

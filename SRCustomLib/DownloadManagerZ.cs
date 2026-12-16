@@ -482,7 +482,7 @@ namespace SRCustomLib
         private async Task<bool> SaveMissingBeatmapIdCache(HashSet<int> missingIds)
         {
             string path = MissingBeatmapIdCachePath;
-            string tempPath = path + ".tmp";
+            string tempPath = path + $".{Guid.NewGuid():N}.tmp";
             try
             {
                 string json = JsonConvert.SerializeObject(missingIds.OrderBy(id => id).ToArray(), Formatting.Indented);
@@ -494,6 +494,13 @@ namespace SRCustomLib
             {
                 logger.ErrorLog($"Failed to save missing beatmap ID cache: {e.Message}");
                 return false;
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                {
+                    FileUtils.DeleteFile(tempPath, logger);
+                }
             }
         }
 
@@ -573,20 +580,9 @@ namespace SRCustomLib
                 return DownloadResult.failure;
             }
 
-            var tempDir = Path.Join(FileUtils.TempPath, "Download");
-            try
-            {
-                if (Directory.Exists(tempDir))
-                {
-                    Directory.Delete(tempDir, true);
-                }
-                Directory.CreateDirectory(tempDir);
-            }
-            catch (System.Exception e)
-            {
-                logger.ErrorLog("Failed to delete or create temp dir: " + e.Message);
-                return DownloadResult.failure;
-            }
+            using var tempScope = new TempDirectoryScope("Download", logger);
+            var tempDir = tempScope.Path;
+            var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
 
             try
             {
@@ -601,7 +597,6 @@ namespace SRCustomLib
                 int newMapsFound = mapsToDownload.Count;
                 logger.DebugLog($"{newMapsFound} new beatmaps found in ID range {firstId}-{lastId}");
 
-                var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
                 int completedDownloads = 0;
                 int successfulDownloads = 0;
                 int failedDownloads = 0;
@@ -690,6 +685,19 @@ namespace SRCustomLib
                 logger.ErrorLog($"Failed to download beatmap ID range: {e.Message}");
                 return DownloadResult.failure;
             }
+            finally
+            {
+                while (downloadTasks.Count > 0)
+                {
+                    try
+                    {
+                        await downloadTasks.Dequeue().Task;
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -708,6 +716,7 @@ namespace SRCustomLib
                 return DownloadResult.failure;
             }
 
+            using var tempScope = new TempDirectoryScope("Download", logger);
             var missingIds = await LoadMissingBeatmapIdCache(forceProbe && !customFileManager.DryRun);
             int futureMissingIdsRemoved = missingIds.RemoveWhere(id => id > latestPublishedId);
             bool missingCacheDirty = futureMissingIdsRemoved > 0 && !customFileManager.DryRun;
@@ -810,6 +819,7 @@ namespace SRCustomLib
 
                 downloadTasks.Enqueue(DownloadBeatmapById(
                     id,
+                    tempScope.Path,
                     cancellationToken,
                     ignoreDrafts,
                     supersededMaps?.Select(map => map.FilePath).ToList()));
@@ -955,6 +965,7 @@ namespace SRCustomLib
 
         private async Task<IdDownloadResult> DownloadBeatmapById(
             int id,
+            string tempDir,
             CancellationToken cancellationToken,
             bool ignoreDrafts,
             List<string>? supersededMapPaths)
@@ -1002,7 +1013,6 @@ namespace SRCustomLib
                         id);
                 }
 
-                var tempDir = Path.Join(FileUtils.TempPath, "Download");
                 tempPath = CreateTempDownloadPath(tempDir, $"{id}.synth");
                 if (tempPath == null)
                 {
@@ -1425,7 +1435,7 @@ namespace SRCustomLib
                 logger.ErrorLog($"Failed to copy unpublished beatmap {mapId}: {e.Message}");
                 if (File.Exists(tempPath))
                 {
-                    File.Delete(tempPath);
+                    FileUtils.DeleteFile(tempPath, logger);
                 }
             }
         }
@@ -1486,13 +1496,7 @@ namespace SRCustomLib
                 : "OLD_DRAFTS";
         }
 
-        internal static bool IsPathInside(string root, string path)
-        {
-            string relative = Path.GetRelativePath(root, path);
-            return !Path.IsPathRooted(relative) &&
-                   !string.Equals(relative, "..", StringComparison.Ordinal) &&
-                   !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-        }
+        internal static bool IsPathInside(string root, string path) => FileUtils.IsPathInside(root, path);
 
         internal static string GetSafeDownloadFileName(string? fileName, int id)
         {
@@ -1922,28 +1926,13 @@ namespace SRCustomLib
                 return new DownloadResult(true, plannedMaps.Count);
             }
 
-            var tempDir = Path.Join(FileUtils.TempPath, "Download");
-            try
-            {
-                // Delete anything from previous runs
-                if (Directory.Exists(tempDir))
-                {
-                    logger.DebugLog($"Clearing temp directory at {tempDir}");
-                    Directory.Delete(tempDir, true);
-                }
-
-                // Recreate
-                logger.DebugLog($"(re)Creating temp directory at {tempDir}");
-                Directory.CreateDirectory(tempDir);
-            }
-            catch (System.Exception e)
-            {
-                logger.ErrorLog("Failed to delete or create temp dir: " + e.Message);
-                return DownloadResult.failure;
-            }
+            using var tempScope = new TempDirectoryScope("Download", logger);
+            var tempDir = tempScope.Path;
+            logger.DebugLog($"Using temporary download directory at {tempDir}");
 
             int newMapsFound = 0;
             int successfulDownloads = 0;
+            var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
             try
             {
                 List<MapItem>? mapsFromSite = await GetMapsSinceTimeForDifficulties(sinceTime, selectedDifficulties, cancellationToken);
@@ -1958,7 +1947,6 @@ namespace SRCustomLib
                 newMapsFound = mapsToDownload.Count;
                 logger.DebugLog($"{newMapsFound} new files to download...");
 
-                var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
                 int completedDownloads = 0;
                 int failedDownloads = 0;
 
@@ -2067,6 +2055,19 @@ namespace SRCustomLib
                 CompleteProgressLog();
                 logger.ErrorLog($"Failed to download maps: {e.Message}");
                 return DownloadResult.failure;
+            }
+            finally
+            {
+                while (downloadTasks.Count > 0)
+                {
+                    try
+                    {
+                        await downloadTasks.Dequeue().Task;
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
             }
 
             return new DownloadResult(true, newMapsFound, successfulDownloads);

@@ -7,9 +7,9 @@
         <Nullable>enable</Nullable>
         <AssemblyName>SRDownloadAll</AssemblyName>
         <RootNamespace>SRDownloadAll</RootNamespace>
-        <Company>SRDownloadAll</Company>
-        <Product>SRDownloadAll</Product>
-        <Title>SRDownloadAll</Title>
+        <Company>SynthRiderzManager</Company>
+        <Product>SynthRiderzManager</Product>
+        <Title>SRDownloadAll (SynthRiderzManager)</Title>
         <SignAssembly>False</SignAssembly>
         <PublishSingleFile>True</PublishSingleFile>
         <PublishTrimmed>False</PublishTrimmed>

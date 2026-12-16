@@ -1,4 +1,4 @@
-# Working on SRTimestampManager
+# Working on SynthRiderzManager
 
 Read `CONTRIBUTING.md` first: setup, the checks, and the style rules. `docs/release.md`
 covers the archives and the release pipeline. This file records what a fresh session gets
@@ -10,10 +10,18 @@ wrong.
 change it, and do not create tags or releases, unless you have been asked for a release.
 The release script refuses a `-Version` that does not match it.
 
+## Content directory
+
+`FileUtils.SynthCustomContentDir` checks `OverrideSynthCustomContentDir`, then the
+`SYNTHRIDERS_UC` environment variable, then the platform candidates in
+`GetDefaultSynthCustomContentDirCandidates`. Add a new install location there rather than
+hardcoding another path.
+
 ## The checks
 
 ```powershell
 dotnet format SRTimestampManager.sln --verify-no-changes
+dotnet format analyzers SRTimestampManager.sln --verify-no-changes
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly
@@ -22,6 +30,12 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 `dotnet format` is the source of truth for whitespace and style. Run it rather than
 editing alignment by hand. Analyzer suppressions live in `.editorconfig`, each with a
 reason.
+
+## Shared state
+
+`InstallLock.AcquireOrNull` guards every entry point that writes shared data. `srm` reaches
+it through the legacy command classes. `LocalDatabase` serializes access and saves through
+a temporary file plus backup; do not bypass either layer when adding a command.
 
 ## The pipeline
 
@@ -40,10 +54,11 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
 ## Packaging details that bite
 
 - `Compress-Archive` writes every zip entry as `0644`. The script restores `0755` on
-  both platform-named executables in Linux and macOS archives; without it the app cannot run
+  each platform-named executable in Linux and macOS archives; without it the app cannot run
   after unzipping. CI checks the mode.
-- Archives are named `SRTimestampManager-<rid>_v<version with underscores>.zip` and hold
-  both tools, for example `SRDownloadAll-linux-x64` and `SRTimestampFixer-linux-x64`.
+- Archives are named `SynthRiderzManager-<rid>_v<version with underscores>.zip` and hold
+  `srm` plus the legacy executables, for example `srm-linux-x64`,
+  `SRDownloadAll-linux-x64`, and `SRTimestampFixer-linux-x64`.
 - `-BuildOnly` writes to `dist/release/`, which is ignored by Git. A release run uses a
   temporary directory for its intermediates.
 
@@ -52,7 +67,7 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
 `tests/SRTimestampLib.Tests` is part of the solution. Tests use real files in temporary
 directories and real objects, not mocks. `FileUtils.OverrideSynthCustomContentDir` is
 static, so test classes run one at a time
-(`[assembly: CollectionBehavior(DisableTestParallelization = true)]`).
+(`[assembly: Parallelization(Mode = ParallelMode.None)]`).
 
 ## Ask first
 

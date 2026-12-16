@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.Serialization;
 
 namespace SRTimestampLib.Models
 {
@@ -9,5 +10,9 @@ namespace SRTimestampLib.Models
         public int page = -1;
         public int pagecount = -1;
         public List<MapItem> data = new List<MapItem>();
+
+        [OnDeserialized]
+        internal void EnsureDataIsNotNull(StreamingContext context) =>
+            data ??= new List<MapItem>();
     }
 }

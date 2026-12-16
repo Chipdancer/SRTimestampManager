@@ -1,4 +1,5 @@
 using System;
+using Newtonsoft.Json;
 using SRTimestampLib.Models;
 using Xunit;
 
@@ -57,6 +58,16 @@ namespace SRTimestampLib.Tests
             var item = new MapItem { published_at = "2024-01-01T02:00:00+02:00" };
 
             Assert.Equal(Utc(2024, 1, 1), item.GetBestAvailableTimestampUtc());
+        }
+
+        [Fact]
+        public void MapPage_ReplacesNullDataWithEmptyList()
+        {
+            var page = JsonConvert.DeserializeObject<MapPage>("{\"data\":null}");
+
+            Assert.NotNull(page);
+            Assert.NotNull(page!.data);
+            Assert.Empty(page.data);
         }
 
         private static DateTime Utc(int year, int month, int day) =>

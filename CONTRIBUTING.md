@@ -28,6 +28,7 @@ pre-commit hook, the commands below, and CI.
 
 ```powershell
 dotnet format SRTimestampManager.sln --verify-no-changes   # formatting, style, analyzers
+dotnet format analyzers SRTimestampManager.sln --verify-no-changes
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly               # all five release archives
@@ -45,6 +46,13 @@ comment next to it; add one when you suppress a rule rather than working around 
 
 `dotnet format SRTimestampManager.sln` applies the fixes it can. Do not hand-align code
 the formatter will change back.
+
+### Dependency and platform checks
+
+Restore runs NuGet audit for direct and transitive packages. A known vulnerable package
+fails the build as `NU1901` through `NU1904`. Pull requests also run GitHub dependency
+review and fail on high-severity additions. CI runs the same test suite on Windows, macOS,
+and Linux; a path or process check that only works on one platform is a bug.
 
 ### Tests
 

@@ -18,18 +18,19 @@ The tag is `v<version>`.
 
 ## The archives
 
-One archive per runtime identifier, each containing both tools, so five archives:
+One archive per runtime identifier, each containing the primary `srm` CLI and the legacy tools, so five archives:
 
 ```text
-SRTimestampManager-<rid>_v<version>.zip
+SynthRiderzManager-<rid>_v<version>.zip
 ```
 
 `<rid>` is one of `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`.
 `<version>` replaces its dots with underscores, for example `_v1_6_0`.
 
-Each archive holds self-contained single-file builds of both tools plus
+Each archive holds self-contained single-file builds of `srm` and the legacy tools plus
 `sr_timestamp_mapping.json`, with `.pdb` files removed. The executables keep their runtime
-identifier, for example `SRDownloadAll-linux-x64` and `SRTimestampFixer-linux-x64`, or the
+identifier, for example `srm-linux-x64`, `SRDownloadAll-linux-x64`, and
+`SRTimestampFixer-linux-x64`, or the
 `.exe` equivalents on Windows, so an unpacked archive is self-describing.
 
 `SHA256SUMS.txt` and `release-notes.md` are written next to the archives. Checksums use
@@ -40,7 +41,7 @@ cd dist/release
 sha256sum -c SHA256SUMS.txt
 ```
 
-Linux and macOS archives store `0755` on both executables. `Compress-Archive` alone writes
+Linux and macOS archives store `0755` on every executable. `Compress-Archive` alone writes
 `0644` and leaves the app unrunnable until `chmod +x`; the script corrects the mode after
 packaging, and CI verifies it.
 

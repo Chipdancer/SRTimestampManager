@@ -9,12 +9,14 @@ namespace SRDownloadAll;
 /// <summary>
 /// Downloads all custom songs for SR
 /// </summary>
-class SRDownloadAll
+public class SRDownloadAll
 {
     private static readonly Regex HelpTokenRegex =
         new(@"--[A-Za-z0-9-]+|-h|/\?|<[^>]+>|\[(?:SynthRidersUC-directory|options)\]", RegexOptions.Compiled);
 
-    static async Task Main(string[] args)
+    static async Task Main(string[] args) => await RunAsync(args);
+
+    public static async Task RunAsync(string[] args)
     {
         if (args.Any(IsHelpOption))
         {
@@ -169,6 +171,12 @@ class SRDownloadAll
 
         var logger = new SRLogHandler();
         logger.Verbose = verbose;
+        using var installLock = InstallLock.AcquireOrNull(logger);
+        if (installLock == null)
+        {
+            return;
+        }
+
         if (dryRun && !summary)
         {
             WriteWarning("Dry run: checking APIs without downloading files or changing local data.");
@@ -177,6 +185,8 @@ class SRDownloadAll
         customFileManager.SkipBeatSaberConvert = skipBeatSaberConvert;
         customFileManager.SkipAutomapper = skipAutomapper;
         customFileManager.DryRun = dryRun;
+        using var cancellation = ConsoleCancellationScope.Create();
+        var cancellationToken = cancellation.Token;
 
         if (summary)
         {
@@ -194,7 +204,7 @@ class SRDownloadAll
                     .Concat(unpublishedMaps.Select(map => map.id))
                     .Where(id => id > 0);
                 int[] mapIds = mapIdsToCheck.Distinct().ToArray();
-                missingApiMapIds = await summaryZRepo.GetConfirmedMissingMapIds(mapIds);
+                missingApiMapIds = await summaryZRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
                 WriteInfo(
                     $"Checked SynthRiderz availability for {mapIds.Length} map ID(s); " +
                     $"{missingApiMapIds.Count} confirmed missing.");
@@ -204,7 +214,8 @@ class SRDownloadAll
                 customFileManager.GetCachedApiMapMetadata(),
                 updateAllMaps: true,
                 unpublishedMaps: unpublishedMaps,
-                confirmedMissingApiMapIds: missingApiMapIds);
+                confirmedMissingApiMapIds: missingApiMapIds,
+                cancellationToken: cancellationToken);
             await ArchiveSummary.Print(FileUtils.CustomSongsPath, customFileManager.db, dryRun, verbose);
             return;
         }
@@ -226,10 +237,9 @@ class SRDownloadAll
                 WriteInfo("Scanning installed beatmaps...");
             }
             // Init knowledge of local map files
-            await mapRepo.Initialize();
+            await mapRepo.Initialize(cancellationToken);
         }
 
-        var cancellationToken = CancellationToken.None;
         var zRepo = new DownloadManagerZ(logger, customFileManager);
         DownloadResult result;
 
@@ -353,12 +363,14 @@ class SRDownloadAll
         await customFileManager.UpdateSynthDBTimestamps(
             apiMaps,
             useArchiveFallback: true,
-            filePathsToUpdate: updateExistingTimestamps ? null : newlyAddedMapPaths);
+            filePathsToUpdate: updateExistingTimestamps ? null : newlyAddedMapPaths,
+            cancellationToken: cancellationToken);
         await customFileManager.UpdateSynthDBMapSongNames(
             apiMaps,
             updateAllMaps: downloadAllBeatmaps,
             unpublishedMaps: unpublishedMapsForMarkers,
-            confirmedMissingApiMapIds: confirmedMissingApiMapIds);
+            confirmedMissingApiMapIds: confirmedMissingApiMapIds,
+            cancellationToken: cancellationToken);
 
         if (result.Success && !dryRun)
         {
