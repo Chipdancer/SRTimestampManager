@@ -96,19 +96,49 @@ namespace SRTimestampLib.Tests
         [Fact]
         public void SynthRidersProcessGuard_DetectsRunningGame()
         {
-            if (OperatingSystem.IsWindows() || !File.Exists("/bin/sleep"))
+            if (OperatingSystem.IsWindows())
             {
                 return;
             }
 
-            string fakeGame = Path.Combine(_directory, "SynthRiders");
-            File.Copy("/bin/sleep", fakeGame);
-            using var process = Process.Start(new ProcessStartInfo
+            ProcessStartInfo startInfo;
+            if (OperatingSystem.IsLinux())
             {
-                FileName = fakeGame,
-                Arguments = "30",
-                UseShellExecute = false,
-            });
+                string python = File.Exists("/usr/bin/python3") ? "/usr/bin/python3" : "/usr/bin/python";
+                if (!File.Exists(python))
+                {
+                    return;
+                }
+
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = python,
+                    UseShellExecute = false,
+                };
+                startInfo.ArgumentList.Add("-c");
+                startInfo.ArgumentList.Add(
+                    "import ctypes, time; " +
+                    "ctypes.CDLL(None).prctl(15, ctypes.c_char_p(b'SynthRiders'), 0, 0, 0); " +
+                    "time.sleep(30)");
+            }
+            else
+            {
+                if (!File.Exists("/bin/sleep"))
+                {
+                    return;
+                }
+
+                string fakeGame = Path.Combine(_directory, "SynthRiders");
+                File.Copy("/bin/sleep", fakeGame);
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = fakeGame,
+                    Arguments = "30",
+                    UseShellExecute = false,
+                };
+            }
+
+            using var process = Process.Start(startInfo);
             Assert.NotNull(process);
             try
             {
