@@ -377,12 +377,17 @@ public class SRDownloadAll
             confirmedMissingApiMapIds: confirmedMissingApiMapIds,
             cancellationToken: cancellationToken);
 
-        if (result.Success && !dryRun)
+        if (verbose && !dryRun)
         {
-            if (verbose)
-            {
-                logger.DebugLog($"Downloaded {result.NewMapsFound} new maps");
-            }
+            string failedSummary = result.NewMapsFailed > 0
+                ? $"; {result.NewMapsFailed} failed"
+                : "";
+            logger.DebugLog(
+                $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new maps{failedSummary}");
+        }
+
+        if (result.Success && !dryRun && result.NewMapsFailed == 0)
+        {
             customFileManager.db.SetLastDownloadedTime(runStartTime);
             await customFileManager.db.Save();
         }
@@ -404,7 +409,9 @@ public class SRDownloadAll
         {
             if (!result.Success)
             {
-                WriteError("Run did not complete successfully. Review the errors above.");
+                WriteError(
+                    $"Run did not complete successfully: {result.NewMapsDownloaded} new map(s) downloaded, " +
+                    $"{result.NewMapsFailed} failed. Review the errors above.");
             }
             else if (!dryRun && result.NewMapsFound == 0)
             {

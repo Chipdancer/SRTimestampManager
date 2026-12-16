@@ -677,7 +677,11 @@ namespace SRCustomLib
                     }
                 }
                 CompleteProgressLog();
-                return new DownloadResult(true, newMapsFound, successfulDownloads);
+                return new DownloadResult(
+                    failedDownloads == 0,
+                    newMapsFound,
+                    successfulDownloads,
+                    failedDownloads);
             }
             catch (System.Exception e)
             {
@@ -1932,6 +1936,7 @@ namespace SRCustomLib
 
             int newMapsFound = 0;
             int successfulDownloads = 0;
+            int failedDownloads = 0;
             var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
             try
             {
@@ -1948,7 +1953,6 @@ namespace SRCustomLib
                 logger.DebugLog($"{newMapsFound} new files to download...");
 
                 int completedDownloads = 0;
-                int failedDownloads = 0;
 
                 void ReportDownloadProgress()
                 {
@@ -2070,7 +2074,11 @@ namespace SRCustomLib
                 }
             }
 
-            return new DownloadResult(true, newMapsFound, successfulDownloads);
+            return new DownloadResult(
+                failedDownloads == 0,
+                newMapsFound,
+                successfulDownloads,
+                failedDownloads);
         }
 
         /// <summary>

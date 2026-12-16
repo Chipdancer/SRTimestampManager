@@ -116,6 +116,65 @@ namespace SRTimestampLib.Tests
             }
         }
 
+        [Fact]
+        public async Task DownloadSongsSinceTime_ReportsFailedDownloads()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            Directory.CreateDirectory(Path.Combine(synthRoot, "CustomSongs"));
+
+            const string listing = """
+                {
+                  "pagecount": 1,
+                  "data": [
+                    {
+                      "id": 101,
+                      "published": true,
+                      "hash": "hash-101",
+                      "title": "First",
+                      "filename": "101-first.synth"
+                    },
+                    {
+                      "id": 102,
+                      "published": true,
+                      "hash": "hash-102",
+                      "title": "Second",
+                      "filename": "102-second.synth"
+                    }
+                  ]
+                }
+                """;
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                using var server = new TestHttpServer();
+                server.Enqueue(200, listing);
+                server.Enqueue(404, "missing");
+                server.Enqueue(404, "missing");
+                var manager = new CustomFileManager(_logger);
+                var downloadManager = new TestDownloadManager(
+                    _logger,
+                    manager,
+                    server.BaseUrl + "download",
+                    server.BaseUrl + "beatmaps");
+
+                var result = await downloadManager.DownloadSongsSinceTime(
+                    DateTimeOffset.UtcNow.AddDays(-1),
+                    null,
+                    CancellationToken.None);
+
+                Assert.False(result.Success);
+                Assert.Equal(2, result.NewMapsFound);
+                Assert.Equal(0, result.NewMapsDownloaded);
+                Assert.Equal(2, result.NewMapsFailed);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
         private static byte[] CreatePayload(int id, string hash, DateTimeOffset? archiveTime = null)
         {
             string path = Path.Combine(Path.GetTempPath(), "srtimestamp-payload-" + Guid.NewGuid().ToString("N"));
@@ -149,14 +208,22 @@ namespace SRTimestampLib.Tests
         private sealed class TestDownloadManager : DownloadManagerZ
         {
             private readonly string _downloadUrl;
+            private readonly string? _pageUrl;
 
-            public TestDownloadManager(ISRLogHandler logger, CustomFileManager customFileManager, string downloadUrl)
+            public TestDownloadManager(
+                ISRLogHandler logger,
+                CustomFileManager customFileManager,
+                string downloadUrl,
+                string? pageUrl = null)
                 : base(logger, customFileManager)
             {
                 _downloadUrl = downloadUrl;
+                _pageUrl = pageUrl;
             }
 
             public override string GetDownloadUrl(MapItem map) => _downloadUrl;
+
+            public override string MapPageUrl => _pageUrl ?? base.MapPageUrl;
         }
     }
 }

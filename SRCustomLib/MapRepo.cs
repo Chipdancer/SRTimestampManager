@@ -72,14 +72,19 @@ namespace SRCustomLib
                 result = await _repoZ.DownloadSongsSinceTime(cutoffTimeUtc, difficultySelections, cancellationToken);
             }
 
-            if (!result.Success && _useSyn)
+            if ((!result.Success || result.NewMapsFailed > 0) && _useSyn)
             {
                 // Fallback on synplicity
                 _logger.DebugLog("Attempting to download from Synplicity...");
-                result = await _repoSyn.DownloadSongsSinceTime(cutoffTimeUtc, difficultySelections, cancellationToken);
+                result = CombineResults(
+                    result,
+                    await _repoSyn.DownloadSongsSinceTime(
+                        cutoffTimeUtc,
+                        difficultySelections,
+                        cancellationToken));
             }
 
-            if (!result.Success && _useTorrent)
+            if ((!result.Success || result.NewMapsFailed > 0) && _useTorrent)
             {
                 // Fallback on torrent
 
@@ -96,10 +101,33 @@ namespace SRCustomLib
                 var downloadedMaps = await _repoTorrent.DownloadMaps(null, cutoffTimeUtc, cancellationToken);
 
                 int downloadedCount = downloadedMaps?.Count ?? 0;
-                result = new DownloadResult(downloadedMaps != null, downloadedCount, downloadedCount);
+                result = CombineResults(
+                    result,
+                    new DownloadResult(downloadedMaps != null, downloadedCount, downloadedCount));
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Merges a fallback source's result into the result so far. Sources list
+        /// overlapping maps, so the larger found count wins and successful downloads add up.
+        /// </summary>
+        private static DownloadResult CombineResults(DownloadResult first, DownloadResult second)
+        {
+            if (second.NewMapsFound == 0 && second.NewMapsDownloaded == 0 && second.NewMapsFailed == 0)
+            {
+                return first;
+            }
+
+            int found = Math.Max(first.NewMapsFound, second.NewMapsFound);
+            int downloaded = Math.Min(found, first.NewMapsDownloaded + second.NewMapsDownloaded);
+            int failed = Math.Max(0, found - downloaded);
+            return new DownloadResult(
+                failed == 0 && (first.Success || second.Success),
+                found,
+                downloaded,
+                failed);
         }
     }
 }

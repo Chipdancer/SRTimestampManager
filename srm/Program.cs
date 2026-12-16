@@ -22,6 +22,8 @@ internal static class Program
             return 0;
         }
 
+        args = NormalizeArguments(args);
+
         string command = args[0].ToLowerInvariant();
         string[] commandArgs = args.Skip(1).ToArray();
         switch (command)
@@ -44,10 +46,45 @@ internal static class Program
                 return 0;
             default:
                 Console.Error.WriteLine($"Unknown command: {args[0]}");
+                if (Directory.Exists(args[0]))
+                {
+                    Console.Error.WriteLine(
+                        $"If '{args[0]}' is the content directory, put a command first: " +
+                        $"srm download \"{args[0]}\" ...");
+                }
                 Console.Error.WriteLine("Run 'srm --help' for the command list.");
                 return 2;
         }
     }
+
+    /// <summary>
+    /// Accepts the legacy argument order, where the content directory comes before the
+    /// command, as well as the documented "srm <command> [directory]" order.
+    /// </summary>
+    internal static string[] NormalizeArguments(string[] args)
+    {
+        if (args.Length >= 2 &&
+            !args[0].StartsWith("-", StringComparison.Ordinal) &&
+            !IsCommand(args[0]) &&
+            IsCommand(args[1]))
+        {
+            return new[] { args[1], args[0] }
+                .Concat(args.Skip(2))
+                .ToArray();
+        }
+
+        return args;
+    }
+
+    private static bool IsCommand(string arg) =>
+        arg.Equals("download", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("download-all", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("fix", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("timestamps", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("gen", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("generate", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("fake-times", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("fake", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsHelp(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
@@ -66,6 +103,7 @@ internal static class Program
         Console.WriteLine($"{ProductName} - manage Synth Riders custom beatmaps and timestamps.");
         Console.WriteLine();
         Console.WriteLine("Usage: srm <command> [options]");
+        Console.WriteLine("       srm <directory> <command> [options]");
         Console.WriteLine("       srm --help | -h | /?");
         Console.WriteLine("       srm --version");
         Console.WriteLine();

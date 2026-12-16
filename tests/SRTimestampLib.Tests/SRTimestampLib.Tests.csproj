@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\SRCustomLib\SRCustomLib.csproj" />
     <ProjectReference Include="..\..\SRDownloadAll\SRDownloadAll.csproj" />
     <ProjectReference Include="..\..\SRTimestampLib\SRTimestampLib.csproj" />
+    <ProjectReference Include="..\..\srm\srm.csproj" />
   </ItemGroup>
 
 </Project>
