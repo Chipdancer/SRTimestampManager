@@ -27,11 +27,12 @@ SynthRiderzManager-<rid>_v<version>.zip
 `<rid>` is one of `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`.
 `<version>` replaces its dots with underscores, for example `_v1_6_0`.
 
-Each archive holds self-contained single-file builds of `srm` and the legacy tools plus
-`sr_timestamp_mapping.json`, with `.pdb` files removed. The executables keep their runtime
-identifier, for example `srm-linux-x64`, `SRDownloadAll-linux-x64`, and
-`SRTimestampFixer-linux-x64`, or the
-`.exe` equivalents on Windows, so an unpacked archive is self-describing.
+Each archive holds self-contained single-file builds of `srm` and all four legacy tools
+plus `sr_timestamp_mapping.json`, with `.pdb` files removed. The executables keep their
+runtime identifier, for example `srm-linux-x64`, `SRDownloadAll-linux-x64`,
+`SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and
+`SRTimestampFixerFakeTimes-linux-x64`, or the `.exe` equivalents on Windows, so an
+unpacked archive is self-describing.
 
 `SHA256SUMS.txt` and `release-notes.md` are written next to the archives. Checksums use
 the `sha256sum` format:
