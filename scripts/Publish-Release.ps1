@@ -18,7 +18,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$projectNames = @('SRDownloadAll', 'SRTimestampFixer', 'srm')
+$projectNames = @('SRDownloadAll', 'SRTimestampFixer', 'SRTimestampFileGen', 'SRTimestampFixerFakeTimes', 'srm')
 $runtimeIdentifiers = @('linux-arm64', 'linux-x64', 'osx-arm64', 'osx-x64', 'win-x64')
 $intermediateDirectory = Join-Path ([IO.Path]::GetTempPath()) (
     'SynthRiderzManager-release-' + [Guid]::NewGuid().ToString('N'))

@@ -150,6 +150,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 - Hardened downloads: remote filenames are reduced to a safe `.synth` basename, destinations outside `CustomSongs` are rejected, and oversized map metadata entries are skipped.
 - Added CodeQL scanning, pinned GitHub Actions by commit, cached NuGet packages, and removed shell interpolation of workflow inputs.
 - Replaced the per-project release archives with one `SynthRiderzManager-<rid>_v<version>.zip` per platform, containing `srm` plus the legacy tools.
+- Release archives include all four legacy tools: `SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileGen`, and `SRTimestampFixerFakeTimes`.
 - Added `--end-id` to bound `--all-beatmaps` scans; `--start-id` and `--end-id` define an inclusive range.
 - Changed the default `--all-beatmaps` scan end to 100 past the latest published ID (was 1,000), so a full scan does less speculative probing; when `--start-id` is at or beyond the latest published ID, the default end is 100 past the start.
 - Added automatic retries for network requests: three attempts with increasing delays for timeouts, rate limits, and server errors, and one retry for torrent downloads.
