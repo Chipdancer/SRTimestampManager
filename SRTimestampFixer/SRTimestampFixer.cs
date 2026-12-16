@@ -25,6 +25,11 @@ namespace SRTimestampFixer
             }
 
             var logger = new SRLogHandler();
+            using var installLock = InstallLock.AcquireOrNull(logger);
+            if (installLock == null)
+            {
+                return;
+            }
 
             // If we have an override for the synth directory, use that
             if (args.Length > 0)
