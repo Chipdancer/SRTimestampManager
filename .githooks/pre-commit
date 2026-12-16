@@ -24,6 +24,10 @@ if printf '%s\n' "$staged" | grep -qE '\.(cs|csproj|props|targets)$|(^|/)\.edito
         dotnet_cmd="$root/.dotnet/dotnet"
     elif [ -x "$HOME/.dotnet/dotnet" ]; then
         dotnet_cmd="$HOME/.dotnet/dotnet"
+    elif [ -x /usr/share/dotnet/dotnet ]; then
+        dotnet_cmd=/usr/share/dotnet/dotnet
+    elif [ -x /usr/local/share/dotnet/dotnet ]; then
+        dotnet_cmd=/usr/local/share/dotnet/dotnet
     fi
 
     if [ -n "$dotnet_cmd" ]; then
