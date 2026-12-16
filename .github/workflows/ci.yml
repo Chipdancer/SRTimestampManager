@@ -193,3 +193,34 @@ jobs:
           if failures:
               raise SystemExit("\n".join(failures))
           print(f"checked {len(archives)} archives")
+
+      - name: Smoke-test the packaged Linux CLI
+        shell: python
+        run: |
+          import glob
+          import os
+          import subprocess
+          import tempfile
+          import xml.etree.ElementTree as ET
+          import zipfile
+
+          version = next(
+              element.text
+              for element in ET.parse("Directory.Build.props").getroot().iter("Version")
+              if element.text
+          )
+          archive = glob.glob("dist/release/SynthRiderzManager-linux-x64_*.zip")[0]
+          with tempfile.TemporaryDirectory() as temp:
+              with zipfile.ZipFile(archive) as source:
+                  source.extractall(temp)
+              executable = os.path.join(temp, "srm-linux-x64")
+              os.chmod(executable, 0o755)
+              actual = subprocess.check_output([executable, "--version"], text=True).strip()
+              expected = f"SynthRiderzManager {version}"
+              if actual != expected:
+                  raise SystemExit(f"{actual!r} != {expected!r}")
+              help_text = subprocess.check_output([executable, "--help"], text=True)
+              for command in ("download", "fix", "gen", "fake-times"):
+                  if command not in help_text:
+                      raise SystemExit(f"help is missing {command}")
+              print(actual)
