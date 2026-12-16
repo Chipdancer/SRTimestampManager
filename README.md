@@ -26,6 +26,15 @@ Tools that accept `[SynthRidersUC-directory]` use the platform default when the 
 
 Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different directory as the optional positional argument when Synth Riders is installed elsewhere.
 
+## Concurrency and recovery
+
+Only one SynthRiderzManager process may touch the shared data at a time. A lock file in
+the per-user application data directory makes a second run stop with the holder's PID and
+start time; the operating system releases the lock if a process crashes. `SRQD_local.db`
+writes are serialized, written to a temporary file, and replaced atomically with a backup,
+so an interrupted save leaves the previous database usable. SynthDB updates run in a
+transaction and also keep a backup.
+
 ## Download (`srm download` / `SRDownloadAll`)
 
 Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed versions, and updates the Synth Riders database.

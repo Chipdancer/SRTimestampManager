@@ -31,6 +31,12 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 editing alignment by hand. Analyzer suppressions live in `.editorconfig`, each with a
 reason.
 
+## Shared state
+
+`InstallLock.AcquireOrNull` guards every entry point that writes shared data. `srm` reaches
+it through the legacy command classes. `LocalDatabase` serializes access and saves through
+a temporary file plus backup; do not bypass either layer when adding a command.
+
 ## The pipeline
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request: lint,

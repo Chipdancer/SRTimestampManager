@@ -15,6 +15,7 @@ namespace SRTimestampLib
     /// </summary>
     public sealed class InstallLock : IDisposable
     {
+        // Keep the legacy name so old and new executables still exclude each other.
         private const string LockFileName = "SRTimestampManager.lock";
         private const string InfoSuffix = ".info";
 
@@ -121,13 +122,13 @@ namespace SRTimestampLib
             if (info == null)
             {
                 logger.ErrorLog(
-                    "Another SRTimestampManager instance is already running. " +
+                    "Another SynthRiderzManager instance is already running. " +
                     "Close it and try again.");
                 return;
             }
 
             logger.ErrorLog(
-                $"Another SRTimestampManager instance is already running " +
+                $"Another SynthRiderzManager instance is already running " +
                 $"(PID {info.Pid}, {info.ProcessName}, started {info.StartedUtc:O}). " +
                 "Close it and try again. The lock is released automatically when that process exits.");
         }
