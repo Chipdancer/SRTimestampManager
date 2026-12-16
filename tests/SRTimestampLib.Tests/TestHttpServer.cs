@@ -35,6 +35,9 @@ namespace SRTimestampLib.Tests
         public void EnqueueContentLength(int statusCode, long contentLength) =>
             _responses.Enqueue((statusCode, Array.Empty<byte>(), contentLength));
 
+        public void Enqueue(int statusCode, string body, long contentLength) =>
+            _responses.Enqueue((statusCode, Encoding.UTF8.GetBytes(body), contentLength));
+
         private async Task RunAsync()
         {
             while (_listener.IsListening)

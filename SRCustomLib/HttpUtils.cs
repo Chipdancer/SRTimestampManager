@@ -348,6 +348,7 @@ namespace SRCustomLib
                 return (false, null, null);
             }
 #else
+            bool destinationOpened = false;
             for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -393,6 +394,7 @@ namespace SRCustomLib
                         FileShare.None,
                         bufferSize: 81920,
                         FileOptions.Asynchronous);
+                    destinationOpened = true;
                     byte[] buffer = new byte[81920];
                     long totalBytes = 0;
                     while (true)
@@ -408,6 +410,8 @@ namespace SRCustomLib
                         {
                             logger.ErrorLog(
                                 $"Refusing download that exceeds {MaxDownloadBytes} bytes.");
+                            DeletePartialDownload(filePath, logger);
+                            destinationOpened = false;
                             return (false, response.StatusCode, fileName);
                         }
 
@@ -418,10 +422,19 @@ namespace SRCustomLib
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    if (destinationOpened)
+                    {
+                        DeletePartialDownload(filePath, logger);
+                    }
                     return (false, null, null);
                 }
                 catch (OperationCanceledException)
                 {
+                    if (destinationOpened)
+                    {
+                        DeletePartialDownload(filePath, logger);
+                        destinationOpened = false;
+                    }
                     if (attempt == MaxAttempts)
                     {
                         logger.ErrorLog($"Timed out downloading {requestUri} after {MaxAttempts} attempts");
@@ -435,6 +448,11 @@ namespace SRCustomLib
                 }
                 catch (HttpRequestException e)
                 {
+                    if (destinationOpened)
+                    {
+                        DeletePartialDownload(filePath, logger);
+                        destinationOpened = false;
+                    }
                     if (attempt == MaxAttempts)
                     {
                         logger.ErrorLog("Error downloading request: " + e.Message);
@@ -449,6 +467,11 @@ namespace SRCustomLib
                 }
                 catch (Exception e)
                 {
+                    if (destinationOpened)
+                    {
+                        DeletePartialDownload(filePath, logger);
+                        destinationOpened = false;
+                    }
                     if (attempt == MaxAttempts)
                     {
                         logger.ErrorLog($"Failed to download request: {e.Message}");
@@ -464,6 +487,21 @@ namespace SRCustomLib
             }
             return (false, null, null);
 #endif
+        }
+
+        private static void DeletePartialDownload(string filePath, ISRLogHandler logger)
+        {
+            try
+            {
+                if (File.Exists(filePath))
+                {
+                    File.Delete(filePath);
+                }
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to delete partial download {Path.GetFileName(filePath)}: {e.Message}");
+            }
         }
 
         private static string? GetResponseFileName(HttpResponseMessage response)
