@@ -986,6 +986,11 @@ namespace SRTimestampLib
                 return;
             }
 
+            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
+            {
+                return;
+            }
+
             HashSet<string>? requestedPaths = filePathsToUpdate?
                 .Select(Path.GetFullPath)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1127,6 +1132,11 @@ namespace SRTimestampLib
                     ReportStatus();
                     conn.RunInTransaction(() =>
                     {
+                        if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
+                        {
+                            throw new InvalidOperationException("SynthRiders started during the timestamp update.");
+                        }
+
                         foreach (var map in localMaps)
                         {
                             scannedCount++;
@@ -1284,6 +1294,11 @@ namespace SRTimestampLib
                                 missingCount++;
                                 ReportMissingUnindexedMap(filePath);
                             }
+                        }
+
+                        if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "commit SynthDB timestamp updates"))
+                        {
+                            throw new InvalidOperationException("SynthRiders started during the timestamp update.");
                         }
 
                         ReportStatus();
@@ -1516,6 +1531,11 @@ namespace SRTimestampLib
                 return;
             }
 
+            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB song markers"))
+            {
+                return;
+            }
+
             var mapsById = (apiMaps ?? Enumerable.Empty<MapItem>())
                 .Where(map => map.id > 0)
                 .GroupBy(map => map.id)
@@ -1641,6 +1661,11 @@ namespace SRTimestampLib
                     ReportMarkerProgress(force: true);
                     conn.RunInTransaction(() =>
                     {
+                        if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB song markers"))
+                        {
+                            throw new InvalidOperationException("SynthRiders started during the song-marker update.");
+                        }
+
                         foreach (var track in tracks)
                         {
                             string fileName = Path.GetFileName(track.FileName ?? "");
@@ -1813,6 +1838,11 @@ namespace SRTimestampLib
                                 fileName,
                                 marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
                             TrackProcessed();
+                        }
+
+                        if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "commit SynthDB song-marker updates"))
+                        {
+                            throw new InvalidOperationException("SynthRiders started during the song-marker update.");
                         }
                     });
 

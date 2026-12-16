@@ -1,6 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Threading;
 using System.Threading.Tasks;
 using SRCustomLib;
 using SRTimestampLib;
@@ -8,6 +10,7 @@ using Xunit;
 
 namespace SRTimestampLib.Tests
 {
+    [Collection("FileUtils")]
     public sealed class SecurityHardeningTests : IDisposable
     {
         private readonly string _directory;
@@ -50,6 +53,46 @@ namespace SRTimestampLib.Tests
             Assert.True(DownloadManagerZ.IsPathInside(root, Path.Combine(root, "song.synth")));
             Assert.False(DownloadManagerZ.IsPathInside(root, Path.Combine(root, "..", "song.synth")));
             Assert.False(DownloadManagerZ.IsPathInside(root, Path.Combine(Path.GetPathRoot(root)!, "song.synth")));
+        }
+
+        [Fact]
+        public void SynthRidersProcessGuard_DetectsRunningGame()
+        {
+            if (OperatingSystem.IsWindows() || !File.Exists("/bin/sleep"))
+            {
+                return;
+            }
+
+            string fakeGame = Path.Combine(_directory, "SynthRiders");
+            File.Copy("/bin/sleep", fakeGame);
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = fakeGame,
+                Arguments = "30",
+                UseShellExecute = false,
+            });
+            Assert.NotNull(process);
+            try
+            {
+                SynthRidersProcessGuard.CheckResult result = SynthRidersProcessGuard.CheckResult.Unknown;
+                for (int attempt = 0; attempt < 50 && result != SynthRidersProcessGuard.CheckResult.Running; attempt++)
+                {
+                    Thread.Sleep(50);
+                    result = SynthRidersProcessGuard.Check(out _);
+                }
+
+                Assert.Equal(SynthRidersProcessGuard.CheckResult.Running, result);
+                Assert.False(SynthRidersProcessGuard.EnsureNotRunning(_logger, "test the guard"));
+                Assert.Contains(_logger.ErrorMessages, message => message.Contains("Refusing to test the guard"));
+            }
+            finally
+            {
+                if (!process!.HasExited)
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                }
+            }
         }
 
         [Fact]
