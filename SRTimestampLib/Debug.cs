@@ -5,9 +5,9 @@ namespace SRTimestampLib
     {
         private static readonly object OutputLock = new();
 
-        public static ConsoleColor GetLogColor(string message)
+        public static ConsoleColor GetLogColor(string? message)
         {
-            string text = message.TrimStart();
+            string text = (message ?? string.Empty).TrimStart();
             if (text.StartsWith("[summary] ", StringComparison.OrdinalIgnoreCase))
             {
                 text = text.Substring("[summary] ".Length);

@@ -142,9 +142,9 @@ namespace SRTimestampLib
                 ConsoleOutput.Write(PadProgressLine(line, lineWidth), color);
                 Console.WriteLine();
             }
-            ConsoleOutput.Write(PadProgressLine(_progressLines[0], lineWidth), ConsoleColor.Cyan);
+            ConsoleOutput.Write(PadProgressLine(_progressLines[0] ?? string.Empty, lineWidth), ConsoleColor.Cyan);
             Console.WriteLine();
-            ConsoleOutput.Write(PadProgressLine(_progressLines[1], lineWidth), ConsoleColor.Gray);
+            ConsoleOutput.Write(PadProgressLine(_progressLines[1] ?? string.Empty, lineWidth), ConsoleColor.Gray);
             Console.WriteLine();
             _progressStartRow = Math.Max(0, Console.CursorTop - 2);
             Console.SetCursorPosition(0, _progressStartRow + 2);
@@ -165,9 +165,9 @@ namespace SRTimestampLib
         }
 
 #if !UNITY_2021_3_OR_NEWER
-        private static IEnumerable<string> WrapProgressMessage(string message, int maxWidth)
+        internal static IEnumerable<string> WrapProgressMessage(string? message, int maxWidth)
         {
-            message = message.Replace("\r\n", "\n").Replace('\r', '\n');
+            message = (message ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
             var line = new StringBuilder();
             int lineWidth = 0;
             var elements = StringInfo.GetTextElementEnumerator(message);
@@ -200,8 +200,9 @@ namespace SRTimestampLib
             }
         }
 
-        private static string FitProgressLine(string message, int maxWidth)
+        internal static string FitProgressLine(string? message, int maxWidth)
         {
+            message ??= string.Empty;
             var line = new StringBuilder();
             int lineWidth = 0;
             var elements = StringInfo.GetTextElementEnumerator(message);
@@ -226,13 +227,16 @@ namespace SRTimestampLib
             return line.ToString();
         }
 
-        private static string PadProgressLine(string message, int width) =>
-            message + new string(' ', Math.Max(0, width - GetDisplayWidth(message)));
+        internal static string PadProgressLine(string? message, int width)
+        {
+            message ??= string.Empty;
+            return message + new string(' ', Math.Max(0, width - GetDisplayWidth(message)));
+        }
 
-        private static int GetDisplayWidth(string message)
+        internal static int GetDisplayWidth(string? message)
         {
             int width = 0;
-            var elements = StringInfo.GetTextElementEnumerator(message);
+            var elements = StringInfo.GetTextElementEnumerator(message ?? string.Empty);
             while (elements.MoveNext())
             {
                 width += GetTextElementWidth(elements.GetTextElement());
