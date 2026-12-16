@@ -298,21 +298,36 @@ namespace SRTimestampLib
 
         /// <summary>
         /// Sets file times only when the date modified differs from the requested time.
-        /// Returns true when the file was changed, false when it was already correct or on error.
+        /// Returns true on success (including when no change was needed), false on error.
+        /// <paramref name="changed"/> reports whether the file was actually written.
         /// </summary>
         public static bool TrySetDateModifiedUtcIfDifferent(
             string filePath,
             DateTime dateModifiedUtc,
-            ISRLogHandler logger)
+            ISRLogHandler logger,
+            out bool changed)
         {
+            changed = false;
             if (!TryGetDateModifiedUtc(filePath, logger, out var currentDateModifiedUtc) ||
                 currentDateModifiedUtc == dateModifiedUtc)
+            {
+                return currentDateModifiedUtc == dateModifiedUtc;
+            }
+
+            if (!TrySetDateModifiedUtc(filePath, dateModifiedUtc, logger))
             {
                 return false;
             }
 
-            return TrySetDateModifiedUtc(filePath, dateModifiedUtc, logger);
+            changed = true;
+            return true;
         }
+
+        public static bool TrySetDateModifiedUtcIfDifferent(
+            string filePath,
+            DateTime dateModifiedUtc,
+            ISRLogHandler logger) =>
+            TrySetDateModifiedUtcIfDifferent(filePath, dateModifiedUtc, logger, out _);
 
         /// <summary>
         /// Tries to get the date modified of the given file

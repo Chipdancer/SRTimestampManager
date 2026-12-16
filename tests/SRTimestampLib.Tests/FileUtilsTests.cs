@@ -137,7 +137,8 @@ namespace SRTimestampLib.Tests
 
             File.SetLastAccessTimeUtc(path, untouchedAccessTime);
 
-            Assert.False(FileUtils.TrySetDateModifiedUtcIfDifferent(path, timestamp, _logger));
+            Assert.True(FileUtils.TrySetDateModifiedUtcIfDifferent(path, timestamp, _logger, out bool changed));
+            Assert.False(changed);
             Assert.Equal(untouchedAccessTime, File.GetLastAccessTimeUtc(path), TimeSpan.FromSeconds(1));
         }
 

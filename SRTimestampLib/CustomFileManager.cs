@@ -776,13 +776,17 @@ namespace SRTimestampLib
                             mappedPaths.Add(Path.GetFullPath(localMap.FilePath));
                         }
 
-                        if (FileUtils.TrySetDateModifiedUtcIfDifferent(localMap.FilePath, dateModifiedUtc, logger))
-                        {
-                            numUpdated++;
-                        }
-                        else
+                        if (!FileUtils.TrySetDateModifiedUtcIfDifferent(
+                                localMap.FilePath,
+                                dateModifiedUtc,
+                                logger,
+                                out bool mappingChanged))
                         {
                             logger.ErrorLog($"Failed to update date modified for {localMap.FilePath} to {dateModifiedUtc} ({localMap.hash})");
+                        }
+                        else if (mappingChanged)
+                        {
+                            numUpdated++;
                         }
                     }
 
@@ -808,7 +812,12 @@ namespace SRTimestampLib
                         continue;
                     }
 
-                    if (FileUtils.TrySetDateModifiedUtcIfDifferent(mapPath, archiveTimestampUtc.Value, logger))
+                    if (FileUtils.TrySetDateModifiedUtcIfDifferent(
+                            mapPath,
+                            archiveTimestampUtc.Value,
+                            logger,
+                            out bool archiveChanged) &&
+                        archiveChanged)
                     {
                         numUpdated++;
                         numArchiveFallbacks++;
@@ -892,7 +901,12 @@ namespace SRTimestampLib
 
                     var fakeTimestamp = startTime + TimeSpan.FromMinutes(map.id);
                     logger.DebugLog($"Song {fileName}, id {map.id}, fake time {fakeTimestamp}");
-                    if (FileUtils.TrySetDateModifiedUtcIfDifferent(map.FilePath, fakeTimestamp, logger))
+                    if (FileUtils.TrySetDateModifiedUtcIfDifferent(
+                            map.FilePath,
+                            fakeTimestamp,
+                            logger,
+                            out bool changed) &&
+                        changed)
                     {
                         updated++;
                     }
