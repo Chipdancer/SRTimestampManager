@@ -11,7 +11,7 @@ namespace SRTimestampLib.Tests
     internal sealed class TestHttpServer : IDisposable
     {
         private readonly HttpListener _listener = new();
-        private readonly ConcurrentQueue<(int StatusCode, byte[] Body)> _responses = new();
+        private readonly ConcurrentQueue<(int StatusCode, byte[] Body, long? ContentLength)> _responses = new();
         private readonly Task _loop;
         private int _requestCount;
 
@@ -30,7 +30,10 @@ namespace SRTimestampLib.Tests
         public void Enqueue(int statusCode, string body) =>
             Enqueue(statusCode, Encoding.UTF8.GetBytes(body));
 
-        public void Enqueue(int statusCode, byte[] body) => _responses.Enqueue((statusCode, body));
+        public void Enqueue(int statusCode, byte[] body) => _responses.Enqueue((statusCode, body, null));
+
+        public void EnqueueContentLength(int statusCode, long contentLength) =>
+            _responses.Enqueue((statusCode, Array.Empty<byte>(), contentLength));
 
         private async Task RunAsync()
         {
@@ -47,11 +50,11 @@ namespace SRTimestampLib.Tests
                 }
 
                 Interlocked.Increment(ref _requestCount);
-                var (statusCode, body) = _responses.TryDequeue(out var queued)
+                var (statusCode, body, contentLength) = _responses.TryDequeue(out var queued)
                     ? queued
-                    : (200, Encoding.UTF8.GetBytes("ok"));
+                    : (200, Encoding.UTF8.GetBytes("ok"), (long?)null);
                 context.Response.StatusCode = statusCode;
-                context.Response.ContentLength64 = body.Length;
+                context.Response.ContentLength64 = contentLength ?? body.Length;
                 await context.Response.OutputStream.WriteAsync(body);
                 context.Response.Close();
             }
