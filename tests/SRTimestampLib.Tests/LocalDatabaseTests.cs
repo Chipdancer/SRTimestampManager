@@ -33,6 +33,10 @@ namespace SRTimestampLib.Tests
 
         private string MapPath(string name) => Path.Combine(_contentDirectory, "CustomSongs", name);
 
+        private string DatabasePath => Path.Combine(_contentDirectory, "db", "SRQD_local.db");
+
+        private LocalDatabase CreatePersistentDatabase() => new(_logger, DatabasePath);
+
         [Fact]
         public void TryAddMap_IndexesByPathHashAndId()
         {
@@ -132,6 +136,64 @@ namespace SRTimestampLib.Tests
             database.SetLastDownloadedTime(timestamp);
 
             Assert.Equal(timestamp, database.GetLastDownloadedTime());
+        }
+
+        [Fact]
+        public async Task SaveAndLoad_RoundTripsMapsAndStatus()
+        {
+            var timestamp = new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc);
+            var database = CreatePersistentDatabase();
+            database.TryAddMap(new MapZMetadata(7, "hash-7", MapPath("seven.synth")), _logger);
+            database.SetApiMapStatus(MapPath("seven.synth"), published: false, beatSaberConvert: false, automapper: false);
+            database.SetSongMarkersForFileName("seven.synth", new[] { "UNPUBLISHED" });
+            database.SetLastDownloadedTime(timestamp);
+
+            Assert.True(await database.Save());
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+
+            Assert.Equal(1, loaded.GetNumberOfMaps());
+            Assert.Equal(timestamp, loaded.GetLastDownloadedTime());
+            Assert.False(loaded.GetFromPath(MapPath("seven.synth"))!.Published);
+            Assert.Equal(new[] { "UNPUBLISHED" }, loaded.GetSongMarkersForFileName("seven.synth"));
+        }
+
+        [Fact]
+        public async Task LoadExisting_RecoversFromBackupWhenPrimaryIsCorrupt()
+        {
+            var database = CreatePersistentDatabase();
+            database.TryAddMap(new MapZMetadata(7, "hash-7", MapPath("seven.synth")), _logger);
+            Assert.True(await database.Save());
+            Assert.True(await database.Save(force: true));
+
+            Assert.True(File.Exists(DatabasePath + ".bak"));
+            await File.WriteAllTextAsync(DatabasePath, "{ this is not valid json");
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            Assert.Equal(1, loaded.GetNumberOfMaps());
+            Assert.NotNull(loaded.GetFromHash("hash-7"));
+        }
+
+        [Fact]
+        public async Task ConcurrentMutatorsAndSaves_DoNotLoseMaps()
+        {
+            var database = CreatePersistentDatabase();
+            var adds = Enumerable.Range(0, 100).Select(index => Task.Run(() =>
+            {
+                database.TryAddMap(
+                    new MapZMetadata(index, $"hash-{index}", MapPath($"map-{index}.synth")),
+                    _logger);
+            }));
+            var saves = Enumerable.Range(0, 20).Select(_ => Task.Run(async () => await database.Save()));
+
+            await Task.WhenAll(adds.Concat(saves));
+            Assert.True(await database.Save());
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            Assert.Equal(100, loaded.GetNumberOfMaps());
         }
     }
 }
