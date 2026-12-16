@@ -110,6 +110,30 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void MoveFileOverwrite_ReportsMissingSource()
+        {
+            var source = PathFor("missing.txt");
+            var destination = PathFor("destination.txt");
+
+            Assert.False(FileUtils.MoveFileOverwrite(source, destination, _logger));
+            Assert.Contains(_logger.ErrorMessages, message => message.Contains("missing file"));
+        }
+
+        [Fact]
+        public void QuarantineFile_MovesFileIntoCorruptSubdirectory()
+        {
+            var source = PathFor("broken.synth");
+            File.WriteAllText(source, "not a zip");
+
+            string? quarantined = FileUtils.QuarantineFile(source, "test", _logger);
+
+            Assert.NotNull(quarantined);
+            Assert.False(File.Exists(source));
+            Assert.True(File.Exists(quarantined));
+            Assert.Equal(Path.Combine(_directory, "CORRUPT", "broken.synth"), quarantined);
+        }
+
+        [Fact]
         public async Task TrySetDateModifiedUtc_SetsEveryTimestamp()
         {
             var path = PathFor("dated.txt");

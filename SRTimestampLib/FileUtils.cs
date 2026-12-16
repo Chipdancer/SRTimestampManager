@@ -105,21 +105,164 @@ namespace SRTimestampLib
         }
 
         /// Attempts to move a file, overwriting if dstPath already exists.
-        /// Returns true if it succeeded, false if it failed.
+        /// Uses an atomic rename when possible and a same-directory temp file otherwise.
+        /// Returns true if the destination contains the source contents, false if it failed.
         public static bool MoveFileOverwrite(string srcPath, string destPath, ISRLogHandler logger)
         {
+            if (string.IsNullOrWhiteSpace(srcPath) || string.IsNullOrWhiteSpace(destPath))
+            {
+                logger.ErrorLog("Cannot move a file with an empty source or destination path.");
+                return false;
+            }
+
+            string? tempPath = null;
             try
             {
-                File.Copy(srcPath, destPath, true);
-                File.Delete(srcPath);
+                string source = Path.GetFullPath(srcPath);
+                string destination = Path.GetFullPath(destPath);
+                if (!File.Exists(source))
+                {
+                    logger.ErrorLog($"Cannot move missing file {srcPath}.");
+                    return false;
+                }
+
+                if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string? destinationDirectory = Path.GetDirectoryName(destination);
+                if (string.IsNullOrEmpty(destinationDirectory))
+                {
+                    logger.ErrorLog($"Cannot move {srcPath} to a destination without a directory.");
+                    return false;
+                }
+
+                Directory.CreateDirectory(destinationDirectory);
+
+                try
+                {
+                    File.Move(source, destination, overwrite: true);
+                    return true;
+                }
+                catch (IOException)
+                {
+                    // Cross-volume moves and some platforms do not support rename-overwrite.
+                }
+
+                tempPath = Path.Combine(
+                    destinationDirectory,
+                    $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
+                CopyFileDurable(source, tempPath);
+
+                if (File.Exists(destination))
+                {
+                    try
+                    {
+                        File.Replace(tempPath, destination, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Copy(tempPath, destination, overwrite: true);
+                        File.Delete(tempPath);
+                    }
+                }
+                else
+                {
+                    File.Move(tempPath, destination);
+                }
+
+                tempPath = null;
+
+                try
+                {
+                    File.Delete(source);
+                }
+                catch (System.Exception e)
+                {
+                    // The destination is already correct; leaving the source is safer than
+                    // reporting a failed move that would cause a retry to overwrite it.
+                    logger.ErrorLog($"Moved {srcPath} to {destPath}, but could not remove the source: {e.Message}");
+                }
+
                 return true;
             }
             catch (System.Exception e)
             {
                 logger.ErrorLog($"Failed to move {srcPath} to {destPath}! {e.Message}");
+                return false;
+            }
+            finally
+            {
+                if (tempPath != null)
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            File.Delete(tempPath);
+                        }
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup; the temp file is harmless.
+                    }
+                }
+            }
+        }
+
+        private static void CopyFileDurable(string sourcePath, string destinationPath)
+        {
+            using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var destination = new FileStream(
+                destinationPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None);
+            source.CopyTo(destination);
+            destination.Flush(flushToDisk: true);
+        }
+
+        /// <summary>
+        /// Moves a corrupt file into a CORRUPT subdirectory next to it so it is not retried
+        /// forever and is not silently deleted.
+        /// </summary>
+        public static string? QuarantineFile(string filePath, string reason, ISRLogHandler logger)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            {
+                return null;
             }
 
-            return false;
+            try
+            {
+                string source = Path.GetFullPath(filePath);
+                string? directory = Path.GetDirectoryName(source);
+                if (string.IsNullOrEmpty(directory))
+                {
+                    logger.ErrorLog($"Cannot quarantine {filePath}: it has no parent directory.");
+                    return null;
+                }
+
+                string quarantineDirectory = Path.Combine(directory, "CORRUPT");
+                Directory.CreateDirectory(quarantineDirectory);
+                string destination = Path.Combine(quarantineDirectory, Path.GetFileName(source));
+                if (File.Exists(destination))
+                {
+                    destination = Path.Combine(
+                        quarantineDirectory,
+                        $"{Path.GetFileNameWithoutExtension(source)}-{Guid.NewGuid():N}{Path.GetExtension(source)}");
+                }
+
+                File.Move(source, destination);
+                logger.ErrorLog($"Quarantined {Path.GetFileName(source)} in {quarantineDirectory}: {reason}");
+                return destination;
+            }
+            catch (System.Exception e)
+            {
+                logger.ErrorLog($"Failed to quarantine {filePath}: {e.Message}");
+                return null;
+            }
         }
 
         public static async Task<bool> WriteToFile(byte[] bytes, string filePath, ISRLogHandler logger)

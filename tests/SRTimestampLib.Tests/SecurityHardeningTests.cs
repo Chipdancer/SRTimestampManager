@@ -53,6 +53,41 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ParseLocalMap_QuarantinesCorruptArchive()
+        {
+            string path = Path.Combine(_directory, "corrupt.synth");
+            await File.WriteAllBytesAsync(path, new byte[] { 1, 2, 3, 4 });
+
+            var result = await CustomFileManager.ParseLocalMap(path, _logger);
+
+            Assert.Null(result);
+            Assert.False(File.Exists(path));
+            Assert.True(File.Exists(Path.Combine(_directory, "CORRUPT", "corrupt.synth")));
+            Assert.Contains(_logger.ErrorMessages, message =>
+                message.Contains("Quarantined", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
+        public async Task ParseLocalMap_ReadOnlyParseDoesNotRewriteArchive()
+        {
+            string path = Path.Combine(_directory, "unchanged.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                var entry = archive.CreateEntry("synthriderz.meta.json");
+                using var writer = new StreamWriter(entry.Open());
+                await writer.WriteAsync("{\"id\":42,\"hash\":\"hash-42\"}");
+            }
+
+            byte[] before = await File.ReadAllBytesAsync(path);
+            var result = await CustomFileManager.ParseLocalMap(path, _logger);
+            byte[] after = await File.ReadAllBytesAsync(path);
+
+            Assert.NotNull(result);
+            Assert.Equal(42, result!.id);
+            Assert.Equal(before, after);
+        }
+
+        [Fact]
         public async Task ParseLocalMap_RejectsOversizedMetadataEntry()
         {
             string path = Path.Combine(_directory, "oversized.synth");

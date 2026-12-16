@@ -471,7 +471,10 @@ namespace SRTimestampLib
                 ? Path.GetFileName(filePath)
                 : Path.GetFileName(destinationFileName);
             var destPath = Path.Join(FileUtils.CustomSongsPath, mapFileName);
-            FileUtils.MoveFileOverwrite(filePath, destPath, logger);
+            if (!FileUtils.MoveFileOverwrite(filePath, destPath, logger))
+            {
+                throw new IOException($"Failed to move downloaded map to '{destPath}'.");
+            }
 
             if (publishedAtUtc.HasValue)
             {
@@ -499,100 +502,76 @@ namespace SRTimestampLib
 
             try
             {
-                using (Stream stream = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite))
-                using (BufferedStream bufferedStream = new BufferedStream(stream))
-                using (ZipArchive archive = new ZipArchive(bufferedStream, ZipArchiveMode.Update))
+                string? metadataJson = null;
+                MapZMetadata? metadata = null;
+                using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
                 {
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
-                        if (entry.FullName == metadataFileName)
+                        if (entry.FullName != metadataFileName)
                         {
-                            if (entry.Length > MaxMetadataEntryBytes)
-                            {
-                                logger.ErrorLog(
-                                    $"Refusing oversized {metadataFileName} in map {Path.GetFileName(filePath)}: {entry.Length} bytes");
-                                return null;
-                            }
-
-                            string metadataJson;
-                            MapZMetadata? metadata;
-                            using (BufferedStream entryBufferStream = new BufferedStream(entry.Open()))
-                            using (System.IO.StreamReader sr = new System.IO.StreamReader(entryBufferStream))
-                            {
-                                metadataJson = await sr.ReadToEndAsync();
-                                metadata = JsonConvert.DeserializeObject<MapZMetadata>(metadataJson);
-                            }
-
-                            if (metadata != null)
-                            {
-                                if (mapFromZ != null &&
-                                    mapFromZ.id > 0 &&
-                                    !string.IsNullOrWhiteSpace(mapFromZ.hash) &&
-                                    (metadata.id != mapFromZ.id ||
-                                     !string.Equals(metadata.hash, mapFromZ.hash, StringComparison.OrdinalIgnoreCase)))
-                                {
-                                    JObject updatedMetadata = JObject.Parse(metadataJson);
-                                    updatedMetadata["id"] = mapFromZ.id;
-                                    updatedMetadata["hash"] = mapFromZ.hash;
-                                    entry.Delete();
-                                    var updatedEntry = archive.CreateEntry(metadataFileName);
-                                    using (StreamWriter streamWriter = new StreamWriter(updatedEntry.Open()))
-                                    {
-                                        await streamWriter.WriteAsync(updatedMetadata.ToString(Formatting.None));
-                                    }
-
-                                    logger.DebugLog(
-                                        $"Updating stale map metadata for {Path.GetFileName(filePath)} to ID {mapFromZ.id} and API hash.");
-                                    metadata.id = mapFromZ.id;
-                                    metadata.hash = mapFromZ.hash;
-                                }
-
-                                metadata.FilePath = filePath;
-                                return metadata;
-                            }
+                            continue;
                         }
-                    }
 
-                    // No return, so missing metadata file.
-                    var fileName = Path.GetFileName(filePath);
-                    if (mapFromZ == null)
-                    {
-                        return null;
-                    }
+                        if (entry.Length > MaxMetadataEntryBytes)
+                        {
+                            logger.ErrorLog(
+                                $"Refusing oversized {metadataFileName} in map {Path.GetFileName(filePath)}: {entry.Length} bytes");
+                            return null;
+                        }
 
-                    logger.DebugLog($"Missing {metadataFileName} in map {fileName}");
-                    if (mapFromZ.hash == null || mapFromZ.id <= 0)
-                    {
-                        logger.ErrorLog($"Missing {metadataFileName}!");
-                        return null;
-                    }
-
-                    // We have information from Z to add this in ourselves
-                    logger.ErrorLog($"Creating missing {metadataFileName} for {fileName}");
-                    try
-                    {
-                        JObject zMetadata = new JObject(
-                            new JProperty("id", mapFromZ.id),
-                            new JProperty("hash", mapFromZ.hash)
-                        );
-
-                        var newEntry = archive.CreateEntry(metadataFileName);
-                        using StreamWriter streamWriter = new StreamWriter(newEntry.Open());
-                        await streamWriter.WriteAsync(zMetadata.ToString(Formatting.None));
-
-                        return new MapZMetadata(mapFromZ.id, mapFromZ.hash, filePath);
-                    }
-                    catch (Exception e)
-                    {
-                        logger.ErrorLog("Failed to create missing metadata entry: " + e.Message);
+                        using var reader = new StreamReader(entry.Open());
+                        metadataJson = await reader.ReadToEndAsync();
+                        metadata = JsonConvert.DeserializeObject<MapZMetadata>(metadataJson);
+                        break;
                     }
                 }
+
+                if (metadataJson != null && metadata != null)
+                {
+                    if (mapFromZ != null &&
+                        mapFromZ.id > 0 &&
+                        !string.IsNullOrWhiteSpace(mapFromZ.hash) &&
+                        (metadata.id != mapFromZ.id ||
+                         !string.Equals(metadata.hash, mapFromZ.hash, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        await UpdateMapMetadata(filePath, metadataFileName, metadataJson, mapFromZ);
+                        logger.DebugLog(
+                            $"Updating stale map metadata for {Path.GetFileName(filePath)} to ID {mapFromZ.id} and API hash.");
+                        metadata.id = mapFromZ.id;
+                        metadata.hash = mapFromZ.hash;
+                    }
+
+                    metadata.FilePath = filePath;
+                    return metadata;
+                }
+
+                var fileName = Path.GetFileName(filePath);
+                if (mapFromZ == null)
+                {
+                    return null;
+                }
+
+                logger.DebugLog($"Missing {metadataFileName} in map {fileName}");
+                if (mapFromZ.hash == null || mapFromZ.id <= 0)
+                {
+                    logger.ErrorLog($"Missing {metadataFileName}!");
+                    return null;
+                }
+
+                // We have information from Z to add this in ourselves
+                logger.ErrorLog($"Creating missing {metadataFileName} for {fileName}");
+                await CreateMapMetadata(filePath, metadataFileName, mapFromZ);
+                return new MapZMetadata(mapFromZ.id, mapFromZ.hash, filePath);
             }
-            catch (System.IO.InvalidDataException)
+            catch (InvalidDataException)
             {
-                // The file is somehow corrupted; delete to allow retry
-                logger.ErrorLog($"Invalid local map file {Path.GetFileNameWithoutExtension(filePath)}; deleting");
-                FileUtils.DeleteFile(filePath, logger);
+                FileUtils.QuarantineFile(filePath, "invalid zip archive", logger);
+            }
+            catch (JsonException e)
+            {
+                FileUtils.QuarantineFile(filePath, $"invalid metadata JSON: {e.Message}", logger);
             }
             catch (System.Exception e)
             {
@@ -608,6 +587,47 @@ namespace SRTimestampLib
             }
 
             return null;
+        }
+
+        private static async Task UpdateMapMetadata(
+            string filePath,
+            string metadataFileName,
+            string metadataJson,
+            MapItem mapFromZ)
+        {
+            JObject updatedMetadata = JObject.Parse(metadataJson);
+            updatedMetadata["id"] = mapFromZ.id;
+            updatedMetadata["hash"] = mapFromZ.hash;
+
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Update);
+            var entry = archive.Entries.FirstOrDefault(candidate => candidate.FullName == metadataFileName);
+            if (entry == null)
+            {
+                throw new InvalidDataException($"Missing {metadataFileName} while updating map metadata.");
+            }
+
+            entry.Delete();
+            var updatedEntry = archive.CreateEntry(metadataFileName);
+            using var writer = new StreamWriter(updatedEntry.Open());
+            await writer.WriteAsync(updatedMetadata.ToString(Formatting.None));
+        }
+
+        private static async Task CreateMapMetadata(
+            string filePath,
+            string metadataFileName,
+            MapItem mapFromZ)
+        {
+            JObject zMetadata = new JObject(
+                new JProperty("id", mapFromZ.id),
+                new JProperty("hash", mapFromZ.hash)
+            );
+
+            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Update);
+            var newEntry = archive.CreateEntry(metadataFileName);
+            using var writer = new StreamWriter(newEntry.Open());
+            await writer.WriteAsync(zMetadata.ToString(Formatting.None));
         }
 
         /// <summary>
