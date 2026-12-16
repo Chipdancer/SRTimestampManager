@@ -28,6 +28,7 @@ content, and they do not send local file contents to a remote service.
 - CI checks formatting and analyzers with warnings treated as errors.
 - Paths are checked after resolving symbolic links before downloads, copies, and moves.
 - Archive metadata entries have a size limit before they are parsed.
+- Downloads larger than 2 GiB are refused, and partial downloads are removed on failure.
 - SynthDB writes are refused while a live Synth Riders process is running, and database
   updates are transactional with a backup.
 - Release archives are built by one script and published with `SHA256SUMS.txt`.

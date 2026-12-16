@@ -15,9 +15,18 @@ staged=$(git diff --cached --name-only --diff-filter=ACMR)
 if printf '%s\n' "$staged" | grep -qE '\.(cs|csproj|props|targets)$|(^|/)\.editorconfig$'; then
     # The whole solution, not only the staged files: a renamed member breaks the files
     # that still call it, and those are not part of this commit.
+    dotnet_cmd=
     if command -v dotnet >/dev/null 2>&1; then
-        if ! dotnet format SRTimestampManager.sln --verify-no-changes >/dev/null; then
-            echo "pre-commit: formatting or analyzer errors (dotnet format SRTimestampManager.sln)" >&2
+        dotnet_cmd=dotnet
+    elif [ -n "${DOTNET_ROOT:-}" ] && [ -x "$DOTNET_ROOT/dotnet" ]; then
+        dotnet_cmd="$DOTNET_ROOT/dotnet"
+    elif [ -x "$root/.dotnet/dotnet" ]; then
+        dotnet_cmd="$root/.dotnet/dotnet"
+    fi
+
+    if [ -n "$dotnet_cmd" ]; then
+        if ! "$dotnet_cmd" format SRTimestampManager.sln --verify-no-changes >/dev/null; then
+            echo "pre-commit: formatting or analyzer errors ($dotnet_cmd format SRTimestampManager.sln)" >&2
             exit 1
         fi
     else

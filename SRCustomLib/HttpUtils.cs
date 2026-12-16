@@ -20,6 +20,7 @@ namespace SRCustomLib
         public static HttpUtils Instance { get; } = new();
 
         private const int MaxAttempts = 3;
+        private const long MaxDownloadBytes = 2L * 1024 * 1024 * 1024;
         private static readonly TimeSpan InitialRetryDelay = TimeSpan.FromMilliseconds(500);
 
         private readonly HttpClient _httpClient = new()
@@ -376,6 +377,14 @@ namespace SRCustomLib
                     }
 
                     string? fileName = GetResponseFileName(response);
+                    long? contentLength = response.Content.Headers.ContentLength;
+                    if (contentLength > MaxDownloadBytes)
+                    {
+                        logger.ErrorLog(
+                            $"Refusing download of {contentLength} bytes; the limit is {MaxDownloadBytes} bytes.");
+                        return (false, response.StatusCode, fileName);
+                    }
+
                     using var source = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
                     using var destination = new FileStream(
                         filePath,
@@ -384,7 +393,26 @@ namespace SRCustomLib
                         FileShare.None,
                         bufferSize: 81920,
                         FileOptions.Asynchronous);
-                    await source.CopyToAsync(destination, 81920, timeoutCts.Token);
+                    byte[] buffer = new byte[81920];
+                    long totalBytes = 0;
+                    while (true)
+                    {
+                        int bytesRead = await source.ReadAsync(buffer.AsMemory(), timeoutCts.Token);
+                        if (bytesRead == 0)
+                        {
+                            break;
+                        }
+
+                        totalBytes += bytesRead;
+                        if (totalBytes > MaxDownloadBytes)
+                        {
+                            logger.ErrorLog(
+                                $"Refusing download that exceeds {MaxDownloadBytes} bytes.");
+                            return (false, response.StatusCode, fileName);
+                        }
+
+                        await destination.WriteAsync(buffer.AsMemory(0, bytesRead), timeoutCts.Token);
+                    }
                     await destination.FlushAsync(timeoutCts.Token);
                     return (true, response.StatusCode, fileName);
                 }
