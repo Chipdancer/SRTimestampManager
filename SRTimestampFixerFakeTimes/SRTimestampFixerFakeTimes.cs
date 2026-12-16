@@ -5,9 +5,11 @@ using SRTimestampLib;
 namespace SRTimestampFixerFakeTimes
 {
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
-    internal class SRTimestampFixerFakeTimes
+    public class SRTimestampFixerFakeTimes
     {
-        static async Task Main(string[] args)
+        static async Task Main(string[] args) => await RunAsync(args);
+
+        public static async Task RunAsync(string[] args)
         {
             if (args.Any(IsHelpOption))
             {

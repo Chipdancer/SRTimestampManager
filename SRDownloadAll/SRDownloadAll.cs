@@ -9,12 +9,14 @@ namespace SRDownloadAll;
 /// <summary>
 /// Downloads all custom songs for SR
 /// </summary>
-class SRDownloadAll
+public class SRDownloadAll
 {
     private static readonly Regex HelpTokenRegex =
         new(@"--[A-Za-z0-9-]+|-h|/\?|<[^>]+>|\[(?:SynthRidersUC-directory|options)\]", RegexOptions.Compiled);
 
-    static async Task Main(string[] args)
+    static async Task Main(string[] args) => await RunAsync(args);
+
+    public static async Task RunAsync(string[] args)
     {
         if (args.Any(IsHelpOption))
         {

@@ -9,7 +9,9 @@ namespace SRTimestampFileGenerator
     /// </summary>
     public class SRTimestampFileGenerator
     {
-        static async Task Main(string[] args)
+        static async Task Main(string[] args) => await RunAsync(args);
+
+        public static async Task RunAsync(string[] args)
         {
             if (args.Any(arg =>
                 arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||

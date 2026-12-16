@@ -118,11 +118,11 @@ jobs:
           for path in archives:
               archive_name = os.path.basename(path)
               stem = archive_name.split("_v")[0]
-              if not stem.startswith("SRTimestampManager-"):
+              if not stem.startswith("SynthRiderzManager-"):
                   failures.append(f"{archive_name}: unexpected archive name")
                   continue
-              runtime = stem[len("SRTimestampManager-"):]
-              executables = [f"SRDownloadAll-{runtime}", f"SRTimestampFixer-{runtime}"]
+              runtime = stem[len("SynthRiderzManager-"):]
+              executables = [f"SRDownloadAll-{runtime}", f"SRTimestampFixer-{runtime}", f"srm-{runtime}"]
               if runtime == "win-x64":
                   executables = [f"{name}.exe" for name in executables]
               with zipfile.ZipFile(path) as archive:

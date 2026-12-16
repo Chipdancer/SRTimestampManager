@@ -18,10 +18,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$projectNames = @('SRDownloadAll', 'SRTimestampFixer')
+$projectNames = @('SRDownloadAll', 'SRTimestampFixer', 'srm')
 $runtimeIdentifiers = @('linux-arm64', 'linux-x64', 'osx-arm64', 'osx-x64', 'win-x64')
 $intermediateDirectory = Join-Path ([IO.Path]::GetTempPath()) (
-    'SRTimestampManager-release-' + [Guid]::NewGuid().ToString('N'))
+    'SynthRiderzManager-release-' + [Guid]::NewGuid().ToString('N'))
 if (-not $OutputDirectory) {
     $OutputDirectory = if ($BuildOnly) {
         Join-Path $repositoryRoot 'dist/release'
@@ -293,7 +293,7 @@ try {
             }
         }
 
-        $assetName = "SRTimestampManager-${runtimeIdentifier}_v${versionAssetSuffix}.zip"
+        $assetName = "SynthRiderzManager-${runtimeIdentifier}_v${versionAssetSuffix}.zip"
         $assetPath = Join-Path $OutputDirectory $assetName
         Compress-Archive -Path (Join-Path $packageDirectory '*') `
             -DestinationPath $assetPath -CompressionLevel Optimal
@@ -338,7 +338,7 @@ try {
     if ($releaseExists) {
         Invoke-Gh -Arguments (@('release', 'upload', $releaseTag, '--clobber') + @($assetFiles | ForEach-Object { $_.FullName }))
         Invoke-Gh -Arguments @('release', 'upload', $releaseTag, '--clobber', $checksumsPath)
-        Invoke-Gh -Arguments @('release', 'edit', $releaseTag, '--title', "SRTimestampManager $releaseTag", '--notes-file', $notesPath)
+        Invoke-Gh -Arguments @('release', 'edit', $releaseTag, '--title', "SynthRiderzManager $releaseTag", '--notes-file', $notesPath)
 
         $releaseJson = gh release view $releaseTag --json assets
         if ($LASTEXITCODE -ne 0) {
@@ -361,7 +361,7 @@ try {
     else {
         Invoke-Gh -Arguments (@(
                 'release', 'create', $releaseTag,
-                '--title', "SRTimestampManager $releaseTag",
+                '--title', "SynthRiderzManager $releaseTag",
                 '--notes-file', $notesPath) +
             @($assetFiles | ForEach-Object { $_.FullName }) +
             @($checksumsPath))
