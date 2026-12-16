@@ -39,15 +39,16 @@ namespace SRTimestampFixerFakeTimes
             }
 
             var customFileManager = new CustomFileManager(logger);
+            using var cancellation = ConsoleCancellationScope.Create();
 
             // Initialize
-            await customFileManager.Initialize();
+            await customFileManager.Initialize(cancellation.Token);
 
             // Alternative, apply timestamps based on ids
             logger.DebugLog("Using map IDs as fake timestamps for ordering");
-            customFileManager.ApplyTimestampsFromIds();
+            customFileManager.ApplyTimestampsFromIds(cancellation.Token);
 
-            await customFileManager.UpdateSynthDBTimestamps();
+            await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
         }
 
         private static bool IsHelpOption(string arg) =>

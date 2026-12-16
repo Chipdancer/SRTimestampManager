@@ -29,8 +29,9 @@ namespace SRTimestampFileGenerator
 
             var logger = new SRLogHandler();
             var customFileManager = new CustomFileManager(logger);
+            using var cancellation = ConsoleCancellationScope.Create();
 
-            await customFileManager.Initialize();
+            await customFileManager.Initialize(cancellation.Token);
             customFileManager.RefreshLocalMapTimestampMapping();
         }
 

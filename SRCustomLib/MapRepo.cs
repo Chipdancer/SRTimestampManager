@@ -36,9 +36,9 @@ namespace SRCustomLib
             _repoTorrent = new CustomMapRepoTorrent(logger, _customFileManager);
         }
 
-        public async Task Initialize()
+        public async Task Initialize(CancellationToken cancellationToken = default)
         {
-            await _customFileManager.Initialize();
+            await _customFileManager.Initialize(cancellationToken);
 
             // Start with a clean download dir, so everything can be moved over via the torrent itself
             FileUtils.EmptyDirectory(FileUtils.TorrentDownloadDirectory);
@@ -93,7 +93,7 @@ namespace SRCustomLib
                 _logger.DebugLog("Attempting to download from torrent...");
                 // TODO get difficulty info to filter from torrent as well
                 var diffSet = difficultySelections == null ? new() : new HashSet<string>(difficultySelections);
-                var downloadedMaps = await _repoTorrent.DownloadMaps(null, cutoffTimeUtc);
+                var downloadedMaps = await _repoTorrent.DownloadMaps(null, cutoffTimeUtc, cancellationToken);
 
                 int downloadedCount = downloadedMaps?.Count ?? 0;
                 result = new DownloadResult(downloadedMaps != null, downloadedCount, downloadedCount);

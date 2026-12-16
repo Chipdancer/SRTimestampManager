@@ -722,7 +722,9 @@ namespace SRTimestampLib
         /// Applies the given timestamp corrections to all found local files.
         /// </summary>
         /// <param name="mappings"></param>
-        public async Task ApplyLocalMappings(LocalMapTimestampMappings mappings)
+        public async Task ApplyLocalMappings(
+            LocalMapTimestampMappings mappings,
+            CancellationToken cancellationToken = default)
         {
             int numProcessed = 0;
             int numUpdated = 0;
@@ -758,6 +760,12 @@ namespace SRTimestampLib
             {
                 foreach (var mapping in mappings.MapTimestamps)
                 {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        logger.DebugLog("Timestamp mapping application cancelled.");
+                        return;
+                    }
+
                     numProcessed++;
                     if (string.IsNullOrEmpty(mapping.hash))
                     {
@@ -821,6 +829,12 @@ namespace SRTimestampLib
                 // indexed. Fall back to the newest timestamp inside each .synth archive.
                 foreach (string mapPath in GetCustomMapPaths())
                 {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        logger.DebugLog("Timestamp mapping archive fallback cancelled.");
+                        return;
+                    }
+
                     if (mappedPaths.Contains(Path.GetFullPath(mapPath)))
                     {
                         continue;
@@ -870,7 +884,7 @@ namespace SRTimestampLib
         /// Ending timestamp is Jan 2, 2019 (before any maps were uploaded) + id minutes
         /// Note - this was meant to be a workaround for not having Z times for a while. This is no longer needed, but left for posterity
         /// </summary>
-        public void ApplyTimestampsFromIds()
+        public void ApplyTimestampsFromIds(CancellationToken cancellationToken = default)
         {
             var localMaps = db.GetLocalMapsCopy();
             int processed = 0;
@@ -909,6 +923,12 @@ namespace SRTimestampLib
 
                 foreach (var map in localMaps)
                 {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        logger.DebugLog("Fake timestamp update cancelled.");
+                        return;
+                    }
+
                     processed++;
                     var fileName = Path.GetFileNameWithoutExtension(map.FilePath);
 
@@ -978,7 +998,8 @@ namespace SRTimestampLib
         public async Task UpdateSynthDBTimestamps(
             IEnumerable<MapItem>? apiMaps = null,
             bool useArchiveFallback = false,
-            IEnumerable<string>? filePathsToUpdate = null)
+            IEnumerable<string>? filePathsToUpdate = null,
+            CancellationToken cancellationToken = default)
         {
             if (DryRun)
             {
@@ -988,6 +1009,12 @@ namespace SRTimestampLib
 
             if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
             {
+                return;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                logger.DebugLog("SynthDB timestamp update cancelled.");
                 return;
             }
 
@@ -1139,6 +1166,7 @@ namespace SRTimestampLib
 
                         foreach (var map in localMaps)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             scannedCount++;
                             if (!TryGetFileFingerprint(
                                     map.FilePath,
@@ -1235,6 +1263,7 @@ namespace SRTimestampLib
 
                         foreach (var filePath in unindexedPaths)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             scannedCount++;
                             if (!File.Exists(filePath))
                             {
@@ -1301,8 +1330,14 @@ namespace SRTimestampLib
                             throw new InvalidOperationException("SynthRiders started during the timestamp update.");
                         }
 
+                        cancellationToken.ThrowIfCancellationRequested();
                         ReportStatus();
                     });
+                }
+                catch (OperationCanceledException)
+                {
+                    updateSucceeded = false;
+                    logger.DebugLog("SynthDB timestamp update cancelled.");
                 }
                 catch (Exception e)
                 {
@@ -1524,7 +1559,8 @@ namespace SRTimestampLib
             IEnumerable<MapItem>? apiMaps,
             bool updateAllMaps = false,
             IEnumerable<MapZMetadata>? unpublishedMaps = null,
-            IEnumerable<int>? confirmedMissingApiMapIds = null)
+            IEnumerable<int>? confirmedMissingApiMapIds = null,
+            CancellationToken cancellationToken = default)
         {
             if (DryRun)
             {
@@ -1533,6 +1569,12 @@ namespace SRTimestampLib
 
             if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB song markers"))
             {
+                return;
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                logger.DebugLog("SynthDB song-marker update cancelled.");
                 return;
             }
 
@@ -1668,6 +1710,7 @@ namespace SRTimestampLib
 
                         foreach (var track in tracks)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             string fileName = Path.GetFileName(track.FileName ?? "");
                             int filenameId = GetMapIdFromFileName(fileName);
                             string hash = track.Hash ?? "";
@@ -1844,6 +1887,8 @@ namespace SRTimestampLib
                         {
                             throw new InvalidOperationException("SynthRiders started during the song-marker update.");
                         }
+
+                        cancellationToken.ThrowIfCancellationRequested();
                     });
 
                     logger.DebugLog($"Updated SynthDB song markers for {numUpdated} map(s)");
@@ -1858,6 +1903,10 @@ namespace SRTimestampLib
                     {
                         ReportMarkerProgress(force: true);
                     }
+                }
+                catch (OperationCanceledException)
+                {
+                    logger.DebugLog("SynthDB song-marker update cancelled.");
                 }
                 catch (Exception e)
                 {

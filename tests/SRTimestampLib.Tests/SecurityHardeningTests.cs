@@ -56,6 +56,20 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void TempDirectoryScope_RemovesItsDirectoryOnDispose()
+        {
+            string path;
+            using (var scope = new TempDirectoryScope("srtimestamp-test", _logger))
+            {
+                path = scope.Path;
+                Assert.True(Directory.Exists(path));
+                File.WriteAllText(Path.Combine(path, "work.tmp"), "temporary");
+            }
+
+            Assert.False(Directory.Exists(path));
+        }
+
+        [Fact]
         public void SynthRidersProcessGuard_DetectsRunningGame()
         {
             if (OperatingSystem.IsWindows() || !File.Exists("/bin/sleep"))

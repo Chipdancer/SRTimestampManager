@@ -39,18 +39,19 @@ namespace SRTimestampFixer
             }
 
             var customFileManager = new CustomFileManager(logger);
+            using var cancellation = ConsoleCancellationScope.Create();
 
             // Initialize
-            await customFileManager.Initialize();
+            await customFileManager.Initialize(cancellation.Token);
             var localMappings = await customFileManager.GetLocalTimestampMappings();
 
             logger.DebugLog($"{localMappings.MapTimestamps.Count} mappings found");
 
             // Apply saved timestamp values to all local files
-            await customFileManager.ApplyLocalMappings(localMappings);
+            await customFileManager.ApplyLocalMappings(localMappings, cancellation.Token);
 
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
-            await customFileManager.UpdateSynthDBTimestamps();
+            await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
         }
 
         private static bool IsHelpOption(string arg) =>
