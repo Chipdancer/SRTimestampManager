@@ -33,7 +33,7 @@ namespace SRTimestampLib.Tests
         public void Enqueue(int statusCode, byte[] body) => _responses.Enqueue((statusCode, body, null));
 
         public void EnqueueContentLength(int statusCode, long contentLength) =>
-            _responses.Enqueue((statusCode, Array.Empty<byte>(), contentLength));
+            _responses.Enqueue((statusCode, new byte[] { 0 }, contentLength));
 
         public void Enqueue(int statusCode, string body, long contentLength) =>
             _responses.Enqueue((statusCode, Encoding.UTF8.GetBytes(body), contentLength));
@@ -59,6 +59,7 @@ namespace SRTimestampLib.Tests
                 context.Response.StatusCode = statusCode;
                 context.Response.ContentLength64 = contentLength ?? body.Length;
                 await context.Response.OutputStream.WriteAsync(body);
+                await context.Response.OutputStream.FlushAsync();
                 context.Response.Close();
             }
         }
