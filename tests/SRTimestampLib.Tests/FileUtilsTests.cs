@@ -185,6 +185,49 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void DefaultContentDirCandidates_AreAbsoluteAndDoNotContainTildes()
+        {
+            var candidates = FileUtils.GetDefaultSynthCustomContentDirCandidates();
+
+            Assert.NotEmpty(candidates);
+            Assert.All(candidates, candidate => Assert.True(Path.IsPathRooted(candidate)));
+            Assert.All(candidates, candidate => Assert.DoesNotContain("~", candidate));
+        }
+
+        [Fact]
+        public void SynthCustomContentDir_UsesTheExplicitOverride()
+        {
+            string original = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = _directory;
+                Assert.Equal(_directory, FileUtils.SynthCustomContentDir);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = original;
+            }
+        }
+
+        [Fact]
+        public void SynthCustomContentDir_UsesTheEnvironmentOverride()
+        {
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            string? originalEnvironment = Environment.GetEnvironmentVariable("SYNTHRIDERS_UC");
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = "";
+                Environment.SetEnvironmentVariable("SYNTHRIDERS_UC", _directory);
+                Assert.Equal(_directory, FileUtils.SynthCustomContentDir);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("SYNTHRIDERS_UC", originalEnvironment);
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
         public void EmptyDirectory_RemovesFilesAndSubdirectoriesButKeepsTheRoot()
         {
             File.WriteAllText(PathFor("file.txt"), "content");

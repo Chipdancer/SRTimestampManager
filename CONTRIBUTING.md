@@ -50,8 +50,9 @@ the formatter will change back.
 ### Dependency and platform checks
 
 Restore runs NuGet audit for direct and transitive packages. A known vulnerable package
-fails the build as `NU1901` through `NU1904`. CI also runs the same test suite on Windows,
-macOS, and Linux; a path or process check that only works on one platform is a bug.
+fails the build as `NU1901` through `NU1904`. Pull requests also run GitHub dependency
+review and fail on high-severity additions. CI runs the same test suite on Windows, macOS,
+and Linux; a path or process check that only works on one platform is a bug.
 
 ### Tests
 

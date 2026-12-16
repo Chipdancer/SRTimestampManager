@@ -10,6 +10,13 @@ wrong.
 change it, and do not create tags or releases, unless you have been asked for a release.
 The release script refuses a `-Version` that does not match it.
 
+## Content directory
+
+`FileUtils.SynthCustomContentDir` checks `OverrideSynthCustomContentDir`, then the
+`SYNTHRIDERS_UC` environment variable, then the platform candidates in
+`GetDefaultSynthCustomContentDirCandidates`. Add a new install location there rather than
+hardcoding another path.
+
 ## The checks
 
 ```powershell
@@ -54,7 +61,7 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
 `tests/SRTimestampLib.Tests` is part of the solution. Tests use real files in temporary
 directories and real objects, not mocks. `FileUtils.OverrideSynthCustomContentDir` is
 static, so test classes run one at a time
-(`[assembly: CollectionBehavior(DisableTestParallelization = true)]`).
+(`[assembly: Parallelization(Mode = ParallelMode.None)]`).
 
 ## Ask first
 

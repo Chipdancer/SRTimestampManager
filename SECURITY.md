@@ -24,7 +24,8 @@ content, and they do not send local file contents to a remote service.
 
 - CodeQL runs on every push, pull request, and a weekly schedule.
 - NuGet audit checks direct and transitive packages during restore; known vulnerable
-  packages fail the build.
+  packages fail the build. Pull requests also run GitHub dependency review and fail on
+  high-severity additions.
 - CI checks formatting and analyzers with warnings treated as errors.
 - Paths are checked after resolving symbolic links before downloads, copies, and moves.
 - Archive metadata entries have a size limit before they are parsed.

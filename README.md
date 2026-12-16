@@ -18,13 +18,13 @@ The original executables (`SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileG
 
 Tools that accept `[SynthRidersUC-directory]` use the platform default when the argument is omitted:
 
-| Platform | Default location |
+| Platform | Default locations, checked in order |
 | --- | --- |
-| Windows | `C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC` |
+| Windows | `C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC`, then `C:\Program Files\Steam\steamapps\common\SynthRiders\SynthRidersUC` |
 | macOS | `~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC` |
-| Linux | `~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC` |
+| Linux | `~/.steam/steam`, `~/.steam/root`, `~/.local/share/Steam`, the Steam Flatpak data directory, then the Steam Snap data directory, each under `steamapps/common/SynthRiders/SynthRidersUC` |
 
-Pass a different directory as the optional positional argument when Synth Riders is installed elsewhere.
+Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different directory as the optional positional argument when Synth Riders is installed elsewhere.
 
 ## Download (`srm download` / `SRDownloadAll`)
 

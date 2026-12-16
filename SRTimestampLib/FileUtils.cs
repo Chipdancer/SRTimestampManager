@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,45 +22,80 @@ namespace SRTimestampLib
 #if UNITY_ANDROID && !UNITY_EDITOR
         public readonly static string SynthCustomContentDir = "/sdcard/SynthRidersUC/";
 #else
-        private static string GetDefaultSynthCustomContentDir()
+        internal static IReadOnlyList<string> GetDefaultSynthCustomContentDirCandidates()
         {
-            if (Environment.OSVersion.Platform == PlatformID.Win32NT)
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                return @"C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC\";
+                return new[]
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC",
+                    @"C:\Program Files\Steam\steamapps\common\SynthRiders\SynthRidersUC",
+                };
             }
 
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (Environment.OSVersion.Platform == PlatformID.MacOSX)
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             {
-                return Path.Combine(
-                    home,
-                    "Library",
-                    "Application Support",
-                    "Steam",
-                    "steamapps",
-                    "common",
-                    "SynthRiders",
-                    "SynthRidersUC");
+                return new[]
+                {
+                    Path.Combine(
+                        home,
+                        "Library",
+                        "Application Support",
+                        "Steam",
+                        "steamapps",
+                        "common",
+                        "SynthRiders",
+                        "SynthRidersUC"),
+                };
             }
 
-            if (Environment.OSVersion.Platform == PlatformID.Unix)
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
             {
-                return Path.Combine(
-                    home,
-                    ".steam",
-                    "steam",
-                    "steamapps",
-                    "common",
-                    "SynthRiders",
-                    "SynthRidersUC");
+                string[] steamRoots =
+                {
+                    Path.Combine(home, ".steam", "steam"),
+                    Path.Combine(home, ".steam", "root"),
+                    Path.Combine(home, ".local", "share", "Steam"),
+                    Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
+                    Path.Combine(home, "snap", "steam", "common", ".local", "share", "Steam"),
+                };
+                return steamRoots
+                    .Select(root => Path.Combine(
+                        root,
+                        "steamapps",
+                        "common",
+                        "SynthRiders",
+                        "SynthRidersUC"))
+                    .ToArray();
             }
 
-            // Debug.LogError("Unknown platform " + Environment.OSVersion.Platform);
-            return "/sdcard/SynthRidersUC";
+            return new[] { "/sdcard/SynthRidersUC" };
+        }
+
+        private static string GetDefaultSynthCustomContentDir()
+        {
+            IReadOnlyList<string> candidates = GetDefaultSynthCustomContentDirCandidates();
+            return candidates.FirstOrDefault(Directory.Exists) ?? candidates[0];
         }
 
         public static string OverrideSynthCustomContentDir = "";
-        public static string SynthCustomContentDir => !string.IsNullOrEmpty(OverrideSynthCustomContentDir) ? OverrideSynthCustomContentDir : GetDefaultSynthCustomContentDir();
+
+        public static string SynthCustomContentDir
+        {
+            get
+            {
+                if (!string.IsNullOrWhiteSpace(OverrideSynthCustomContentDir))
+                {
+                    return OverrideSynthCustomContentDir;
+                }
+
+                string? environmentOverride = Environment.GetEnvironmentVariable("SYNTHRIDERS_UC");
+                return !string.IsNullOrWhiteSpace(environmentOverride)
+                    ? environmentOverride
+                    : GetDefaultSynthCustomContentDir();
+            }
+        }
 #endif
 
         public static string MappingFilePath
