@@ -169,6 +169,12 @@ class SRDownloadAll
 
         var logger = new SRLogHandler();
         logger.Verbose = verbose;
+        using var installLock = InstallLock.AcquireOrNull(logger);
+        if (installLock == null)
+        {
+            return;
+        }
+
         if (dryRun && !summary)
         {
             WriteWarning("Dry run: checking APIs without downloading files or changing local data.");

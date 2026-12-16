@@ -28,6 +28,12 @@ namespace SRTimestampFileGenerator
             }
 
             var logger = new SRLogHandler();
+            using var installLock = InstallLock.AcquireOrNull(logger);
+            if (installLock == null)
+            {
+                return;
+            }
+
             var customFileManager = new CustomFileManager(logger);
 
             await customFileManager.Initialize();
