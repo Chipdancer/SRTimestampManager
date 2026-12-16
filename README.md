@@ -158,6 +158,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 - Resolved the Synth Riders content directory on Windows, macOS, Linux native, Flatpak, and Snap installs, and added the `SYNTHRIDERS_UC` environment override.
 - Made shared state crash-safe: serialized local database access with atomic replace and backup recovery, a per-user install lock, transactional SynthDB writes, and a guard that refuses SynthDB writes while Synth Riders is running.
 - Added cancellation support and deterministic temporary-directory cleanup across scans, downloads, and SynthDB updates.
+- Kept verbose summary-scan progress on one updating console line and added total elapsed time to the final progress line.
 - Added dependency review, NuGet audit, CodeQL, and tests for path escapes, corrupt archives, oversized metadata, download limits, partial cleanup, and concurrent database access.
 
 ## Version 1.5.0

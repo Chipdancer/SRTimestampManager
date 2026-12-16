@@ -216,7 +216,12 @@ public class SRDownloadAll
                 unpublishedMaps: unpublishedMaps,
                 confirmedMissingApiMapIds: missingApiMapIds,
                 cancellationToken: cancellationToken);
-            await ArchiveSummary.Print(FileUtils.CustomSongsPath, customFileManager.db, dryRun, verbose);
+            await ArchiveSummary.Print(
+                FileUtils.CustomSongsPath,
+                customFileManager.db,
+                dryRun,
+                verbose,
+                logger);
             return;
         }
 
