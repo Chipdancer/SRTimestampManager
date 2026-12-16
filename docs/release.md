@@ -100,3 +100,4 @@ publish the release. This is the mode the workflow runs.
 - `sha256sum -c SHA256SUMS.txt` passes.
 - The notes name the version and list the archives.
 - On Linux or macOS, unzip an archive and run the executable without `chmod`.
+- CI unpacks the Linux x64 archive and runs `srm-linux-x64 --version` as a packaging smoke test.

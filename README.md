@@ -149,11 +149,16 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 - Moved the applications and tests to .NET 10, with the libraries targeting .NET 8 and .NET 10 and the test project using the .NET 10 Microsoft.Testing.Platform runner.
 - Hardened downloads: remote filenames are reduced to a safe `.synth` basename, destinations outside `CustomSongs` are rejected, and oversized map metadata entries are skipped.
 - Added CodeQL scanning, pinned GitHub Actions by commit, cached NuGet packages, and removed shell interpolation of workflow inputs.
-- Replaced the per-project release archives with one `SRTimestampManager-<rid>_v<version>.zip` per platform, containing both `SRDownloadAll` and `SRTimestampFixer`.
+- Replaced the per-project release archives with one `SynthRiderzManager-<rid>_v<version>.zip` per platform, containing `srm` plus the legacy tools.
 - Added `--end-id` to bound `--all-beatmaps` scans; `--start-id` and `--end-id` define an inclusive range.
 - Changed the default `--all-beatmaps` scan end to 100 past the latest published ID (was 1,000), so a full scan does less speculative probing; when `--start-id` is at or beyond the latest published ID, the default end is 100 past the start.
 - Added automatic retries for network requests: three attempts with increasing delays for timeouts, rate limits, and server errors, and one retry for torrent downloads.
 - Added .NET build, lint, test, and release tooling (central version/package files, analyzers, xUnit tests, CI, and a tag-driven release workflow).
+- Renamed the product to SynthRiderzManager and added the `srm` command with `download`, `fix`, `gen`, `fake-times`, `--help`, and `--version`. The legacy executables remain available as aliases.
+- Resolved the Synth Riders content directory on Windows, macOS, Linux native, Flatpak, and Snap installs, and added the `SYNTHRIDERS_UC` environment override.
+- Made shared state crash-safe: serialized local database access with atomic replace and backup recovery, a per-user install lock, transactional SynthDB writes, and a guard that refuses SynthDB writes while Synth Riders is running.
+- Added cancellation support and deterministic temporary-directory cleanup across scans, downloads, and SynthDB updates.
+- Added dependency review, NuGet audit, CodeQL, and tests for path escapes, corrupt archives, oversized metadata, download limits, partial cleanup, and concurrent database access.
 
 ## Version 1.5.0
 

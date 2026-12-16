@@ -14,7 +14,6 @@ using SRTimestampLib.Models;
 namespace SRTimestampLib
 {
     [Serializable]
-    // TODO add locking/singleton, and/or tests
     public class LocalDatabase
     {
         [JsonIgnore]
