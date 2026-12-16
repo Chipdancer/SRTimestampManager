@@ -57,8 +57,9 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
   each platform-named executable in Linux and macOS archives; without it the app cannot run
   after unzipping. CI checks the mode.
 - Archives are named `SynthRiderzManager-<rid>_v<version with underscores>.zip` and hold
-  `srm` plus the legacy executables, for example `srm-linux-x64`,
-  `SRDownloadAll-linux-x64`, and `SRTimestampFixer-linux-x64`.
+  `srm` plus all four legacy executables: `SRDownloadAll`, `SRTimestampFixer`,
+  `SRTimestampFileGen`, and `SRTimestampFixerFakeTimes`. Each keeps its runtime identifier,
+  for example `SRTimestampFileGen-linux-x64`.
 - `-BuildOnly` writes to `dist/release/`, which is ignored by Git. A release run uses a
   temporary directory for its intermediates.
 
