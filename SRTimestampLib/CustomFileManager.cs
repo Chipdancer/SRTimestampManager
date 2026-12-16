@@ -1113,191 +1113,193 @@ namespace SRTimestampLib
                 }
             }
 
-            bool updateSucceeded = true;
-            try
+            bool updateSucceeded = TryBackupSynthDb();
+            if (updateSucceeded)
             {
-                using var conn = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadWrite);
-                var cmdUpdateByHash = conn.CreateCommand(
-                    @"UPDATE TracksCache SET date_created = @date_created WHERE leaderboard_hash = @leaderboard_hash AND (date_created IS NULL OR date_created <> @date_created)");
-                var cmdUpdateByFileName = conn.CreateCommand(
-                    @"UPDATE TracksCache SET date_created = @date_created WHERE file_name = @file_name AND (date_created IS NULL OR date_created <> @date_created)");
-
-                ReportStatus();
-
-                foreach (var map in localMaps)
+                try
                 {
-                    scannedCount++;
-                    if (!TryGetFileFingerprint(
-                            map.FilePath,
-                            out long fileLength,
-                            out long lastWriteUtcTicks,
-                            out DateTime lastWriteUtc))
-                    {
-                        HandleMissingPath(map.FilePath);
-                        ReportStatus();
-                        continue;
-                    }
+                    using var conn = OpenSynthDbForWrite();
+                    var cmdUpdateByHash = conn.CreateCommand(
+                        @"UPDATE TracksCache SET date_created = @date_created WHERE leaderboard_hash = @leaderboard_hash AND (date_created IS NULL OR date_created <> @date_created)");
+                    var cmdUpdateByFileName = conn.CreateCommand(
+                        @"UPDATE TracksCache SET date_created = @date_created WHERE file_name = @file_name AND (date_created IS NULL OR date_created <> @date_created)");
 
-                    DateTime? timestamp = null;
-                    if (apiTimestampsByHash.TryGetValue(map.hash, out var apiTimestamp) ||
-                        apiTimestampsByFileName.TryGetValue(Path.GetFileName(map.FilePath), out apiTimestamp))
+                    ReportStatus();
+                    conn.RunInTransaction(() =>
                     {
-                        timestamp = apiTimestamp;
-                        numFromApi++;
-                    }
-                    else if (useArchiveFallback)
-                    {
-                        if (db.TryGetArchiveTimestampCache(
-                                map.FilePath,
-                                fileLength,
-                                lastWriteUtcTicks,
-                                out timestamp))
+                        foreach (var map in localMaps)
                         {
-                            numFromArchiveCache++;
-                            if (timestamp.HasValue)
-                            {
-                                numFromArchives++;
-                            }
-                        }
-                        else
-                        {
-                            timestamp = GetLatestArchiveFileTimestampUtc(map.FilePath);
-                            if (File.Exists(map.FilePath) &&
-                                db.SetArchiveTimestampCache(
+                            scannedCount++;
+                            if (!TryGetFileFingerprint(
                                     map.FilePath,
-                                    fileLength,
-                                    lastWriteUtcTicks,
-                                    timestamp))
+                                    out long fileLength,
+                                    out long lastWriteUtcTicks,
+                                    out DateTime lastWriteUtc))
                             {
-                                archiveCacheChanged = true;
+                                HandleMissingPath(map.FilePath);
+                                ReportStatus();
+                                continue;
                             }
+
+                            DateTime? timestamp = null;
+                            if (apiTimestampsByHash.TryGetValue(map.hash, out var apiTimestamp) ||
+                                apiTimestampsByFileName.TryGetValue(Path.GetFileName(map.FilePath), out apiTimestamp))
+                            {
+                                timestamp = apiTimestamp;
+                                numFromApi++;
+                            }
+                            else if (useArchiveFallback)
+                            {
+                                if (db.TryGetArchiveTimestampCache(
+                                        map.FilePath,
+                                        fileLength,
+                                        lastWriteUtcTicks,
+                                        out timestamp))
+                                {
+                                    numFromArchiveCache++;
+                                    if (timestamp.HasValue)
+                                    {
+                                        numFromArchives++;
+                                    }
+                                }
+                                else
+                                {
+                                    timestamp = GetLatestArchiveFileTimestampUtc(map.FilePath);
+                                    if (File.Exists(map.FilePath) &&
+                                        db.SetArchiveTimestampCache(
+                                            map.FilePath,
+                                            fileLength,
+                                            lastWriteUtcTicks,
+                                            timestamp))
+                                    {
+                                        archiveCacheChanged = true;
+                                    }
+                                    if (timestamp.HasValue)
+                                    {
+                                        numFromArchives++;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                timestamp = lastWriteUtc;
+                            }
+
+                            if (!timestamp.HasValue)
+                            {
+                                if (scannedCount % 250 == 0)
+                                {
+                                    ReportStatus();
+                                }
+                                continue;
+                            }
+
+                            if (timestamp.Value != lastWriteUtc)
+                            {
+                                FileUtils.TrySetDateModifiedUtc(map.FilePath, timestamp.Value, logger);
+                                if (useArchiveFallback &&
+                                    TryGetFileFingerprint(
+                                        map.FilePath,
+                                        out long updatedFileLength,
+                                        out long updatedLastWriteUtcTicks,
+                                        out _) &&
+                                    db.SetArchiveTimestampCache(
+                                        map.FilePath,
+                                        updatedFileLength,
+                                        updatedLastWriteUtcTicks,
+                                        timestamp))
+                                {
+                                    archiveCacheChanged = true;
+                                }
+                            }
+
+                            cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
+                            cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
+                            numProcessed += cmdUpdateByHash.ExecuteNonQuery();
+
+                            if (scannedCount % 250 == 0)
+                            {
+                                ReportStatus();
+                            }
+                        }
+
+                        foreach (var filePath in unindexedPaths)
+                        {
+                            scannedCount++;
+                            if (!File.Exists(filePath))
+                            {
+                                string fullPath = Path.GetFullPath(filePath);
+                                if (reportedMissingPaths.Add(fullPath))
+                                {
+                                    missingCount++;
+                                    ReportMissingUnindexedMap(filePath);
+                                }
+                                ReportStatus();
+                                continue;
+                            }
+
+                            DateTime? timestamp = null;
+                            if (apiTimestampsByFileName.TryGetValue(Path.GetFileName(filePath), out var apiTimestamp))
+                            {
+                                timestamp = apiTimestamp;
+                                numFromApi++;
+                            }
+                            else
+                            {
+                                timestamp = GetLatestArchiveFileTimestampUtc(filePath);
+                                if (timestamp.HasValue)
+                                {
+                                    numFromArchives++;
+                                }
+                            }
+
                             if (timestamp.HasValue)
                             {
-                                numFromArchives++;
+                                if (File.GetLastWriteTimeUtc(filePath) != timestamp.Value)
+                                {
+                                    FileUtils.TrySetDateModifiedUtc(filePath, timestamp.Value, logger);
+                                }
+
+                                cmdUpdateByFileName.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
+                                cmdUpdateByFileName.Bind("@file_name", Path.GetFileName(filePath));
+                                numProcessed += cmdUpdateByFileName.ExecuteNonQuery();
+                            }
+
+                            if (scannedCount % 250 == 0)
+                            {
+                                ReportStatus();
                             }
                         }
-                    }
-                    else
-                    {
-                        timestamp = lastWriteUtc;
-                    }
 
-                    if (!timestamp.HasValue)
-                    {
-                        if (scannedCount % 250 == 0)
+                        foreach (var map in localMaps.Where(map => !File.Exists(map.FilePath)))
                         {
-                            ReportStatus();
-                            await Task.Yield();
+                            HandleMissingPath(map.FilePath);
                         }
-                        continue;
-                    }
 
-                    if (timestamp.Value != lastWriteUtc)
-                    {
-                        FileUtils.TrySetDateModifiedUtc(map.FilePath, timestamp.Value, logger);
-                        if (useArchiveFallback &&
-                            TryGetFileFingerprint(
-                                map.FilePath,
-                                out long updatedFileLength,
-                                out long updatedLastWriteUtcTicks,
-                                out _) &&
-                            db.SetArchiveTimestampCache(
-                                map.FilePath,
-                                updatedFileLength,
-                                updatedLastWriteUtcTicks,
-                                timestamp))
+                        foreach (var filePath in unindexedPaths.Where(filePath => !File.Exists(filePath)))
                         {
-                            archiveCacheChanged = true;
+                            string fullPath = Path.GetFullPath(filePath);
+                            if (reportedMissingPaths.Add(fullPath))
+                            {
+                                missingCount++;
+                                ReportMissingUnindexedMap(filePath);
+                            }
                         }
-                    }
 
-                    cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
-                    cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
-                    numProcessed += cmdUpdateByHash.ExecuteNonQuery();
-
-                    if (scannedCount % 250 == 0)
-                    {
                         ReportStatus();
-                        await Task.Yield();
-                    }
+                    });
                 }
-
-                foreach (var filePath in unindexedPaths)
+                catch (Exception e)
                 {
-                    scannedCount++;
-                    if (!File.Exists(filePath))
-                    {
-                        string fullPath = Path.GetFullPath(filePath);
-                        if (reportedMissingPaths.Add(fullPath))
-                        {
-                            missingCount++;
-                            ReportMissingUnindexedMap(filePath);
-                        }
-                        ReportStatus();
-                        continue;
-                    }
-
-                    DateTime? timestamp = null;
-                    if (apiTimestampsByFileName.TryGetValue(Path.GetFileName(filePath), out var apiTimestamp))
-                    {
-                        timestamp = apiTimestamp;
-                        numFromApi++;
-                    }
-                    else
-                    {
-                        timestamp = GetLatestArchiveFileTimestampUtc(filePath);
-                        if (timestamp.HasValue)
-                        {
-                            numFromArchives++;
-                        }
-                    }
-
-                    if (timestamp.HasValue)
-                    {
-                        if (File.GetLastWriteTimeUtc(filePath) != timestamp.Value)
-                        {
-                            FileUtils.TrySetDateModifiedUtc(filePath, timestamp.Value, logger);
-                        }
-
-                        cmdUpdateByFileName.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
-                        cmdUpdateByFileName.Bind("@file_name", Path.GetFileName(filePath));
-                        numProcessed += cmdUpdateByFileName.ExecuteNonQuery();
-                    }
-
-                    if (scannedCount % 250 == 0)
-                    {
-                        ReportStatus();
-                        await Task.Yield();
-                    }
+                    updateSucceeded = false;
+                    logger.ErrorLog($"Failed to update SynthDB timestamps: {e.Message}");
                 }
-
-                foreach (var map in localMaps.Where(map => !File.Exists(map.FilePath)))
+                finally
                 {
-                    HandleMissingPath(map.FilePath);
-                }
-
-                foreach (var filePath in unindexedPaths.Where(filePath => !File.Exists(filePath)))
-                {
-                    string fullPath = Path.GetFullPath(filePath);
-                    if (reportedMissingPaths.Add(fullPath))
+                    if (useLiveProgress && progressLogger != null)
                     {
-                        missingCount++;
-                        ReportMissingUnindexedMap(filePath);
+                        progressLogger.CompleteProgressLog();
                     }
-                }
-
-                ReportStatus();
-            }
-            catch (Exception e)
-            {
-                updateSucceeded = false;
-                logger.ErrorLog($"Failed to update SynthDB timestamps: {e.Message}");
-            }
-            finally
-            {
-                if (useLiveProgress && progressLogger != null)
-                {
-                    progressLogger.CompleteProgressLog();
                 }
             }
 
@@ -1310,6 +1312,43 @@ namespace SRTimestampLib
                 $"{(updateSucceeded ? "Finished" : "Stopped")} updating SynthDB timestamps: " +
                 $"{numProcessed} updated, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
                 $"({numFromArchiveCache} cached), missing {missingCount}");
+        }
+
+        private bool _synthDbBackupCreated;
+
+        private bool TryBackupSynthDb()
+        {
+            if (_synthDbBackupCreated)
+            {
+                return true;
+            }
+
+            string dbPath = FileUtils.SynthDBPath;
+            if (!File.Exists(dbPath))
+            {
+                logger.ErrorLog($"SynthDB not found at '{dbPath}'.");
+                return false;
+            }
+
+            string backupPath = dbPath + ".srm.bak";
+            if (!FileUtils.TryCopyFileDurable(dbPath, backupPath, logger))
+            {
+                logger.ErrorLog($"Failed to back up SynthDB to '{backupPath}'; skipping SynthDB writes.");
+                return false;
+            }
+
+            _synthDbBackupCreated = true;
+            logger.DebugLog($"Backed up SynthDB to {backupPath}");
+            return true;
+        }
+
+        private static SQLiteConnection OpenSynthDbForWrite()
+        {
+            var connection = new SQLiteConnection(
+                FileUtils.SynthDBPath,
+                SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.FullMutex);
+            connection.BusyTimeout = TimeSpan.FromSeconds(5);
+            return connection;
         }
 
         private bool HandleMissingLocalMap(string filePath)
@@ -1567,238 +1606,239 @@ namespace SRTimestampLib
                 }
             }
 
-            try
+            if (TryBackupSynthDb())
             {
-                using var conn = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadWrite);
-                var apiMapIds = mapsById.Keys.ToHashSet();
-                var apiMapHashes = apiMapsByHash.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var apiMapFileNames = apiMapsByFileName.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var localMaps = db.GetLocalMapsCopy();
-                var localMapsByHash = localMaps
-                    .Where(map => !string.IsNullOrWhiteSpace(map.hash))
-                    .GroupBy(map => map.hash, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-                var localMapsById = localMaps
-                    .Where(map => map.id > 0)
-                    .GroupBy(map => map.id)
-                    .ToDictionary(group => group.Key, group => group.First());
-                var filePathsByName = GetLocalMapFilePathsByName();
-                foreach (var unpublishedMap in unpublishedMaps ?? Enumerable.Empty<MapZMetadata>())
+                try
                 {
-                    string name = Path.GetFileName(unpublishedMap.FilePath);
-                    if (!string.IsNullOrWhiteSpace(name))
+                    using var conn = OpenSynthDbForWrite();
+                    var apiMapIds = mapsById.Keys.ToHashSet();
+                    var apiMapHashes = apiMapsByHash.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var apiMapFileNames = apiMapsByFileName.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var localMaps = db.GetLocalMapsCopy();
+                    var localMapsByHash = localMaps
+                        .Where(map => !string.IsNullOrWhiteSpace(map.hash))
+                        .GroupBy(map => map.hash, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+                    var localMapsById = localMaps
+                        .Where(map => map.id > 0)
+                        .GroupBy(map => map.id)
+                        .ToDictionary(group => group.Key, group => group.First());
+                    var filePathsByName = GetLocalMapFilePathsByName();
+                    foreach (var unpublishedMap in unpublishedMaps ?? Enumerable.Empty<MapZMetadata>())
                     {
-                        filePathsByName[name] = unpublishedMap.FilePath;
-                    }
-                }
-                var tracks = conn.Query<DraftTrackSongName>(
-                    "SELECT id, file_name, leaderboard_hash, song_name FROM TracksCache");
-                var cmdUpdateSongName = conn.CreateCommand(
-                    "UPDATE TracksCache SET song_name = @song_name WHERE id = @id");
-                var metadataByPath = new Dictionary<string, LocalSongFileMetadata?>(StringComparer.OrdinalIgnoreCase);
-                totalTracks = tracks.Count;
-                ReportMarkerProgress(force: true);
-
-                foreach (var track in tracks)
-                {
-                    string fileName = Path.GetFileName(track.FileName ?? "");
-                    int filenameId = GetMapIdFromFileName(fileName);
-                    string hash = track.Hash ?? "";
-                    if (!updateAllMaps &&
-                        !apiMapIds.Contains(filenameId) &&
-                        !apiMapIds.Contains(localMapsByHash.TryGetValue(hash, out var hashedMap) ? hashedMap.id : -1) &&
-                        !apiMapIds.Contains(localMapsById.TryGetValue(filenameId, out var idMap) ? idMap.id : -1) &&
-                        !apiMapHashes.Contains(hash) &&
-                        !apiMapFileNames.Contains(fileName))
-                    {
-                        TrackProcessed();
-                        continue;
-                    }
-
-                    int mapId = filenameId;
-                    if (localMapsByHash.TryGetValue(hash, out hashedMap) && hashedMap.id > 0)
-                    {
-                        mapId = hashedMap.id;
-                    }
-                    MapItem? apiMap = apiMapsByHash.TryGetValue(hash, out var apiMapByHash)
-                        ? apiMapByHash
-                        : (mapId > 0 && mapsById.TryGetValue(mapId, out var mapsForMapId)
-                            ? mapsForMapId.FirstOrDefault()
-                            : (apiMapsByFileName.TryGetValue(fileName, out var apiMapByFileName)
-                                ? apiMapByFileName
-                                : null));
-                    if (apiMap?.id > 0)
-                    {
-                        mapId = apiMap.id;
-                    }
-
-                    string? filePath = filePathsByName.TryGetValue(fileName, out var foundPath)
-                        ? foundPath
-                        : null;
-                    if (filePath == null && !string.IsNullOrWhiteSpace(hash) &&
-                        localMapsByHash.TryGetValue(hash, out hashedMap))
-                    {
-                        filePath = hashedMap.FilePath;
-                    }
-                    if (filePath == null && mapId > 0 && localMapsById.TryGetValue(mapId, out idMap))
-                    {
-                        filePath = idMap.FilePath;
-                    }
-
-                    LocalSongFileMetadata? fileMetadata = null;
-                    if (filePath != null)
-                    {
-                        if (!metadataByPath.TryGetValue(filePath, out fileMetadata))
+                        string name = Path.GetFileName(unpublishedMap.FilePath);
+                        if (!string.IsNullOrWhiteSpace(name))
                         {
-                            fileMetadata = ReadLocalSongFileMetadata(filePath);
-                            metadataByPath[filePath] = fileMetadata;
+                            filePathsByName[name] = unpublishedMap.FilePath;
                         }
                     }
-
-                    mapId = fileMetadata?.Id > 0
-                        ? fileMetadata.Id
-                        : mapId;
-                    if (mapId <= 0)
-                    {
-                        mapId = apiMap?.id ?? filenameId;
-                    }
-
-                    var localMap = filePath == null ? null : db.GetFromPath(filePath);
-                    localMap ??= !string.IsNullOrWhiteSpace(fileMetadata?.Hash) &&
-                                 localMapsByHash.TryGetValue(fileMetadata.Hash, out var fileHashedMap)
-                        ? fileHashedMap
-                        : (!string.IsNullOrWhiteSpace(hash) &&
-                           localMapsByHash.TryGetValue(hash, out var trackHashedMap)
-                            ? trackHashedMap
-                            : (mapId > 0 && localMapsById.TryGetValue(mapId, out var fileIdMap)
-                                ? fileIdMap
-                                : null));
-                    bool isDraft = updateAllMaps && IsDraftMapFileName(fileName);
-                    bool isCachedUnpublished = fileMetadata?.IsUnpublished == true ||
-                        (filePath != null &&
-                         string.Equals(
-                             Path.GetFileName(Path.GetDirectoryName(filePath)),
-                             "UNPUBLISHED",
-                             StringComparison.OrdinalIgnoreCase)) ||
-                        (localMap?.HasApiStatus == true && !localMap.Published);
-                    bool hasCachedPublicationStatus = apiMap != null || localMap?.HasApiStatus == true;
-                    bool isApiUnpublished = hasCachedPublicationStatus &&
-                        !(apiMap?.published ?? localMap!.Published);
-                    bool isUnpublished = updateAllMaps &&
-                        (confirmedMissingIds.Contains(mapId) ||
-                         db.IsApiMapConfirmedMissing(mapId) ||
-                         (!isDraft &&
-                          (isApiUnpublished ||
-                           (!db.IsApiMapConfirmedAvailable(mapId) &&
-                            !hasCachedPublicationStatus &&
-                            isCachedUnpublished))));
-                    bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
-                    bool isAutomapper = apiMap?.automapper == true || localMap?.Automapper == true;
-                    bool isBeatSaberConvert =
-                        apiMap?.beat_saber_convert == true || localMap?.BeatSaberConvert == true;
-
-                    var markerTokens = new List<string>();
-                    if (isUnpublished)
-                    {
-                        markerTokens.Add("UNPUBLISHED");
-                    }
-                    if (isDraft)
-                    {
-                        markerTokens.Add("DRAFT");
-                    }
-                    if ((isUnpublished || isDraft) && mapId > 0)
-                    {
-                        markerTokens.Add(mapId.ToString());
-                    }
-                    var draftVersion = isDraft ? DraftFilenameVersionRegex.Match(fileName) : Match.Empty;
-                    if (draftVersion.Success && draftVersion.Groups["version"].Success)
-                    {
-                        markerTokens.Add($"v{draftVersion.Groups["version"].Value}");
-                    }
-                    if (isAutomapper)
-                    {
-                        markerTokens.Add("Automapper");
-                    }
-                    if (isBeatSaberConvert)
-                    {
-                        markerTokens.Add("Beat Saber Convert");
-                    }
-
-                    string marker = markerTokens.Count > 0
-                        ? $"({string.Join(" ", markerTokens)})"
-                        : "";
-                    var existingMarkers = SongMarkerRegex.Matches(track.SongName ?? "")
-                        .Cast<Match>()
-                        .Select(match => Regex.Replace(match.Value.Trim(), @"\s+", " "))
-                        .ToList();
-                    bool markerChanged = marker.Length == 0
-                        ? existingMarkers.Count > 0
-                        : existingMarkers.Count != 1 ||
-                          !string.Equals(
-                              existingMarkers[0],
-                              marker,
-                              StringComparison.OrdinalIgnoreCase);
-                    if (!markerChanged)
-                    {
-                        cacheChanged |= db.SetSongMarkersForFileName(
-                            fileName,
-                            marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
-                        TrackProcessed();
-                        continue;
-                    }
-
-                    string baseTitle = fileMetadata?.SongName ?? apiMap?.title ?? track.SongName ?? "";
-                    baseTitle = SongMarkerRegex.Replace(baseTitle, " ");
-                    baseTitle = Regex.Replace(baseTitle, @"\s+", " ").Trim();
-                    if (string.IsNullOrWhiteSpace(baseTitle))
-                    {
-                        logger.ErrorLog($"Could not determine a song name for SynthDB track '{fileName}'.");
-                        TrackProcessed();
-                        continue;
-                    }
-
-                    string updatedSongName = marker.Length > 0
-                        ? $"{baseTitle} {marker}"
-                        : baseTitle;
-                    if (!string.Equals(track.SongName, updatedSongName, StringComparison.Ordinal))
-                    {
-                        cmdUpdateSongName.Bind("@song_name", updatedSongName);
-                        cmdUpdateSongName.Bind("@id", track.Id);
-                        numUpdated += cmdUpdateSongName.ExecuteNonQuery();
-                    }
-
-                    cacheChanged |= db.SetSongMarkersForFileName(
-                        fileName,
-                        marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
-                    TrackProcessed();
-                    if (numUpdated > 0 && numUpdated % 500 == 0)
-                    {
-                        await Task.Yield();
-                    }
-                }
-
-                logger.DebugLog($"Updated SynthDB song markers for {numUpdated} map(s)");
-                if (useLiveMarkerProgress && markerProgressLogger != null)
-                {
-                    markerProgressLogger.ProgressLog(
-                        $"SynthDB song-marker update complete: {processedTracks}/{totalTracks} tracks | Updated {numUpdated}",
-                        0);
-                    markerProgressLogger.ProgressLog("", 1);
-                }
-                else
-                {
+                    var tracks = conn.Query<DraftTrackSongName>(
+                        "SELECT id, file_name, leaderboard_hash, song_name FROM TracksCache");
+                    var cmdUpdateSongName = conn.CreateCommand(
+                        "UPDATE TracksCache SET song_name = @song_name WHERE id = @id");
+                    var metadataByPath = new Dictionary<string, LocalSongFileMetadata?>(StringComparer.OrdinalIgnoreCase);
+                    totalTracks = tracks.Count;
                     ReportMarkerProgress(force: true);
+                    conn.RunInTransaction(() =>
+                    {
+                        foreach (var track in tracks)
+                        {
+                            string fileName = Path.GetFileName(track.FileName ?? "");
+                            int filenameId = GetMapIdFromFileName(fileName);
+                            string hash = track.Hash ?? "";
+                            if (!updateAllMaps &&
+                                !apiMapIds.Contains(filenameId) &&
+                                !apiMapIds.Contains(localMapsByHash.TryGetValue(hash, out var hashedMap) ? hashedMap.id : -1) &&
+                                !apiMapIds.Contains(localMapsById.TryGetValue(filenameId, out var idMap) ? idMap.id : -1) &&
+                                !apiMapHashes.Contains(hash) &&
+                                !apiMapFileNames.Contains(fileName))
+                            {
+                                TrackProcessed();
+                                continue;
+                            }
+
+                            int mapId = filenameId;
+                            if (localMapsByHash.TryGetValue(hash, out hashedMap) && hashedMap.id > 0)
+                            {
+                                mapId = hashedMap.id;
+                            }
+                            MapItem? apiMap = apiMapsByHash.TryGetValue(hash, out var apiMapByHash)
+                                ? apiMapByHash
+                                : (mapId > 0 && mapsById.TryGetValue(mapId, out var mapsForMapId)
+                                    ? mapsForMapId.FirstOrDefault()
+                                    : (apiMapsByFileName.TryGetValue(fileName, out var apiMapByFileName)
+                                        ? apiMapByFileName
+                                        : null));
+                            if (apiMap?.id > 0)
+                            {
+                                mapId = apiMap.id;
+                            }
+
+                            string? filePath = filePathsByName.TryGetValue(fileName, out var foundPath)
+                                ? foundPath
+                                : null;
+                            if (filePath == null && !string.IsNullOrWhiteSpace(hash) &&
+                                localMapsByHash.TryGetValue(hash, out hashedMap))
+                            {
+                                filePath = hashedMap.FilePath;
+                            }
+                            if (filePath == null && mapId > 0 && localMapsById.TryGetValue(mapId, out idMap))
+                            {
+                                filePath = idMap.FilePath;
+                            }
+
+                            LocalSongFileMetadata? fileMetadata = null;
+                            if (filePath != null)
+                            {
+                                if (!metadataByPath.TryGetValue(filePath, out fileMetadata))
+                                {
+                                    fileMetadata = ReadLocalSongFileMetadata(filePath);
+                                    metadataByPath[filePath] = fileMetadata;
+                                }
+                            }
+
+                            mapId = fileMetadata?.Id > 0
+                                ? fileMetadata.Id
+                                : mapId;
+                            if (mapId <= 0)
+                            {
+                                mapId = apiMap?.id ?? filenameId;
+                            }
+
+                            var localMap = filePath == null ? null : db.GetFromPath(filePath);
+                            localMap ??= !string.IsNullOrWhiteSpace(fileMetadata?.Hash) &&
+                                         localMapsByHash.TryGetValue(fileMetadata.Hash, out var fileHashedMap)
+                                ? fileHashedMap
+                                : (!string.IsNullOrWhiteSpace(hash) &&
+                                   localMapsByHash.TryGetValue(hash, out var trackHashedMap)
+                                    ? trackHashedMap
+                                    : (mapId > 0 && localMapsById.TryGetValue(mapId, out var fileIdMap)
+                                        ? fileIdMap
+                                        : null));
+                            bool isDraft = updateAllMaps && IsDraftMapFileName(fileName);
+                            bool isCachedUnpublished = fileMetadata?.IsUnpublished == true ||
+                                (filePath != null &&
+                                 string.Equals(
+                                     Path.GetFileName(Path.GetDirectoryName(filePath)),
+                                     "UNPUBLISHED",
+                                     StringComparison.OrdinalIgnoreCase)) ||
+                                (localMap?.HasApiStatus == true && !localMap.Published);
+                            bool hasCachedPublicationStatus = apiMap != null || localMap?.HasApiStatus == true;
+                            bool isApiUnpublished = hasCachedPublicationStatus &&
+                                !(apiMap?.published ?? localMap!.Published);
+                            bool isUnpublished = updateAllMaps &&
+                                (confirmedMissingIds.Contains(mapId) ||
+                                 db.IsApiMapConfirmedMissing(mapId) ||
+                                 (!isDraft &&
+                                  (isApiUnpublished ||
+                                   (!db.IsApiMapConfirmedAvailable(mapId) &&
+                                    !hasCachedPublicationStatus &&
+                                    isCachedUnpublished))));
+                            bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
+                            bool isAutomapper = apiMap?.automapper == true || localMap?.Automapper == true;
+                            bool isBeatSaberConvert =
+                                apiMap?.beat_saber_convert == true || localMap?.BeatSaberConvert == true;
+
+                            var markerTokens = new List<string>();
+                            if (isUnpublished)
+                            {
+                                markerTokens.Add("UNPUBLISHED");
+                            }
+                            if (isDraft)
+                            {
+                                markerTokens.Add("DRAFT");
+                            }
+                            if ((isUnpublished || isDraft) && mapId > 0)
+                            {
+                                markerTokens.Add(mapId.ToString());
+                            }
+                            var draftVersion = isDraft ? DraftFilenameVersionRegex.Match(fileName) : Match.Empty;
+                            if (draftVersion.Success && draftVersion.Groups["version"].Success)
+                            {
+                                markerTokens.Add($"v{draftVersion.Groups["version"].Value}");
+                            }
+                            if (isAutomapper)
+                            {
+                                markerTokens.Add("Automapper");
+                            }
+                            if (isBeatSaberConvert)
+                            {
+                                markerTokens.Add("Beat Saber Convert");
+                            }
+
+                            string marker = markerTokens.Count > 0
+                                ? $"({string.Join(" ", markerTokens)})"
+                                : "";
+                            var existingMarkers = SongMarkerRegex.Matches(track.SongName ?? "")
+                                .Cast<Match>()
+                                .Select(match => Regex.Replace(match.Value.Trim(), @"\s+", " "))
+                                .ToList();
+                            bool markerChanged = marker.Length == 0
+                                ? existingMarkers.Count > 0
+                                : existingMarkers.Count != 1 ||
+                                  !string.Equals(
+                                      existingMarkers[0],
+                                      marker,
+                                      StringComparison.OrdinalIgnoreCase);
+                            if (!markerChanged)
+                            {
+                                cacheChanged |= db.SetSongMarkersForFileName(
+                                    fileName,
+                                    marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                                TrackProcessed();
+                                continue;
+                            }
+
+                            string baseTitle = fileMetadata?.SongName ?? apiMap?.title ?? track.SongName ?? "";
+                            baseTitle = SongMarkerRegex.Replace(baseTitle, " ");
+                            baseTitle = Regex.Replace(baseTitle, @"\s+", " ").Trim();
+                            if (string.IsNullOrWhiteSpace(baseTitle))
+                            {
+                                logger.ErrorLog($"Could not determine a song name for SynthDB track '{fileName}'.");
+                                TrackProcessed();
+                                continue;
+                            }
+
+                            string updatedSongName = marker.Length > 0
+                                ? $"{baseTitle} {marker}"
+                                : baseTitle;
+                            if (!string.Equals(track.SongName, updatedSongName, StringComparison.Ordinal))
+                            {
+                                cmdUpdateSongName.Bind("@song_name", updatedSongName);
+                                cmdUpdateSongName.Bind("@id", track.Id);
+                                numUpdated += cmdUpdateSongName.ExecuteNonQuery();
+                            }
+
+                            cacheChanged |= db.SetSongMarkersForFileName(
+                                fileName,
+                                marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                            TrackProcessed();
+                        }
+                    });
+
+                    logger.DebugLog($"Updated SynthDB song markers for {numUpdated} map(s)");
+                    if (useLiveMarkerProgress && markerProgressLogger != null)
+                    {
+                        markerProgressLogger.ProgressLog(
+                            $"SynthDB song-marker update complete: {processedTracks}/{totalTracks} tracks | Updated {numUpdated}",
+                            0);
+                        markerProgressLogger.ProgressLog("", 1);
+                    }
+                    else
+                    {
+                        ReportMarkerProgress(force: true);
+                    }
                 }
-            }
-            catch (Exception e)
-            {
-                logger.ErrorLog($"Failed to update SynthDB song markers: {e.Message}");
-            }
-            finally
-            {
-                if (markerProgressStarted && useLiveMarkerProgress && markerProgressLogger != null)
+                catch (Exception e)
                 {
-                    markerProgressLogger.CompleteProgressLog();
+                    logger.ErrorLog($"Failed to update SynthDB song markers: {e.Message}");
+                }
+                finally
+                {
+                    if (markerProgressStarted && useLiveMarkerProgress && markerProgressLogger != null)
+                    {
+                        markerProgressLogger.CompleteProgressLog();
+                    }
                 }
             }
 

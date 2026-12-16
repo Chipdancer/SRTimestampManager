@@ -240,6 +240,56 @@ namespace SRTimestampLib.Tests
                 "SELECT date_created FROM TracksCache WHERE leaderboard_hash = ?",
                 "hash-42");
             Assert.Equal((int)(archiveTime.UtcDateTime - DateTime.UnixEpoch).TotalSeconds, dateCreated);
+
+            string backupPath = databasePath + ".srm.bak";
+            Assert.True(File.Exists(backupPath));
+            using var backup = new SQLiteConnection(backupPath);
+            Assert.Equal(1, backup.ExecuteScalar<int>(
+                "SELECT date_created IS NULL FROM TracksCache WHERE leaderboard_hash = ?",
+                "hash-42"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBTimestamps_RollsBackWhenTheDatabaseRejectsTheUpdate()
+        {
+            var (synthRoot, mapPath) = CreateSynthMap();
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (leaderboard_hash, file_name, date_created) VALUES (?, ?, NULL)",
+                    "hash-42",
+                    "song.synth");
+                connection.Execute(
+                    "CREATE TRIGGER reject_timestamp_update BEFORE UPDATE ON TracksCache " +
+                    "BEGIN SELECT RAISE(ABORT, 'forced failure'); END;");
+            }
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    useArchiveFallback: false,
+                    filePathsToUpdate: new[] { mapPath });
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            using var verification = new SQLiteConnection(databasePath);
+            Assert.Equal(1, verification.ExecuteScalar<int>(
+                "SELECT date_created IS NULL FROM TracksCache WHERE leaderboard_hash = ?",
+                "hash-42"));
+            Assert.Contains(_logger.ErrorMessages, message =>
+                message.Contains("Failed to update SynthDB timestamps"));
         }
 
         private (string SynthRoot, string MapPath) CreateSynthMap()

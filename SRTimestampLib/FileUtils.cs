@@ -224,6 +224,86 @@ namespace SRTimestampLib
         }
 
         /// <summary>
+        /// Copies a file through a same-directory temp file and flushes it before replacing
+        /// the destination, so an interrupted copy does not leave a truncated backup.
+        /// </summary>
+        public static bool TryCopyFileDurable(string sourcePath, string destinationPath, ISRLogHandler logger)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath) || string.IsNullOrWhiteSpace(destinationPath))
+            {
+                logger.ErrorLog("Cannot copy a file with an empty source or destination path.");
+                return false;
+            }
+
+            string? tempPath = null;
+            try
+            {
+                string source = Path.GetFullPath(sourcePath);
+                string destination = Path.GetFullPath(destinationPath);
+                if (!File.Exists(source))
+                {
+                    logger.ErrorLog($"Cannot copy missing file {sourcePath}.");
+                    return false;
+                }
+
+                string? destinationDirectory = Path.GetDirectoryName(destination);
+                if (string.IsNullOrEmpty(destinationDirectory))
+                {
+                    logger.ErrorLog($"Cannot copy {sourcePath} to a destination without a directory.");
+                    return false;
+                }
+
+                Directory.CreateDirectory(destinationDirectory);
+                tempPath = Path.Combine(
+                    destinationDirectory,
+                    $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
+                CopyFileDurable(source, tempPath);
+
+                if (File.Exists(destination))
+                {
+                    try
+                    {
+                        File.Replace(tempPath, destination, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                    }
+                    catch (PlatformNotSupportedException)
+                    {
+                        File.Copy(tempPath, destination, overwrite: true);
+                        File.Delete(tempPath);
+                    }
+                }
+                else
+                {
+                    File.Move(tempPath, destination);
+                }
+
+                tempPath = null;
+                return true;
+            }
+            catch (System.Exception e)
+            {
+                logger.ErrorLog($"Failed to copy {sourcePath} to {destinationPath}: {e.Message}");
+                return false;
+            }
+            finally
+            {
+                if (tempPath != null)
+                {
+                    try
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            File.Delete(tempPath);
+                        }
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup; the temp file is harmless.
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Moves a corrupt file into a CORRUPT subdirectory next to it so it is not retried
         /// forever and is not silently deleted.
         /// </summary>
