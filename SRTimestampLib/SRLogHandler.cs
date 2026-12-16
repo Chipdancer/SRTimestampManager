@@ -105,7 +105,7 @@ namespace SRTimestampLib
             {
                 Console.WriteLine();
                 Console.WriteLine();
-                _progressStartRow = Console.CursorTop - 2;
+                _progressStartRow = Math.Max(0, Console.CursorTop - 2);
             }
 
             int lineWidth = GetProgressLineWidth();
@@ -146,7 +146,7 @@ namespace SRTimestampLib
             Console.WriteLine();
             ConsoleOutput.Write(PadProgressLine(_progressLines[1], lineWidth), ConsoleColor.Gray);
             Console.WriteLine();
-            _progressStartRow = Console.CursorTop - 2;
+            _progressStartRow = Math.Max(0, Console.CursorTop - 2);
             Console.SetCursorPosition(0, _progressStartRow + 2);
         }
 #endif

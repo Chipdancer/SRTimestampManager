@@ -71,7 +71,12 @@ internal static class ArchiveSummary
         public long LastWriteUtcTicks { get; init; }
     }
 
-    public static async Task Print(string customSongsDirectory, LocalDatabase localDb, bool dryRun, bool verbose)
+    public static async Task Print(
+        string customSongsDirectory,
+        LocalDatabase localDb,
+        bool dryRun,
+        bool verbose,
+        ISRProgressLogHandler? progressLogger = null)
     {
         var totalTimer = Stopwatch.StartNew();
         if (!Directory.Exists(customSongsDirectory))
@@ -88,7 +93,7 @@ internal static class ArchiveSummary
         List<(string Path, string Folder, bool IsCurrent)> files;
         try
         {
-            LogProgress(verbose, "Enumerating CustomSongs and archive folders...");
+            LogStep(progressLogger, verbose, "Enumerating CustomSongs and archive folders...");
             files = EnumerateFiles(customSongsDirectory);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -97,12 +102,12 @@ internal static class ArchiveSummary
             return;
         }
 
-        LogProgress(verbose, $"Found {files.Count:N0} map files. Reading metadata...");
-        var maps = BuildArchiveFiles(files, localDb, verbose);
-        LogProgress(verbose, $"Read {maps.Count:N0} identifiable map records.");
+        LogStep(progressLogger, verbose, $"Found {files.Count:N0} map files. Reading metadata...");
+        var maps = BuildArchiveFiles(files, localDb, verbose, progressLogger);
+        LogStep(progressLogger, verbose, $"Read {maps.Count:N0} identifiable map records.");
         var plannedMoves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        LogProgress(verbose, "Checking for duplicate current versions...");
+        LogStep(progressLogger, verbose, "Checking for duplicate current versions...");
         bool databaseChanged = ReconcileCurrentVersions(
             customSongsDirectory,
             maps,
@@ -110,13 +115,15 @@ internal static class ArchiveSummary
             dryRun,
             plannedMoves,
             plannedDeletes,
-            verbose);
+            verbose,
+            progressLogger);
 
-        LogProgress(verbose, "Checking archived versions against current files...");
-        plannedDeletes.UnionWith(RemoveIdenticalArchivedCopies(customSongsDirectory, dryRun, verbose));
+        LogStep(progressLogger, verbose, "Checking archived versions against current files...");
+        plannedDeletes.UnionWith(
+            RemoveIdenticalArchivedCopies(customSongsDirectory, dryRun, verbose, progressLogger));
         if (databaseChanged && !dryRun)
         {
-            LogProgress(verbose, "Saving local database changes...");
+            LogStep(progressLogger, verbose, "Saving local database changes...");
             if (!await localDb.Save())
             {
                 ConsoleOutput.WriteLine("Failed to save local database after archive summary reconciliation.", ConsoleColor.Red, isError: true);
@@ -125,18 +132,18 @@ internal static class ArchiveSummary
 
         if (!dryRun)
         {
-            LogProgress(verbose, "Rebuilding inventory after archive reconciliation...");
+            LogStep(progressLogger, verbose, "Rebuilding inventory after archive reconciliation...");
             files = EnumerateFiles(customSongsDirectory);
-            LogProgress(verbose, $"Found {files.Count:N0} map files. Reading metadata...");
-            maps = BuildArchiveFiles(files, localDb, verbose);
+            LogStep(progressLogger, verbose, $"Found {files.Count:N0} map files. Reading metadata...");
+            maps = BuildArchiveFiles(files, localDb, verbose, progressLogger);
         }
         else if (plannedDeletes.Count > 0)
         {
             files = files.Where(file => !plannedDeletes.Contains(Path.GetFullPath(file.Path))).ToList();
-            maps = BuildArchiveFiles(files, localDb, verbose);
+            maps = BuildArchiveFiles(files, localDb, verbose, progressLogger);
         }
 
-        LogProgress(verbose, "Preparing summary report...");
+        LogStep(progressLogger, verbose, "Preparing summary report...");
         PrintVersionSummary(customSongsDirectory, maps, plannedMoves, dryRun);
 
         var identifiedPaths = maps.Select(map => Path.GetFullPath(map.Path))
@@ -156,7 +163,7 @@ internal static class ArchiveSummary
                 ConsoleColor.Yellow);
         }
 
-        LogProgress(verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
+        LogStep(progressLogger, verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
         PrintCurrentCounts(maps, files);
     }
 
@@ -181,28 +188,34 @@ internal static class ArchiveSummary
     private static List<ArchiveFile> BuildArchiveFiles(
         List<(string Path, string Folder, bool IsCurrent)> files,
         LocalDatabase localDb,
-        bool verbose)
+        bool verbose,
+        ISRProgressLogHandler? progressLogger)
     {
         var cachedMapsById = localDb.GetLocalMapsCopy()
             .Where(map => map.HasApiStatus)
             .GroupBy(map => map.id)
             .ToDictionary(group => group.Key, group => group.ToList());
         var maps = new List<ArchiveFile>();
+        var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
         int processed = 0;
-        if (files.Count > 0)
-        {
-            LogProgress(true, $"Scanning summary metadata: 0/{files.Count:N0} files.");
-        }
         void ReportProgress()
         {
             if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == files.Count)
             {
+                string timing = processed == files.Count
+                    ? $"{totalTimer.Elapsed.TotalSeconds:F1}s total"
+                    : $"{progressTimer.Elapsed.TotalSeconds:F1}s since last update";
                 LogProgress(
+                    progressLogger,
                     true,
-                    $"Metadata scan: {processed:N0}/{files.Count:N0} files; {maps.Count:N0} identifiable ({progressTimer.Elapsed.TotalSeconds:F1}s since last update).");
+                    $"Metadata scan: {processed:N0}/{files.Count:N0} files; {maps.Count:N0} identifiable ({timing}).");
                 progressTimer.Restart();
             }
+        }
+        if (files.Count > 0)
+        {
+            ReportProgress();
         }
 
         foreach (var file in files)
@@ -253,6 +266,7 @@ internal static class ArchiveSummary
             ReportProgress();
         }
 
+        CompleteProgress(progressLogger);
         return maps;
     }
 
@@ -263,13 +277,15 @@ internal static class ArchiveSummary
         bool dryRun,
         HashSet<string> plannedMoves,
         HashSet<string> plannedDeletes,
-        bool verbose)
+        bool verbose,
+        ISRProgressLogHandler? progressLogger)
     {
         bool databaseChanged = false;
         int totalComparisons = maps
             .GroupBy(map => map.Id)
             .Sum(group => Math.Max(0, group.Count(map => map.IsCurrent) - 1));
         int completedComparisons = 0;
+        var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
         foreach (var idGroup in maps.GroupBy(map => map.Id))
         {
@@ -289,12 +305,18 @@ internal static class ArchiveSummary
                 string fullPath = Path.GetFullPath(oldFile.Path);
                 if (!File.Exists(oldFile.Path))
                 {
-                    ConsoleOutput.WriteLine($"Version disappeared before it could be archived: {oldFile.Path}", ConsoleColor.Red, isError: true);
+                    WriteSummaryLine(
+                        progressLogger,
+                        $"Version disappeared before it could be archived: {oldFile.Path}",
+                        ConsoleColor.Red,
+                        isError: true);
                     continue;
                 }
 
                 completedComparisons++;
-                ConsoleOutput.WriteLogLine(
+                LogProgress(
+                    progressLogger,
+                    true,
                     $"Checking current versions: {completedComparisons:N0}/{totalComparisons:N0} comparisons; " +
                     $"comparing {Path.GetFileName(currentPath)} with {Path.GetFileName(oldFile.Path)}.");
                 bool identical;
@@ -304,15 +326,23 @@ internal static class ArchiveSummary
                 }
                 catch (Exception e)
                 {
-                    ConsoleOutput.WriteLine($"Failed to compare duplicate current file {oldFile.Path}: {e.Message}", ConsoleColor.Red, isError: true);
+                    WriteSummaryLine(
+                        progressLogger,
+                        $"Failed to compare duplicate current file {oldFile.Path}: {e.Message}",
+                        ConsoleColor.Red,
+                        isError: true);
                     identical = false;
                 }
                 if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) ||
                     completedComparisons == totalComparisons)
                 {
+                    string timing = completedComparisons == totalComparisons
+                        ? $"{totalTimer.Elapsed.TotalSeconds:F1}s total"
+                        : $"{progressTimer.Elapsed.TotalSeconds:F1}s since last update";
                     LogProgress(
+                        progressLogger,
                         true,
-                        $"Checked {completedComparisons:N0}/{totalComparisons:N0} current-version comparisons.");
+                        $"Checked {completedComparisons:N0}/{totalComparisons:N0} current-version comparisons ({timing}).");
                     progressTimer.Restart();
                 }
 
@@ -321,12 +351,18 @@ internal static class ArchiveSummary
                     if (dryRun)
                     {
                         plannedDeletes.Add(fullPath);
-                        ConsoleOutput.WriteLine($"Would remove identical duplicate current file: {Path.GetFileName(oldFile.Path)}", ConsoleColor.Yellow);
+                        WriteSummaryLine(
+                            progressLogger,
+                            $"Would remove identical duplicate current file: {Path.GetFileName(oldFile.Path)}",
+                            ConsoleColor.Yellow);
                         continue;
                     }
 
                     File.Delete(oldFile.Path);
-                    ConsoleOutput.WriteLine($"Removed identical duplicate current file: {Path.GetFileName(oldFile.Path)}", ConsoleColor.Green);
+                    WriteSummaryLine(
+                        progressLogger,
+                        $"Removed identical duplicate current file: {Path.GetFileName(oldFile.Path)}",
+                        ConsoleColor.Green);
                     databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
                     continue;
                 }
@@ -334,7 +370,8 @@ internal static class ArchiveSummary
                 if (dryRun)
                 {
                     plannedMoves.Add(fullPath);
-                    ConsoleOutput.WriteLine(
+                    WriteSummaryLine(
+                        progressLogger,
                         $"Would move superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                         "to OLD_VERSIONS",
                         ConsoleColor.Yellow);
@@ -345,7 +382,8 @@ internal static class ArchiveSummary
                 Directory.CreateDirectory(archiveDirectory);
                 string destinationPath = GetUniqueArchivePath(archiveDirectory, oldFile.Path);
                 File.Move(oldFile.Path, destinationPath);
-                ConsoleOutput.WriteLine(
+                WriteSummaryLine(
+                    progressLogger,
                     $"Moved superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                     $"to {Path.GetRelativePath(customSongsDirectory, destinationPath)}",
                     ConsoleColor.Green);
@@ -353,10 +391,15 @@ internal static class ArchiveSummary
             }
         }
 
+        CompleteProgress(progressLogger);
         return databaseChanged;
     }
 
-    private static HashSet<string> RemoveIdenticalArchivedCopies(string customSongsDirectory, bool dryRun, bool verbose)
+    private static HashSet<string> RemoveIdenticalArchivedCopies(
+        string customSongsDirectory,
+        bool dryRun,
+        bool verbose,
+        ISRProgressLogHandler? progressLogger)
     {
         var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var activeFilesByName = Directory.GetFiles(customSongsDirectory, "*.synth")
@@ -376,12 +419,9 @@ internal static class ArchiveSummary
         }
 
         int archivedFileCount = archivedFilesByFolder.Values.Sum(paths => paths.Length);
+        var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
         int processed = 0;
-        if (archivedFileCount > 0)
-        {
-            LogProgress(true, $"Checking archived copies: 0/{archivedFileCount:N0} files.");
-        }
         foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
         {
             if (!archivedFilesByFolder.TryGetValue(archiveName, out var archivedPaths))
@@ -394,9 +434,13 @@ internal static class ArchiveSummary
                 processed++;
                 if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) || processed == archivedFileCount)
                 {
+                    string timing = processed == archivedFileCount
+                        ? $"{totalTimer.Elapsed.TotalSeconds:F1}s total"
+                        : $"{progressTimer.Elapsed.TotalSeconds:F1}s since last update";
                     LogProgress(
+                        progressLogger,
                         true,
-                        $"Archive comparison scan: {processed:N0}/{archivedFileCount:N0} files ({progressTimer.Elapsed.TotalSeconds:F1}s since last update).");
+                        $"Archive comparison scan: {processed:N0}/{archivedFileCount:N0} files ({timing}).");
                     progressTimer.Restart();
                 }
 
@@ -408,6 +452,7 @@ internal static class ArchiveSummary
                 if (verbose)
                 {
                     LogProgress(
+                        progressLogger,
                         true,
                         $"Comparing archived copy {Path.GetFileName(archivedPath)} with {activePaths.Count} active file(s).");
                 }
@@ -437,14 +482,16 @@ internal static class ArchiveSummary
                 if (dryRun)
                 {
                     plannedDeletes.Add(Path.GetFullPath(archivedPath));
-                    ConsoleOutput.WriteLine(
+                    WriteSummaryLine(
+                        progressLogger,
                         $"Would remove byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
                         ConsoleColor.Yellow);
                 }
                 else
                 {
                     File.Delete(archivedPath);
-                    ConsoleOutput.WriteLine(
+                    WriteSummaryLine(
+                        progressLogger,
                         $"Removed byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
                         ConsoleColor.Green);
                 }
@@ -452,14 +499,71 @@ internal static class ArchiveSummary
             }
         }
 
+        if (archivedFileCount > 0)
+        {
+            LogProgress(
+                progressLogger,
+                true,
+                $"Archive comparison scan: {archivedFileCount:N0}/{archivedFileCount:N0} files ({totalTimer.Elapsed.TotalSeconds:F1}s total).");
+        }
+        CompleteProgress(progressLogger);
         return plannedDeletes;
     }
 
-    private static void LogProgress(bool verbose, string message)
+    private static void LogStep(ISRProgressLogHandler? progressLogger, bool verbose, string message)
     {
-        if (verbose)
+        if (!verbose)
         {
-            ConsoleOutput.WriteLogLine($"[summary] {message}");
+            return;
+        }
+
+        string text = $"[summary] {message}";
+        if (progressLogger != null)
+        {
+            progressLogger.RecordProgressLog(text);
+        }
+        else
+        {
+            ConsoleOutput.WriteLogLine(text);
+        }
+    }
+
+    private static void LogProgress(ISRProgressLogHandler? progressLogger, bool verbose, string message)
+    {
+        if (!verbose)
+        {
+            return;
+        }
+
+        string text = $"[summary] {message}";
+        if (progressLogger != null)
+        {
+            progressLogger.ProgressLog(text, 0);
+        }
+        else
+        {
+            ConsoleOutput.WriteLogLine(text);
+        }
+    }
+
+    private static void CompleteProgress(ISRProgressLogHandler? progressLogger)
+    {
+        progressLogger?.CompleteProgressLog();
+    }
+
+    private static void WriteSummaryLine(
+        ISRProgressLogHandler? progressLogger,
+        string message,
+        ConsoleColor color,
+        bool isError = false)
+    {
+        if (progressLogger != null && !Console.IsOutputRedirected)
+        {
+            progressLogger.RecordProgressLog(message);
+        }
+        else
+        {
+            ConsoleOutput.WriteLine(message, color, isError);
         }
     }
 
