@@ -21,15 +21,28 @@ namespace SRCustomLib
         private static readonly ContentApiSource SynApiSource =
             new("https://api.synplicity.live");
 
-        public DownloadManagerSyn(ISRLogHandler logger, CustomFileManager customFileManager) : base(logger, customFileManager) { }
+        private readonly string _mapPageUrl;
+
+        public DownloadManagerSyn(
+            ISRLogHandler logger,
+            CustomFileManager customFileManager,
+            string? mapPageUrl = null)
+            : base(logger, customFileManager)
+        {
+            _mapPageUrl = string.IsNullOrWhiteSpace(mapPageUrl)
+                ? SynApiSource.GetCollectionUrl(ContentType.Map)
+                : mapPageUrl;
+        }
 
         public override string GetDownloadUrl(MapItem map)
         {
-            return "https://api.synplicity.live/" + map.download_url;
+            return SynApiSource.BaseUrl + "/" + map.download_url;
         }
 
-        public override string MapPageUrl =>
-            SynApiSource.GetCollectionUrl(ContentType.Map);
+        public override string GetDownloadUrl(int id) =>
+            $"{SynApiSource.GetCollectionUrl(ContentType.Map)}/{id}/download";
+
+        public override string MapPageUrl => _mapPageUrl;
 
         /// <summary>
         /// Gets a single page of map metadata, with the given filters

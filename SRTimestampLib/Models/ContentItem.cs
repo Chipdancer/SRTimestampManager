@@ -21,6 +21,19 @@ namespace SRTimestampLib.Models
         public string? updated_at { get; set; }
         public string? uploaded_at { get; set; }
         public string? filename { get; set; }
+        public string? filename_original { get; set; }
+        public string? name { get; set; }
+        public string? description { get; set; }
+        public string? youtube_url { get; set; }
+        public int download_count { get; set; }
+        public int upvote_count { get; set; }
+        public int downvote_count { get; set; }
+        public int vote_diff { get; set; }
+        public string? score { get; set; }
+        public string? rating { get; set; }
+        public int version { get; set; }
+        public int cover_version { get; set; }
+        public string? cover_url { get; set; }
         public User? user { get; set; }
 
         public DateTime? GetPublishedAtUtc()

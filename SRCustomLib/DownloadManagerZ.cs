@@ -43,8 +43,11 @@ namespace SRCustomLib
 
         public virtual string GetDownloadUrl(MapItem map)
         {
-            return "https://synthriderz.com" + map.download_url;
+            return _contentApiSource.BaseUrl + map.download_url;
         }
+
+        public virtual string GetDownloadUrl(int id) =>
+            $"{_contentApiSource.GetCollectionUrl(ContentType.Map)}/{id}/download";
 
         public virtual string MapPageUrl =>
             _contentApiSource.GetCollectionUrl(ContentType.Map);
@@ -976,7 +979,7 @@ namespace SRCustomLib
             bool ignoreDrafts,
             List<string>? supersededMapPaths)
         {
-            var requestUri = new Uri($"https://synthriderz.com/api/beatmaps/{id}/download");
+            var requestUri = new Uri(GetDownloadUrl(id));
             string? tempPath = null;
             try
             {

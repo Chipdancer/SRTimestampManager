@@ -140,6 +140,13 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
+## Version 1.6.3
+
+- Added mock HTTP tests for every network path: API pages, map lookup, ID ranges, downloads, metadata fallback, magnet links, and HTTP retries.
+- Added a dedicated CI network-mock job and run the same mock suite inside CodeQL.
+- Added `scripts/Test-BuildChanges.ps1`, a shared release verifier, and tests for the verifier so source checks, archive contents, checksums, notes, and packaged CLI behavior use one path.
+- Added CI coverage collection with a coverage floor and an uploaded Cobertura report.
+
 ## Version 1.6.2
 
 - Fixed fallback download accounting: a fallback source that succeeds with no new maps now clears a primary listing failure, while primary download failures are still reported and retried.

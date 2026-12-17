@@ -8,6 +8,7 @@ using Xunit;
 
 namespace SRTimestampLib.Tests
 {
+    [Trait("Category", "Network")]
     public class HttpUtilsTests
     {
         private readonly TestLogger _logger = new();

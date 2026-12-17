@@ -19,8 +19,8 @@ namespace SRCustomLib
     /// </summary>
     public class MapMetadataRepo
     {
-        private const string GET_MAP_METADATA_URL_Z = "https://synthriderz.com/api/beatmaps";
-        private const string GET_MAP_METADATA_URL_SYN = "https://api.synplicity.live/beatmaps";
+        private const string DEFAULT_MAP_METADATA_URL_Z = "https://synthriderz.com/api/beatmaps";
+        private const string DEFAULT_MAP_METADATA_URL_SYN = "https://api.synplicity.live/beatmaps";
 
 #if UNITY_6000_2_OR_NEWER
         private const string METADATA_CACHE_FILE = "map_metadata_v2.json";
@@ -28,10 +28,11 @@ namespace SRCustomLib
         private const string METADATA_CACHE_FILE = "map_metadata_v2.memorypack";
 #endif
 
-        private const bool USE_Z = true;
-        private const bool USE_SYN = false;
-
         private readonly ISRLogHandler _logger;
+        private readonly string _mapMetadataUrlZ;
+        private readonly string _mapMetadataUrlSyn;
+        private readonly bool _useZ;
+        private readonly bool _useSyn;
 
         private CachedMapMetadata _cachedMapMetadata = new();
 
@@ -40,9 +41,22 @@ namespace SRCustomLib
 
         private static string CachePath => Path.Combine(FileUtils.GetPersistentFolder(), METADATA_CACHE_FILE);
 
-        public MapMetadataRepo(ISRLogHandler logger)
+        public MapMetadataRepo(
+            ISRLogHandler logger,
+            string? mapMetadataUrlZ = null,
+            string? mapMetadataUrlSyn = null,
+            bool useZ = true,
+            bool useSyn = false)
         {
             _logger = logger;
+            _mapMetadataUrlZ = string.IsNullOrWhiteSpace(mapMetadataUrlZ)
+                ? DEFAULT_MAP_METADATA_URL_Z
+                : mapMetadataUrlZ.TrimEnd('/');
+            _mapMetadataUrlSyn = string.IsNullOrWhiteSpace(mapMetadataUrlSyn)
+                ? DEFAULT_MAP_METADATA_URL_SYN
+                : mapMetadataUrlSyn.TrimEnd('/');
+            _useZ = useZ;
+            _useSyn = useSyn;
         }
 
         /// <summary>
@@ -122,11 +136,11 @@ namespace SRCustomLib
             var escapedFileName = Uri.EscapeDataString(fileName);
 
             // First, try for Z
-            if (USE_Z)
+            if (_useZ)
             {
                 try
                 {
-                    string request = GET_MAP_METADATA_URL_Z + "?s={\"filename\":\"" + escapedFileName + "\"}";
+                    string request = _mapMetadataUrlZ + "?s={\"filename\":\"" + escapedFileName + "\"}";
                     var requestUri = new Uri(request);
                     string? rawResult = await HttpUtils.Instance.GetStringAsync(requestUri, (int)timeout.TotalSeconds, _logger, cancellationToken);
 
@@ -142,12 +156,12 @@ namespace SRCustomLib
                 }
             }
 
-            if (metadata == null && USE_SYN)
+            if (metadata == null && _useSyn)
             {
                 try
                 {
                     // Fallback on Syn, once that's up and functional
-                    var request = $"{GET_MAP_METADATA_URL_SYN}/{escapedFileName}";
+                    var request = $"{_mapMetadataUrlSyn}/{escapedFileName}";
                     var requestUri = new Uri(request);
                     var rawResult = await HttpUtils.Instance.GetStringAsync(requestUri, (int)timeout.TotalSeconds, _logger, cancellationToken);
                     metadata = string.IsNullOrEmpty(rawResult) ? null : JsonConvert.DeserializeObject<MapMetadata>(rawResult);

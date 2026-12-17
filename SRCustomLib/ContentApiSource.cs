@@ -24,8 +24,8 @@ namespace SRCustomLib
             new Dictionary<ContentType, string>
             {
                 [ContentType.Map] = "beatmaps",
-                [ContentType.Stage] = "stages",
-                [ContentType.Avatar] = "avatars",
+                [ContentType.Stage] = "models/stages",
+                [ContentType.Avatar] = "models/avatars",
                 [ContentType.Playlist] = "playlists",
             };
 
@@ -51,6 +51,43 @@ namespace SRCustomLib
                 ? segment
                 : throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type");
 
+        public static bool UsesPagedEnvelope(ContentType type) => type == ContentType.Map;
+
+        public async Task<List<T>?> GetItemsAsync<T>(
+            ContentType type,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            int timeoutSec = 3)
+            where T : class
+        {
+            if (UsesPagedEnvelope(type))
+            {
+                throw new ArgumentException($"{type} uses a paged envelope", nameof(type));
+            }
+
+            var requestUri = GetCollectionUri(type);
+            string? rawItems = await HttpUtils.Instance.GetStringAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken);
+            if (string.IsNullOrEmpty(rawItems))
+            {
+                logger.ErrorLog($"Failed to get {type} items at {requestUri}");
+                return null;
+            }
+
+            try
+            {
+                return JsonConvert.DeserializeObject<List<T>>(rawItems);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to deserialize {type} items: {e.Message}");
+                return null;
+            }
+        }
+
         public async Task<ContentPage<T>?> GetPageAsync<T>(
             ContentType type,
             int pageSize,
@@ -69,6 +106,10 @@ namespace SRCustomLib
             if (pageIndex <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(pageIndex));
+            }
+            if (!UsesPagedEnvelope(type))
+            {
+                throw new ArgumentException($"{type} does not use a paged envelope", nameof(type));
             }
 
             string query =

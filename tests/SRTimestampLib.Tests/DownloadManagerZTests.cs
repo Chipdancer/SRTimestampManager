@@ -11,6 +11,7 @@ using Xunit;
 namespace SRTimestampLib.Tests
 {
     [Collection("FileUtils")]
+    [Trait("Category", "Network")]
     public sealed class DownloadManagerZTests : IDisposable
     {
         private readonly string _directory;

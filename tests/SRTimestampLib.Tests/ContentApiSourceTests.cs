@@ -9,14 +9,15 @@ using Xunit;
 
 namespace SRTimestampLib.Tests
 {
+    [Trait("Category", "Network")]
     public sealed class ContentApiSourceTests
     {
         private readonly TestLogger _logger = new();
 
         [Theory]
         [InlineData(ContentType.Map, "beatmaps")]
-        [InlineData(ContentType.Stage, "stages")]
-        [InlineData(ContentType.Avatar, "avatars")]
+        [InlineData(ContentType.Stage, "models/stages")]
+        [InlineData(ContentType.Avatar, "models/avatars")]
         [InlineData(ContentType.Playlist, "playlists")]
         public void CollectionAndItemUrls_UseTheContentEndpoint(ContentType type, string segment)
         {
@@ -31,6 +32,24 @@ namespace SRTimestampLib.Tests
         {
             Assert.Throws<ArgumentOutOfRangeException>(
                 () => ContentApiSource.GetEndpointSegment((ContentType)999));
+        }
+
+        [Fact]
+        public async Task GetItemsAsync_ReadsTheBareArrayCollections()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, "[{\"id\":4,\"name\":\"Synthette\",\"published_at\":\"2020-03-17T20:47:50.095Z\"}]");
+            var source = new ContentApiSource(server.BaseUrl);
+
+            var avatars = await source.GetItemsAsync<ContentItem>(
+                ContentType.Avatar,
+                _logger,
+                CancellationToken.None);
+
+            Assert.NotNull(avatars);
+            ContentItem avatar = Assert.Single(avatars!);
+            Assert.Equal(4, avatar.id);
+            Assert.Equal("Synthette", avatar.name);
         }
 
         [Fact]

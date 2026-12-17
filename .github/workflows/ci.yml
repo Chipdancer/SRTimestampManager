@@ -109,6 +109,27 @@ jobs:
         with:
           fail-on-severity: high
 
+  network-mock:
+    name: Network mocks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      # The mock server covers every HTTP path, so this job does not need a live site.
+      - name: Run network mock tests
+        run: dotnet test SRTimestampManager.sln -c Release --filter "Category=Network"
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -133,6 +154,43 @@ jobs:
       - name: Test
         run: dotnet test SRTimestampManager.sln -c Release
 
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Restore
+        run: dotnet restore SRTimestampManager.sln
+
+      - name: Collect coverage
+        run: >-
+          dotnet test SRTimestampManager.sln -c Release --no-restore
+          --coverage --coverage-output coverage.cobertura.xml
+          --coverage-output-format cobertura --results-directory coverage
+
+      - name: Enforce coverage floor
+        run: >-
+          python3 scripts/coverage_summary.py
+          coverage/coverage.cobertura.xml --min-line 43 --min-branch 34
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd1852f4e6c98b5f9c5 # v4.6.2
+        with:
+          name: coverage
+          path: coverage/coverage.cobertura.xml
+
   package:
     name: Package
     runs-on: ubuntu-latest
@@ -150,83 +208,12 @@ jobs:
           cache: true
           cache-dependency-path: Directory.Packages.props
 
+      - name: Test release verifier
+        run: python3 -m unittest scripts/test_verify_release.py
+
       # Same script the release uses, so a naming or packaging mistake fails here first.
       - name: Build release archives
         run: pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 
-      - name: Verify checksums
-        working-directory: dist/release
-        run: sha256sum -c SHA256SUMS.txt
-
-      - name: Verify archive contents and executable bits
-        shell: python
-        run: |
-          import glob
-          import os
-          import zipfile
-
-          failures = []
-          archives = sorted(glob.glob("dist/release/*.zip"))
-          if len(archives) != 5:
-              failures.append(f"expected 5 archives, found {len(archives)}")
-          for path in archives:
-              archive_name = os.path.basename(path)
-              stem = archive_name.split("_v")[0]
-              if not stem.startswith("SynthRiderzManager-"):
-                  failures.append(f"{archive_name}: unexpected archive name")
-                  continue
-              runtime = stem[len("SynthRiderzManager-"):]
-              executables = [
-                  f"SRDownloadAll-{runtime}",
-                  f"SRTimestampFixer-{runtime}",
-                  f"SRTimestampFileGen-{runtime}",
-                  f"SRTimestampFixerFakeTimes-{runtime}",
-                  f"srm-{runtime}",
-              ]
-              if runtime == "win-x64":
-                  executables = [f"{name}.exe" for name in executables]
-              with zipfile.ZipFile(path) as archive:
-                  entries = {info.filename: info for info in archive.infolist()}
-                  if "sr_timestamp_mapping.json" not in entries:
-                      failures.append(f"{archive_name}: missing sr_timestamp_mapping.json")
-                  for executable in executables:
-                      if executable not in entries:
-                          failures.append(f"{archive_name}: missing {executable}")
-                      elif runtime != "win-x64":
-                          mode = entries[executable].external_attr >> 16
-                          if mode & 0o777 != 0o755:
-                              failures.append(f"{archive_name}: {executable} mode is {oct(mode & 0o777)}, want 0o755")
-          if failures:
-              raise SystemExit("\n".join(failures))
-          print(f"checked {len(archives)} archives")
-
-      - name: Smoke-test the packaged Linux CLI
-        shell: python
-        run: |
-          import glob
-          import os
-          import subprocess
-          import tempfile
-          import xml.etree.ElementTree as ET
-          import zipfile
-
-          version = next(
-              element.text
-              for element in ET.parse("Directory.Build.props").getroot().iter("Version")
-              if element.text
-          )
-          archive = glob.glob("dist/release/SynthRiderzManager-linux-x64_*.zip")[0]
-          with tempfile.TemporaryDirectory() as temp:
-              with zipfile.ZipFile(archive) as source:
-                  source.extractall(temp)
-              executable = os.path.join(temp, "srm-linux-x64")
-              os.chmod(executable, 0o755)
-              actual = subprocess.check_output([executable, "--version"], text=True).strip()
-              expected = f"SynthRiderzManager {version}"
-              if actual != expected:
-                  raise SystemExit(f"{actual!r} != {expected!r}")
-              help_text = subprocess.check_output([executable, "--help"], text=True)
-              for command in ("download", "fix", "gen", "fake-times"):
-                  if command not in help_text:
-                      raise SystemExit(f"help is missing {command}")
-              print(actual)
+      - name: Verify release artifacts
+        run: python3 scripts/verify_release.py --directory dist/release

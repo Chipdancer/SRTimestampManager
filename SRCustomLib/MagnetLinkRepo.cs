@@ -19,18 +19,28 @@ namespace SRCustomLib
         /// <summary>
         /// API to retrieve the latest mirror link
         /// </summary>
-        private const string GET_MAGNET_API_URL = "https://synthriderz.com/api/beatmaps/torrent";
+        private const string DEFAULT_MAGNET_API_URL = "https://synthriderz.com/api/beatmaps/torrent";
 
         private readonly ISRLogHandler _logger;
+        private readonly string _magnetApiUrl;
 
         /// <summary>
         /// Where to save the cached magnet file. Used for comparing with new magnet files and avoiding extra work
         /// </summary>
-        private string SongMagnetFilePath = Path.Combine(FileUtils.GetPersistentFolder(), "magnet_songs.txt");
+        private readonly string _songMagnetFilePath;
 
-        public MagnetLinkRepo(ISRLogHandler logger)
+        public MagnetLinkRepo(
+            ISRLogHandler logger,
+            string? magnetApiUrl = null,
+            string? songMagnetFilePath = null)
         {
             _logger = logger;
+            _magnetApiUrl = string.IsNullOrWhiteSpace(magnetApiUrl)
+                ? DEFAULT_MAGNET_API_URL
+                : magnetApiUrl;
+            _songMagnetFilePath = string.IsNullOrWhiteSpace(songMagnetFilePath)
+                ? Path.Combine(FileUtils.GetPersistentFolder(), "magnet_songs.txt")
+                : songMagnetFilePath;
         }
 
         /// <summary>
@@ -39,7 +49,7 @@ namespace SRCustomLib
         /// <returns></returns>
         public async Task<MagnetLink?> TryGetMagnetLinkAsync()
         {
-            MagnetLinkInfo? remoteMagnetInfo = await GetMagnetLinkFromUrl(GET_MAGNET_API_URL, TimeSpan.FromSeconds(120));
+            MagnetLinkInfo? remoteMagnetInfo = await GetMagnetLinkFromUrl(_magnetApiUrl, TimeSpan.FromSeconds(120));
             string rawRemoteMagnet = remoteMagnetInfo?.magnet_uri ?? "";
 
             MagnetLink? remoteMagnet = null;
@@ -65,7 +75,7 @@ namespace SRCustomLib
                     // Assume the online link is newer; invalidate the cached .torrent
                     FileUtils.DeleteFile(FileUtils.CachedTorrentFile, _logger);
 
-                    await FileUtils.WriteToFile(rawRemoteMagnet!, SongMagnetFilePath, _logger);
+                    await FileUtils.WriteToFile(rawRemoteMagnet!, _songMagnetFilePath, _logger);
 
                     return remoteMagnet;
                 }
@@ -74,7 +84,7 @@ namespace SRCustomLib
             {
                 // First time! Cache for later comparison
                 _logger.DebugLog("Caching magnet link");
-                await FileUtils.WriteToFile(rawRemoteMagnet!, SongMagnetFilePath, _logger);
+                await FileUtils.WriteToFile(rawRemoteMagnet!, _songMagnetFilePath, _logger);
 
                 // In case this is updating from the version that cached the torrent but didn't save the magnet file,
                 // make sure the torrent file gets updated
@@ -123,10 +133,10 @@ namespace SRCustomLib
             currentMagnet = default;
             rawLink = null;
 
-            if (!File.Exists(SongMagnetFilePath))
+            if (!File.Exists(_songMagnetFilePath))
                 return false;
 
-            rawLink = File.ReadAllText(SongMagnetFilePath);
+            rawLink = File.ReadAllText(_songMagnetFilePath);
             return MagnetLink.TryParse(rawLink, out currentMagnet);
         }
     }

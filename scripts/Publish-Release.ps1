@@ -319,6 +319,22 @@ try {
 
     Write-ReleaseNotes -ReleaseTag $releaseTag -TagExists $tagExists -AssetNames $assetNames
 
+    # Verify before uploading. The Linux smoke test only runs where the archive can run.
+    $python = Get-Command 'python3' -ErrorAction SilentlyContinue
+    if (-not $python) {
+        $python = Get-Command 'python' -ErrorAction SilentlyContinue
+    }
+    if ($python) {
+        $verifyArguments = @('scripts/verify_release.py', '--directory', $OutputDirectory)
+        if (-not $IsLinux) {
+            $verifyArguments += '--skip-smoke-test'
+        }
+        Invoke-CheckedCommand -Command $python.Source -Arguments $verifyArguments
+    }
+    else {
+        Write-Warning 'Python was not found; skipping release artifact verification.'
+    }
+
     if ($BuildOnly) {
         Write-Host "Built $($assetFiles.Count) archives in $OutputDirectory"
         Write-Host "Checksums: $checksumsPath"

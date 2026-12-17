@@ -145,6 +145,11 @@ dist/
 TestResults/
 *.trx
 coverage*
+!scripts/coverage_summary.py
+
+# Python bytecode
+__pycache__/
+*.pyc
 .dotnet/
 
 # Agent workspace state
