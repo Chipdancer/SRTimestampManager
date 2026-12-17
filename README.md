@@ -9,6 +9,7 @@ srm download [options]     # download beatmaps, stages, avatars, or playlists
 srm fix [directory]        # apply saved timestamp corrections
 srm gen                    # generate sr_timestamp_mapping.json
 srm fake-times [directory] # assign ordered timestamps from beatmap IDs
+srm policy [command]       # inspect or edit download policy
 srm --version
 ```
 
@@ -57,6 +58,29 @@ srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
 
 Content downloads use the bare-array Synthriderz collections (`/api/models/stages`, `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless `--all` (or the matching `--all-stages`, `--all-avatars`, or `--all-playlists`) is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars` folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved into place only after the download completes. A response filename is reduced to a safe basename, and unsupported extensions are rejected.
 
+### Download policy
+
+```text
+srm policy show
+srm policy block uploader <id> [--username <name>] [--types maps,stages,avatars,playlists] [--reason <text>]
+srm policy unblock uploader <id> [--types <list>]
+srm policy block content <map|stage|avatar|playlist>:<id> [--reason <text>]
+srm policy unblock content <map|stage|avatar|playlist>:<id>
+srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
+                [--min-rating <0-1>] [--max-downvote-ratio <percent>]
+```
+
+Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by content type, so blocking a mapper for maps does not block their stages or avatars. Content blocks identify one item by type and site ID. Thresholds are optional; `none` disables one. Rating uses the site's `0` to `1` value.
+
+Normal downloads skip blocked content and report every reason:
+
+```text
+Skipped by policy: map 342: downvote ratio 22% (11/50)
+Skipped by policy: map 999: uploader blocked (user 4958)
+```
+
+`--all-beatmaps`, `--all`, `--all-stages`, `--all-avatars`, and `--all-playlists` are brute-force modes. They download blocked content but report what would have failed. For one normal run, `--allow-uploader <id>` or `--allow-content <type>:<id>` overrides a specific block, while `--override-policy --reason "text"` bypasses policy. Overrides do not disable integrity, path, platform, or partial-file safety checks.
+
 Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
 ### Download selection
@@ -71,6 +95,9 @@ Normal output reports progress for installed beatmap and SynthDB marker scans, t
 | `--ignore-drafts` | Skip downloaded filenames beginning with `DRAFT-` during an all-beatmaps scan. |
 | `--skip-converts` | Exclude Beat Saber conversions. |
 | `--skip-automapper` | Exclude Automapper maps. |
+| `--allow-uploader <id>` | Allow one blocked uploader for this run. |
+| `--allow-content <type>:<id>` | Allow one blocked content item for this run. |
+| `--override-policy --reason "text"` | Bypass policy for this run and record why. |
 
 Missing IDs are cached locally to avoid probing the same gaps on later runs. The cache is bounded by the latest published ID. ID probing can find unpublished drafts when their download endpoint is available. The live scan status reports published, unpublished, draft, installed, filtered, missing, unclassified, and failed maps.
 
@@ -100,7 +127,7 @@ Downloaded files are reconciled against installed content to avoid repeatedly do
 | `--archive-duplicate-drafts` | For `--all-beatmaps`, explicitly archive drafts that match a published map. This is the default behavior. |
 | `--delete-duplicate-drafts` | For `--all-beatmaps`, delete matching drafts after reporting them. |
 | `--type <stage\|avatar\|playlist>` | Download a non-map content type instead of beatmaps. |
-| `--all`, `--all-stages`, `--all-avatars`, `--all-playlists` | With `--type`, include unpublished items. |
+| `--all`, `--all-stages`, `--all-avatars`, `--all-playlists` | With `--type`, include unpublished items and bypass policy. |
 | `--verbose` | Show detailed processing, request, database, and summary diagnostics. |
 | `--help`, `-h`, `/?` | Show command usage and options. |
 
@@ -108,7 +135,7 @@ In `--summary`, the highest filename version in `CustomSongs` is marked `Current
 
 SynthDB timestamps use the API's published, updated, created, or uploaded time when available. Otherwise, SRDownloadAll uses the newest valid non-metadata entry timestamp from the `.synth` archive, cached by file size and modification time. Existing timestamps are changed only when their value differs.
 
-On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`; it also gets UNPUBLISHED only when the API confirms the ID is missing. For non-DRAFT filenames, unpublished markers use cached API publication status, confirmed-missing API results, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` or confirmed 404/Gone qualifies. `--summary` uses cached data without requests by default, while `--summary --force` rechecks cached unpublished, DRAFT, and `UNPUBLISHED`-folder IDs. Confirmed API availability and absence are cached in `SRQD_local.db`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(UNPUBLISHED DRAFT 12308 v3 Automapper Beat Saber Convert)`. When the marker set changes, existing known markers are removed before the combined marker is added; unchanged markers leave the song name untouched. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current or cached API status. The marker cache in `SRQD_local.db` is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. `--summary --dry-run` skips all SynthDB updates.
+On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`; it also gets UNPUBLISHED only when the API confirms the ID is missing. For non-DRAFT filenames, unpublished markers use cached API publication status, confirmed-missing API results, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` or confirmed 404/Gone qualifies. `--summary` uses cached data without requests by default, while `--summary --force` rechecks cached unpublished, DRAFT, and `UNPUBLISHED`-folder IDs. Confirmed API availability and absence are cached in `SRQD_local.db`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(UNPUBLISHED DRAFT 12308 v3 Automapper Beat Saber Convert)`. When the marker set changes, existing known markers are removed before the combined marker is added; unchanged markers leave the song name untouched. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current or cached API status; once a source confirms either flag, a sparse fallback response cannot clear it. The marker cache in `SRQD_local.db` is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. `--summary --dry-run` skips all SynthDB updates.
 
 Examples:
 
@@ -119,6 +146,9 @@ srm download --all-beatmaps --start-id 5000 --end-id 6000 --ignore-drafts
 srm download --summary --dry-run --verbose
 srm download --type stage --dry-run
 srm download --type playlist --all
+srm policy block uploader 4958 --types maps --reason "broken maps"
+srm download --allow-uploader 4958
+srm download --override-policy --reason "manual review"
 ```
 
 ## Fix (`srm fix` / `SRTimestampFixer`)

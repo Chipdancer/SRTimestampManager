@@ -17,9 +17,11 @@ internal static class ContentCommand
         string? typeText = null;
         string? synthDir = null;
         bool includeUnpublished = false;
+        bool bypassPolicy = false;
         bool dryRun = false;
         bool verbose = false;
         bool invalidArguments = false;
+        var policyOptions = new DownloadPolicyOptions();
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
@@ -48,6 +50,16 @@ internal static class ContentCommand
                      arg.Equals("--all-playlists", StringComparison.OrdinalIgnoreCase))
             {
                 includeUnpublished = true;
+                bypassPolicy = true;
+            }
+            else if (DownloadPolicyArguments.TryConsume(args, ref i, policyOptions, out string? policyError))
+            {
+                if (policyError != null)
+                {
+                    Console.Error.WriteLine(policyError);
+                    invalidArguments = true;
+                    break;
+                }
             }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
@@ -70,7 +82,8 @@ internal static class ContentCommand
 
         if (invalidArguments ||
             typeText == null ||
-            !TryParseContentType(typeText, out ContentType contentType))
+            !TryParseContentType(typeText, out ContentType contentType) ||
+            !DownloadPolicyArguments.IsValid(policyOptions))
         {
             Console.Error.WriteLine("Invalid arguments.");
             PrintHelp();
@@ -103,24 +116,31 @@ internal static class ContentCommand
         }
 
         using var cancellation = ConsoleCancellationScope.Create();
-        var manager = new ContentDownloadManager(logger);
+        DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
+        var manager = new ContentDownloadManager(
+            logger,
+            downloadPolicy: new DownloadPolicy(policyStore.Settings),
+            policyOptions: policyOptions);
         ContentDownloadResult result = await manager.DownloadAsync(
             contentType,
             includeUnpublished,
             dryRun,
-            cancellation.Token);
+            cancellation.Token,
+            bypassPolicy: bypassPolicy);
 
         if (dryRun)
         {
             Console.WriteLine(
                 $"Dry run: {result.Found} {contentType} item(s); " +
-                $"{result.Planned} would be downloaded; {result.Skipped} unpublished skipped.");
+                $"{result.Planned} would be downloaded; {result.Skipped} unpublished skipped; " +
+                $"{result.PolicySkipped} policy skipped.");
         }
         else
         {
             Console.WriteLine(
                 $"Downloaded {result.Downloaded} of {result.Found} {contentType} item(s); " +
-                $"{result.Failed} failed; {result.Skipped} unpublished skipped.");
+                $"{result.Failed} failed; {result.Skipped} unpublished skipped; " +
+                $"{result.PolicySkipped} policy skipped.");
         }
         return result.Success ? 0 : 1;
     }
@@ -171,9 +191,13 @@ internal static class ContentCommand
         Console.WriteLine();
         Console.WriteLine("Options");
         Console.WriteLine("  --all, --all-stages, --all-avatars, --all-playlists");
-        Console.WriteLine("      Include unpublished items. The default downloads published items only.");
+        Console.WriteLine("      Include unpublished items and bypass policy. The default downloads published items only.");
         Console.WriteLine("  --dry-run");
         Console.WriteLine("      List what would be downloaded without writing files.");
+        Console.WriteLine("  --allow-uploader <id> [--types <list>], --allow-content <type>:<id>");
+        Console.WriteLine("      Allow one blocked uploader or content item for this run.");
+        Console.WriteLine("  --override-policy --reason \"text\"");
+        Console.WriteLine("      Bypass policy for this run and record why.");
         Console.WriteLine("  --verbose");
         Console.WriteLine("      Show request and file details.");
         Console.WriteLine("  [directory]");

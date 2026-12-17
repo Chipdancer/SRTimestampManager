@@ -23,7 +23,7 @@ live in `docs/testing.md`.
 | D09 | A vote identity can own many local file hashes | Fixed |
 | D10 | Mapper cache uses bucketed history | Fixed |
 | D11 | Uploader block list is local and content-type scoped | Fixed |
-| D12 | Download policy decisions report explicit reasons | Fixed |
+| D12 | Download policy decisions report explicit reasons | Partial |
 | D13 | Brute-force modes bypass policy but not safety checks | Fixed |
 | D14 | “Removed” means the whole item is gone, not one version | Fixed |
 | D15 | Partial downloads are never registered as variants | Fixed |
@@ -359,6 +359,11 @@ Normal downloads apply configured policy, including:
 Every skip or rejection reports an explicit reason. The exact thresholds are configuration,
 not hardcoded product constants.
 
+Implemented: uploader blocks (scoped by content type), content blocks, downvote ratio,
+minimum upvotes, minimum vote difference, minimum downloads, and minimum rating. The
+settings and blocks live in `<persistent>/SRQD_policy.json` and are managed with
+`srm policy`. Star/hot mapper rules remain pending until the mapper cache is available.
+
 ### D13 — Brute force and overrides
 
 Brute-force modes exist for every content type:
@@ -382,11 +387,14 @@ download policy but still enforces integrity and safety:
 While bypassing policy, report what would have failed:
 
 ```text
-Would have failed policy:
-  map 342: downvote ratio 22% (11/50)
-  map 999: uploader blocked
-  map 123: below minimum rating
+Would have failed policy: map 342: downvote ratio 22% (11/50)
+Would have failed policy: map 999: uploader blocked (user 4958)
+Would have failed policy: map 123: below minimum rating
 ```
+
+This is implemented for `--all-beatmaps` and for the content `--all` modes. Normal map
+and content downloads apply the same evaluator and skip with `Skipped by policy: ...`
+reasons.
 
 Explicit overrides for normal downloads:
 
@@ -397,7 +405,8 @@ srm download --override-policy --reason "..."
 ```
 
 Overrides are recorded with the decision so a later report can explain why content was
-allowed.
+allowed. `srm policy show` currently reports the configured blocks and thresholds; vote
+and mapper history reports are part of the remaining vote/mapper cache work.
 
 ## 4. Paths and storage
 
@@ -876,6 +885,8 @@ change desktop storage paths without a migration that preserves existing data.
 - Byte-identical archived copies are removed only when a same-named copy exists in
   `CustomSongs`.
 - Song markers use current or cached API state.
+- Beat Saber Convert and Automapper are immutable. A confirmed true value is preserved
+  when a fallback API omits or reports a sparse false value, so markers do not disappear.
 - Known markers are replaced as a combined suffix rather than appended repeatedly.
 - Maps without a `TracksCache` row are not inserted into SynthDB.
 
@@ -1021,10 +1032,8 @@ Quest and Desktop applications.
 
 Remaining P1 product work:
 
-- uploader block list;
 - vote and mapper cache with bucketed history;
-- vote, mapper, and block-list reports;
-- download thresholds and policy reasons;
+- vote and mapper reports, plus star/hot mapper policy rules;
 - unified timestamp model, schema versions, and migrations.
 
 Remaining P2 work:

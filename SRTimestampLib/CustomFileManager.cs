@@ -72,6 +72,9 @@ namespace SRTimestampLib
         public bool SkipBeatSaberConvert { get; set; }
         public bool SkipAutomapper { get; set; }
         public bool DryRun { get; set; }
+        public DownloadPolicy? DownloadPolicy { get; set; }
+        public DownloadPolicyOptions DownloadPolicyOptions { get; set; } = new();
+        public bool BypassDownloadPolicy { get; set; }
 
         private readonly string MAP_EXTENSION = ".synth";
         private readonly HashSet<string> STAGE_EXTENSIONS = new()
@@ -92,10 +95,19 @@ namespace SRTimestampLib
         {
             foreach (var map in maps)
             {
-                if (map.id > 0)
+                if (map.id <= 0)
                 {
-                    _apiMapMetadata[map.id] = map;
+                    continue;
                 }
+
+                if (_apiMapMetadata.TryGetValue(map.id, out MapItem? existing))
+                {
+                    // Fallback APIs may omit immutable type flags. Never let a sparse
+                    // response clear a flag that another source already confirmed.
+                    map.beat_saber_convert |= existing.beat_saber_convert;
+                    map.automapper |= existing.automapper;
+                }
+                _apiMapMetadata[map.id] = map;
             }
         }
 
@@ -132,6 +144,80 @@ namespace SRTimestampLib
         public bool ShouldSkipMap(bool beatSaberConvert, bool automapper) =>
             (SkipBeatSaberConvert && beatSaberConvert) ||
             (SkipAutomapper && automapper);
+
+        public bool ShouldSkipByPolicy(MapItem map, bool bypassPolicy = false)
+        {
+            if (DownloadPolicy == null)
+            {
+                return false;
+            }
+
+            PolicyDecision decision = DownloadPolicy.Evaluate(
+                map,
+                ContentType.Map,
+                bypassPolicy ? DownloadPolicyOptions.WithoutBypass() : DownloadPolicyOptions);
+            if (bypassPolicy)
+            {
+                if (decision.Reasons.Count > 0)
+                {
+                    DownloadPolicy.LogReasons(
+                        logger,
+                        ContentType.Map,
+                        map.id,
+                        decision.Reasons,
+                        "Would have failed policy");
+                }
+                return false;
+            }
+
+            if (decision.Bypassed)
+            {
+                if (decision.Reasons.Count > 0)
+                {
+                    DownloadPolicy.LogReasons(
+                        logger,
+                        ContentType.Map,
+                        map.id,
+                        decision.Reasons,
+                        "Policy overridden");
+                }
+                return false;
+            }
+
+            if (!decision.Allowed)
+            {
+                DownloadPolicy.LogReasons(
+                    logger,
+                    ContentType.Map,
+                    map.id,
+                    decision.Reasons,
+                    "Skipped by policy");
+                return true;
+            }
+            return false;
+        }
+
+        public void ReportWouldFailPolicy(MapItem map)
+        {
+            if (DownloadPolicy == null)
+            {
+                return;
+            }
+
+            PolicyDecision decision = DownloadPolicy.Evaluate(
+                map,
+                ContentType.Map,
+                DownloadPolicyOptions.WithoutBypass());
+            if (decision.Reasons.Count > 0)
+            {
+                DownloadPolicy.LogReasons(
+                    logger,
+                    ContentType.Map,
+                    map.id,
+                    decision.Reasons,
+                    "Would have failed policy");
+            }
+        }
 
         public async Task Initialize(CancellationToken cancellationToken = default)
         {
@@ -252,7 +338,9 @@ namespace SRTimestampLib
             var mapsToDownload = new List<MapItem>();
             foreach (var mapItem in maps)
             {
-                if (ShouldSkipMap(mapItem) || string.IsNullOrEmpty(mapItem.hash))
+                if (ShouldSkipMap(mapItem) ||
+                    string.IsNullOrEmpty(mapItem.hash) ||
+                    ShouldSkipByPolicy(mapItem, BypassDownloadPolicy))
                 {
                     continue;
                 }

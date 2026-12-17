@@ -18,7 +18,8 @@ namespace SRCustomLib
         int Downloaded,
         int Failed,
         int Skipped,
-        int Planned);
+        int Planned,
+        int PolicySkipped);
 
     /// <summary>
     /// Downloads stages, avatars, and playlists from their bare-array API collections.
@@ -38,11 +39,19 @@ namespace SRCustomLib
 
         private readonly ContentApiSource _contentApiSource;
         private readonly ISRLogHandler _logger;
+        private readonly DownloadPolicy? _downloadPolicy;
+        private readonly DownloadPolicyOptions _policyOptions;
 
-        public ContentDownloadManager(ISRLogHandler logger, ContentApiSource? contentApiSource = null)
+        public ContentDownloadManager(
+            ISRLogHandler logger,
+            ContentApiSource? contentApiSource = null,
+            DownloadPolicy? downloadPolicy = null,
+            DownloadPolicyOptions? policyOptions = null)
         {
             _logger = logger;
             _contentApiSource = contentApiSource ?? new ContentApiSource();
+            _downloadPolicy = downloadPolicy;
+            _policyOptions = policyOptions ?? new DownloadPolicyOptions();
         }
 
         public async Task<ContentDownloadResult> DownloadAsync(
@@ -50,7 +59,8 @@ namespace SRCustomLib
             bool includeUnpublished,
             bool dryRun,
             CancellationToken cancellationToken,
-            int timeoutSec = 60)
+            int timeoutSec = 60,
+            bool bypassPolicy = false)
         {
             if (type == ContentType.Map)
             {
@@ -64,7 +74,7 @@ namespace SRCustomLib
                 timeoutSec);
             if (items == null)
             {
-                return new ContentDownloadResult(false, 0, 0, 1, 0, 0);
+                return new ContentDownloadResult(false, 0, 0, 1, 0, 0, 0);
             }
 
             var eligible = items
@@ -80,9 +90,50 @@ namespace SRCustomLib
             int downloaded = 0;
             int failed = 0;
             int planned = 0;
+            int policySkipped = 0;
             foreach (ContentItem item in eligible)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (_downloadPolicy != null)
+                {
+                    PolicyDecision decision = _downloadPolicy.Evaluate(item, type, _policyOptions);
+                    if (bypassPolicy)
+                    {
+                        if (decision.Reasons.Count > 0)
+                        {
+                            DownloadPolicy.LogReasons(
+                                _logger,
+                                type,
+                                item.id,
+                                decision.Reasons,
+                                "Would have failed policy");
+                        }
+                    }
+                    else if (decision.Bypassed)
+                    {
+                        if (decision.Reasons.Count > 0)
+                        {
+                            DownloadPolicy.LogReasons(
+                                _logger,
+                                type,
+                                item.id,
+                                decision.Reasons,
+                                "Policy overridden");
+                        }
+                    }
+                    else if (!decision.Allowed)
+                    {
+                        DownloadPolicy.LogReasons(
+                            _logger,
+                            type,
+                            item.id,
+                            decision.Reasons,
+                            "Skipped by policy");
+                        policySkipped++;
+                        continue;
+                    }
+                }
+
                 Uri? downloadUri = GetDownloadUri(type, item);
                 if (downloadUri == null)
                 {
@@ -167,7 +218,8 @@ namespace SRCustomLib
                 downloaded,
                 failed,
                 skipped,
-                planned);
+                planned,
+                policySkipped);
         }
 
         public static string GetTargetDirectory(ContentType type) => type switch

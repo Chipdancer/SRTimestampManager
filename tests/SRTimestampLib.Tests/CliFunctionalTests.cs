@@ -106,6 +106,85 @@ namespace SRTimestampLib.Tests
             Assert.Contains("srm download", capture.Out);
         }
 
+
+        [Fact]
+        public async Task Srm_PolicyCommandsManageTheLocalFileWithoutNetwork()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
+            Assert.Contains("Policy file", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "block", "uploader", "7",
+                "--types", "maps,stages",
+                "--reason", "test block",
+            }));
+            Assert.Contains("Blocked uploader 7", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
+            Assert.Contains("user 7", capture.Out);
+            Assert.Contains("types: map, stage", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "block", "content", "map:342", "--reason", "broken",
+            }));
+            Assert.Contains("Blocked map:342", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "unblock", "uploader", "7" }));
+            Assert.Contains("Unblocked uploader 7", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "unblock", "content", "map:342" }));
+            Assert.Contains("Unblocked map:342", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_PolicyAndDownloadOverridesRejectBadArgumentsWithoutNetwork()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "--help" }));
+            Assert.Contains("srm policy show", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "block", "uploader", "nope" }));
+            Assert.Contains("positive site user ID", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "block", "content", "bad" }));
+            Assert.Contains("map|stage|avatar|playlist", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "set", "--min-upvotes", "-1" }));
+            Assert.Contains("non-negative", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--override-policy" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--allow-uploader", "0" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--allow-content", "bad" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "download", "--type", "stage", "--override-policy",
+            }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+        }
+
         [Fact]
         public async Task SRDownloadAll_HelpAndInvalidArgumentsReturnWithoutNetwork()
         {

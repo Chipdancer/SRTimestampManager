@@ -142,15 +142,42 @@ namespace SRCustomLib
             }
 
             logger.DebugLog($"Prefetching metadata for {pending.Count} installed beatmap(s)...");
-            for (int offset = 0; offset < pending.Count; offset += PARALLEL_DOWNLOAD_LIMIT)
+            int completed = 0;
+            DateTime lastReport = DateTime.MinValue;
+            void ReportPrefetchProgress(bool force = false)
             {
-                if (cancellationToken.IsCancellationRequested)
+                if (!force &&
+                    completed < pending.Count &&
+                    (DateTime.UtcNow - lastReport).TotalSeconds < 1)
                 {
                     return;
                 }
 
-                var batch = pending.Skip(offset).Take(PARALLEL_DOWNLOAD_LIMIT);
-                await Task.WhenAll(batch.Select(id => LookupMapAvailability(id, cancellationToken)));
+                LogProgress($"Prefetching metadata: {completed}/{pending.Count} installed beatmap(s)", 0);
+                LogProgress($"Cached map metadata: {_mapsByIdCache.Count}", 1);
+                lastReport = DateTime.UtcNow;
+            }
+
+            ReportPrefetchProgress(force: true);
+            try
+            {
+                for (int offset = 0; offset < pending.Count; offset += PARALLEL_DOWNLOAD_LIMIT)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    var batch = pending.Skip(offset).Take(PARALLEL_DOWNLOAD_LIMIT).ToList();
+                    await Task.WhenAll(batch.Select(id => LookupMapAvailability(id, cancellationToken)));
+                    completed += batch.Count;
+                    ReportPrefetchProgress();
+                }
+            }
+            finally
+            {
+                ReportPrefetchProgress(force: true);
+                CompleteProgressLog();
             }
         }
 
@@ -212,10 +239,17 @@ namespace SRCustomLib
             var mapList = maps.ToList();
             foreach (var map in mapList)
             {
-                if (map.id > 0)
+                if (map.id <= 0)
                 {
-                    _mapsByIdCache[map.id] = map;
+                    continue;
                 }
+
+                if (_mapsByIdCache.TryGetValue(map.id, out MapItem? existing))
+                {
+                    map.beat_saber_convert |= existing.beat_saber_convert;
+                    map.automapper |= existing.automapper;
+                }
+                _mapsByIdCache[map.id] = map;
             }
             customFileManager.CacheApiMapMetadata(mapList);
         }
@@ -1017,6 +1051,17 @@ namespace SRCustomLib
                     {
                         return new IdDownloadResult(IdDownloadStatus.Filtered);
                     }
+                    if (dryRunMap != null)
+                    {
+                        if (customFileManager.BypassDownloadPolicy)
+                        {
+                            customFileManager.ReportWouldFailPolicy(dryRunMap);
+                        }
+                        else if (customFileManager.ShouldSkipByPolicy(dryRunMap))
+                        {
+                            return new IdDownloadResult(IdDownloadStatus.Filtered);
+                        }
+                    }
 
                     return new IdDownloadResult(
                         IdDownloadStatus.Planned,
@@ -1063,6 +1108,17 @@ namespace SRCustomLib
                     (map != null && customFileManager.ShouldSkipMap(map)))
                 {
                     return new IdDownloadResult(IdDownloadStatus.Filtered);
+                }
+                if (map != null)
+                {
+                    if (customFileManager.BypassDownloadPolicy)
+                    {
+                        customFileManager.ReportWouldFailPolicy(map);
+                    }
+                    else if (customFileManager.ShouldSkipByPolicy(map))
+                    {
+                        return new IdDownloadResult(IdDownloadStatus.Filtered);
+                    }
                 }
 
                 if (!await InstallDownloadedMap(tempPath, fileName, map, supersededMapPaths))
@@ -2023,16 +2079,12 @@ namespace SRCustomLib
                     // Every so often for bulk downloads, save the database
                     if (count % 100 == 0)
                     {
-                        logger.DebugLog("Stopping new queued downloads...");
                         while (downloadTasks.Count > 0)
                         {
                             await CompleteOldestDownload();
                         }
 
-                        logger.DebugLog("Saving current state to db...");
                         await customFileManager.db.Save();
-
-                        logger.DebugLog("Resuming...");
                     }
                 }
 
@@ -2100,7 +2152,8 @@ namespace SRCustomLib
         /// <returns></returns>
         public async Task<bool> DownloadMap(MapItem map, string destDir, CancellationToken cancellationToken = default)
         {
-            if (customFileManager.ShouldSkipMap(map))
+            if (customFileManager.ShouldSkipMap(map) ||
+                customFileManager.ShouldSkipByPolicy(map, customFileManager.BypassDownloadPolicy))
             {
                 return false;
             }

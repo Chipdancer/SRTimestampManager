@@ -181,5 +181,24 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(new[] { 1, 2 }, filtered.Select(map => map.id));
         }
+
+        [Fact]
+        public void CacheApiMapMetadata_PreservesConfirmedTypeFlags()
+        {
+            var manager = new CustomFileManager(_logger);
+            manager.CacheApiMapMetadata(new[]
+            {
+                new MapItem { id = 7, hash = "hash", beat_saber_convert = true, automapper = true },
+            });
+
+            manager.CacheApiMapMetadata(new[]
+            {
+                new MapItem { id = 7, hash = "hash", beat_saber_convert = false, automapper = false },
+            });
+
+            MapItem cached = Assert.Single(manager.GetCachedApiMapMetadata());
+            Assert.True(cached.beat_saber_convert);
+            Assert.True(cached.automapper);
+        }
     }
 }

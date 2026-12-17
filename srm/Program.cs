@@ -50,6 +50,8 @@ internal static class Program
             case "fake":
                 await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(commandArgs);
                 return 0;
+            case "policy":
+                return await PolicyCommand.RunAsync(commandArgs);
             default:
                 Console.Error.WriteLine($"Unknown command: {args[0]}");
                 if (Directory.Exists(args[0]))
@@ -90,7 +92,8 @@ internal static class Program
         arg.Equals("gen", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("generate", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("fake-times", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("fake", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("fake", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("policy", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsHelp(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
@@ -118,6 +121,7 @@ internal static class Program
         Console.WriteLine("  fix [directory]      Apply saved timestamp corrections (legacy: SRTimestampFixer).");
         Console.WriteLine("  gen                  Generate sr_timestamp_mapping.json (legacy: SRTimestampFileGen).");
         Console.WriteLine("  fake-times [dir]     Assign ordered timestamps from beatmap IDs (legacy: SRTimestampFixerFakeTimes).");
+        Console.WriteLine("  policy               Inspect or edit uploader/content blocks and download thresholds.");
         Console.WriteLine();
         Console.WriteLine("Run 'srm <command> --help' for command-specific options.");
         Console.WriteLine("The legacy executables remain available with their original names and arguments.");

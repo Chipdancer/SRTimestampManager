@@ -218,6 +218,61 @@ namespace SRTimestampLib.Tests
             Assert.Equal(1, result.Failed);
         }
 
+
+        [Fact]
+        public async Task DownloadAsync_SkipsBlockedUploaders()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":10,"published":true,"filename_original":"blocked.stage","download_url":"/api/models/stages/10/download","user":{"id":7,"username":"uploader"}}]
+                """);
+            var settings = new DownloadPolicySettings();
+            settings.BlockedUploaders.Add(new UploaderBlockEntry { UserId = 7 });
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                new DownloadPolicy(settings));
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal(1, result.PolicySkipped);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, server.RequestCount);
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("Skipped by policy"));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_BypassPolicyReportsAndDownloads()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":11,"published":true,"filename_original":"blocked.stage","download_url":"/api/models/stages/11/download","user":{"id":7,"username":"uploader"}}]
+                """);
+            server.Enqueue(200, "stage");
+            var settings = new DownloadPolicySettings();
+            settings.BlockedUploaders.Add(new UploaderBlockEntry { UserId = 7 });
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                new DownloadPolicy(settings));
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                bypassPolicy: true);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Downloaded);
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("Would have failed policy"));
+        }
+
         [Fact]
         public async Task DownloadAsync_RejectsMaps()
         {

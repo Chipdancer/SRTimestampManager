@@ -102,6 +102,40 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_KeepsConfirmedTypeMarkers()
+        {
+            string mapPath = CreateMap("47-song.synth", 47, "hash-47");
+            CreateSynthDb("47-song.synth", "hash-47", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(47, "hash-47", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: true,
+                automapper: true);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 47,
+                        hash = "hash-47",
+                        filename = "47-song.synth",
+                        title = "Song",
+                        published = true,
+                        beat_saber_convert = false,
+                        automapper = false
+                    }
+                });
+
+            Assert.Equal("Song (Automapper Beat Saber Convert)", ReadSongName());
+            MapZMetadata map = manager.db.GetFromPath(mapPath)!;
+            Assert.True(map.BeatSaberConvert);
+            Assert.True(map.Automapper);
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_DryRunDoesNotWrite()
         {
             string mapPath = CreateMap("45-song.synth", 45, "hash-45");

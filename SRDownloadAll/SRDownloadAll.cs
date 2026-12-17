@@ -43,6 +43,7 @@ public class SRDownloadAll
         int endId = 0;
         string? synthDir = null;
         bool invalidArguments = false;
+        var policyOptions = new DownloadPolicyOptions();
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -97,6 +98,15 @@ public class SRDownloadAll
             {
                 verbose = true;
             }
+            else if (DownloadPolicyArguments.TryConsume(args, ref i, policyOptions, out string? policyError))
+            {
+                if (policyError != null)
+                {
+                    WriteError(policyError);
+                    invalidArguments = true;
+                    break;
+                }
+            }
             else if (IsPublishedMapPeriodOption(arg))
             {
                 if (publishedMapPeriod != null)
@@ -140,6 +150,8 @@ public class SRDownloadAll
             (hasStartId && hasEndId && endId < startId) ||
             (forceSummaryRefresh && !summary) ||
             (publishedMapPeriod != null && downloadAllBeatmaps) ||
+            !DownloadPolicyArguments.IsValid(policyOptions) ||
+            (summary && policyOptions.HasOverrides) ||
             (summary && (downloadAllBeatmaps || ignoreDrafts || archiveOptionSpecified || forceProbe ||
                          skipBeatSaberConvert || skipAutomapper || hasStartId || hasEndId ||
                          publishedMapPeriod != null || updateExistingTimestamps)) ||
@@ -185,6 +197,10 @@ public class SRDownloadAll
         customFileManager.SkipBeatSaberConvert = skipBeatSaberConvert;
         customFileManager.SkipAutomapper = skipAutomapper;
         customFileManager.DryRun = dryRun;
+        DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
+        customFileManager.DownloadPolicy = new DownloadPolicy(policyStore.Settings);
+        customFileManager.DownloadPolicyOptions = policyOptions;
+        customFileManager.BypassDownloadPolicy = downloadAllBeatmaps;
         using var cancellation = ConsoleCancellationScope.Create();
         var cancellationToken = cancellation.Token;
 
@@ -466,6 +482,17 @@ public class SRDownloadAll
         WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts skips DRAFT- files.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
+        Console.WriteLine();
+
+        ConsoleOutput.WriteLine("Policy", ConsoleColor.Cyan);
+        WriteHelpLine("--allow-uploader <id> [--types <list>]");
+        WriteHelpLine("  Allow one blocked uploader for this run, optionally for selected content types.");
+        WriteHelpLine("--allow-content <map|stage|avatar|playlist>:<id>");
+        WriteHelpLine("  Allow one blocked content item for this run.");
+        WriteHelpLine("--override-policy --reason \"text\"");
+        WriteHelpLine("  Bypass policy for this run and record why.");
+        WriteHelpLine("--all-beatmaps bypasses policy but reports items that would have failed.");
+        WriteHelpLine("Manage persistent blocks and thresholds with 'srm policy'.");
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Content downloads", ConsoleColor.Cyan);

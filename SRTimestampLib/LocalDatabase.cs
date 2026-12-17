@@ -94,6 +94,9 @@ namespace SRTimestampLib
         private readonly SemaphoreSlim _saveGate = new(1, 1);
 
         [JsonIgnore]
+        private DateTime _lastSaveLogUtc = DateTime.MinValue;
+
+        [JsonIgnore]
         private readonly string? _databasePath;
 
         [JsonIgnore]
@@ -155,19 +158,27 @@ namespace SRTimestampLib
         {
             lock (_sync)
             {
-                if (!localMapPathLookup.TryGetValue(filePath, out var mapMeta) ||
-                    (mapMeta.HasApiStatus &&
-                     mapMeta.Published == published &&
-                     mapMeta.BeatSaberConvert == beatSaberConvert &&
-                     mapMeta.Automapper == automapper))
+                if (!localMapPathLookup.TryGetValue(filePath, out var mapMeta))
+                {
+                    return false;
+                }
+
+                // Beat Saber convert and automapper are immutable map properties. Some
+                // fallback APIs omit them, so preserve a confirmed true value.
+                bool mergedBeatSaberConvert = beatSaberConvert || mapMeta.BeatSaberConvert;
+                bool mergedAutomapper = automapper || mapMeta.Automapper;
+                if (mapMeta.HasApiStatus &&
+                    mapMeta.Published == published &&
+                    mapMeta.BeatSaberConvert == mergedBeatSaberConvert &&
+                    mapMeta.Automapper == mergedAutomapper)
                 {
                     return false;
                 }
 
                 mapMeta.HasApiStatus = true;
                 mapMeta.Published = published;
-                mapMeta.BeatSaberConvert = beatSaberConvert;
-                mapMeta.Automapper = automapper;
+                mapMeta.BeatSaberConvert = mergedBeatSaberConvert;
+                mapMeta.Automapper = mergedAutomapper;
                 MarkDirty();
                 return true;
             }
@@ -486,12 +497,17 @@ namespace SRTimestampLib
                 }
             }
 
-            await LoadExisting();
+            await LoadExisting(loadApiCache: false);
         }
 
-        public async Task<bool> LoadExisting(bool logMessages = true)
+        public async Task<bool> LoadExisting(
+            bool logMessages = true,
+            bool loadApiCache = true)
         {
-            await _apiCache.LoadExisting(logMessages);
+            if (loadApiCache)
+            {
+                await _apiCache.LoadExisting(logMessages);
+            }
             await _saveGate.WaitAsync();
             try
             {
@@ -626,7 +642,7 @@ namespace SRTimestampLib
 
                 if (json != null)
                 {
-                    logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+                    ReportSaveStatus(mapCount);
                     if (!await JsonStateFile.WriteJsonAsync(json, GetDbPath(), logger))
                     {
                         return false;
@@ -652,6 +668,28 @@ namespace SRTimestampLib
             {
                 _saveGate.Release();
             }
+        }
+
+        private void ReportSaveStatus(int mapCount)
+        {
+#if UNITY_2021_3_OR_NEWER
+            logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+#else
+            if (logger is ISRProgressLogHandler progressLogger && !Console.IsOutputRedirected)
+            {
+                progressLogger.ProgressLog(
+                    $"Saving local database ({mapCount:N0} maps)...",
+                    1);
+                return;
+            }
+
+            if ((DateTime.UtcNow - _lastSaveLogUtc).TotalSeconds < 30)
+            {
+                return;
+            }
+            logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+            _lastSaveLogUtc = DateTime.UtcNow;
+#endif
         }
 
         private string GetDbPath()

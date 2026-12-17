@@ -1,0 +1,355 @@
+using System.Globalization;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+
+namespace SynthRiderzManager;
+
+internal static class PolicyCommand
+{
+    internal static async Task<int> RunAsync(string[] args)
+    {
+        if (args.Length == 0 || args.Any(IsHelpOption))
+        {
+            PrintHelp();
+            return 0;
+        }
+
+        var logger = new SRLogHandler
+        {
+            Verbose = false
+        };
+        DownloadPolicyStore store = await DownloadPolicyStore.LoadAsync(logger);
+        string subcommand = args[0].ToLowerInvariant();
+        return subcommand switch
+        {
+            "show" => Show(store),
+            "block" => await ChangeBlockAsync(args, store, block: true),
+            "unblock" => await ChangeBlockAsync(args, store, block: false),
+            "set" => await SetThresholdsAsync(args, store),
+            _ => Invalid($"Unknown policy command: {args[0]}"),
+        };
+    }
+
+    private static int Show(DownloadPolicyStore store)
+    {
+        Console.WriteLine($"Policy file: {store.Path}");
+        Console.WriteLine();
+        Console.WriteLine("Thresholds");
+        WriteThreshold("minimum upvotes", store.Settings.MinimumUpvoteCount);
+        WriteThreshold("minimum vote difference", store.Settings.MinimumVoteDiff);
+        WriteThreshold("minimum downloads", store.Settings.MinimumDownloadCount);
+        WriteThreshold("minimum rating (0-1)", store.Settings.MinimumRating);
+        WriteThreshold("maximum downvote ratio (%)", store.Settings.MaximumDownvoteRatioPercent);
+        Console.WriteLine();
+        Console.WriteLine("Blocked uploaders");
+        if (store.Settings.BlockedUploaders.Count == 0)
+        {
+            Console.WriteLine("  none");
+        }
+        else
+        {
+            foreach (UploaderBlockEntry entry in store.Settings.BlockedUploaders)
+            {
+                string identity = entry.UserId > 0 ? $"user {entry.UserId}" : "unknown user";
+                if (!string.IsNullOrWhiteSpace(entry.Username))
+                {
+                    identity += $" ({entry.Username})";
+                }
+                string types = entry.ContentTypes.Count == 0
+                    ? "all"
+                    : string.Join(", ", entry.ContentTypes.Select(type => type.ToString().ToLowerInvariant()));
+                string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
+                Console.WriteLine($"  {identity}; types: {types}{reason}");
+            }
+        }
+        Console.WriteLine();
+        Console.WriteLine("Blocked content");
+        if (store.Settings.BlockedContent.Count == 0)
+        {
+            Console.WriteLine("  none");
+        }
+        else
+        {
+            foreach (ContentBlockEntry entry in store.Settings.BlockedContent)
+            {
+                string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
+                Console.WriteLine(
+                    $"  {DownloadPolicy.FormatContentKey(entry.ContentType, entry.ContentId)}{reason}");
+            }
+        }
+        return 0;
+    }
+
+    private static async Task<int> ChangeBlockAsync(
+        string[] args,
+        DownloadPolicyStore store,
+        bool block)
+    {
+        if (args.Length < 3)
+        {
+            return Invalid($"Usage: srm policy {(block ? "block" : "unblock")} <uploader|content> <id> [options]");
+        }
+
+        string kind = args[1].ToLowerInvariant();
+        string? username = null;
+        string? reason = null;
+        List<ContentType>? types = null;
+        bool hasTypes = false;
+        for (int i = 3; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg.Equals("--username", StringComparison.OrdinalIgnoreCase) &&
+                i + 1 < args.Length)
+            {
+                username = args[++i];
+            }
+            else if (arg.Equals("--reason", StringComparison.OrdinalIgnoreCase) &&
+                     i + 1 < args.Length)
+            {
+                reason = args[++i];
+            }
+            else if (arg.Equals("--types", StringComparison.OrdinalIgnoreCase) &&
+                     i + 1 < args.Length)
+            {
+                if (!TryParseTypes(args[++i], out types))
+                {
+                    return Invalid("--types needs map, stage, avatar, playlist, or all.");
+                }
+                hasTypes = true;
+            }
+            else
+            {
+                return Invalid($"Invalid policy option: {arg}");
+            }
+        }
+
+        bool changed;
+        if (kind == "uploader")
+        {
+            if (!int.TryParse(args[2], out int userId) || userId <= 0)
+            {
+                return Invalid("Uploader block needs a positive site user ID.");
+            }
+            changed = block
+                ? store.BlockUploader(userId, username, hasTypes ? types : null, reason)
+                : store.UnblockUploader(userId, username, hasTypes ? types : null);
+            if (changed && !await SaveAsync(store))
+            {
+                return 1;
+            }
+            Console.WriteLine(changed
+                ? $"{(block ? "Blocked" : "Unblocked")} uploader {userId}."
+                : "No policy change.");
+            return 0;
+        }
+
+        if (kind == "content")
+        {
+            if (!DownloadPolicy.TryParseContentKey(args[2], out ContentType type, out int id))
+            {
+                return Invalid("Content block needs <map|stage|avatar|playlist>:<id>.");
+            }
+            changed = block
+                ? store.BlockContent(type, id, reason)
+                : store.UnblockContent(type, id);
+            if (changed && !await SaveAsync(store))
+            {
+                return 1;
+            }
+            Console.WriteLine(changed
+                ? $"{(block ? "Blocked" : "Unblocked")} {DownloadPolicy.FormatContentKey(type, id)}."
+                : "No policy change.");
+            return 0;
+        }
+
+        return Invalid($"Unknown block kind: {kind}");
+    }
+
+    private static async Task<int> SetThresholdsAsync(
+        string[] args,
+        DownloadPolicyStore store)
+    {
+        bool changed = false;
+        for (int i = 1; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg.Equals("--min-upvotes", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadNullableInt(args, ref i, out int? value))
+                {
+                    return Invalid("--min-upvotes needs a non-negative integer or 'none'.");
+                }
+                changed |= store.Settings.MinimumUpvoteCount != value;
+                store.Settings.MinimumUpvoteCount = value;
+            }
+            else if (arg.Equals("--min-vote-diff", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadNullableInt(args, ref i, out int? value))
+                {
+                    return Invalid("--min-vote-diff needs a non-negative integer or 'none'.");
+                }
+                changed |= store.Settings.MinimumVoteDiff != value;
+                store.Settings.MinimumVoteDiff = value;
+            }
+            else if (arg.Equals("--min-downloads", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadNullableInt(args, ref i, out int? value))
+                {
+                    return Invalid("--min-downloads needs a non-negative integer or 'none'.");
+                }
+                changed |= store.Settings.MinimumDownloadCount != value;
+                store.Settings.MinimumDownloadCount = value;
+            }
+            else if (arg.Equals("--min-rating", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadNullableDouble(args, ref i, out double? value))
+                {
+                    return Invalid("--min-rating needs a non-negative number or 'none'.");
+                }
+                changed |= store.Settings.MinimumRating != value;
+                store.Settings.MinimumRating = value;
+            }
+            else if (arg.Equals("--max-downvote-ratio", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadNullableDouble(args, ref i, out double? value) ||
+                    value is < 0 or > 100)
+                {
+                    return Invalid("--max-downvote-ratio needs a percentage from 0 to 100 or 'none'.");
+                }
+                changed |= store.Settings.MaximumDownvoteRatioPercent != value;
+                store.Settings.MaximumDownvoteRatioPercent = value;
+            }
+            else
+            {
+                return Invalid($"Invalid policy option: {arg}");
+            }
+        }
+
+        if (changed && !await SaveAsync(store))
+        {
+            return 1;
+        }
+        Console.WriteLine(changed ? "Policy thresholds updated." : "No policy change.");
+        return 0;
+    }
+
+    private static bool TryParseTypes(string value, out List<ContentType> types)
+    {
+        types = new List<ContentType>();
+        foreach (string part in value.Split(
+                     ',',
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (part.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                types.Clear();
+                return true;
+            }
+            if (!DownloadPolicy.TryParseContentType(part, out ContentType type))
+            {
+                return false;
+            }
+            if (!types.Contains(type))
+            {
+                types.Add(type);
+            }
+        }
+        return types.Count > 0;
+    }
+
+    private static bool TryReadNullableInt(string[] args, ref int index, out int? value)
+    {
+        value = null;
+        if (index + 1 >= args.Length)
+        {
+            return false;
+        }
+        string text = args[++index];
+        if (text.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (!int.TryParse(text, out int parsed) || parsed < 0)
+        {
+            return false;
+        }
+        value = parsed;
+        return true;
+    }
+
+    private static bool TryReadNullableDouble(string[] args, ref int index, out double? value)
+    {
+        value = null;
+        if (index + 1 >= args.Length)
+        {
+            return false;
+        }
+        string text = args[++index];
+        if (text.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (!double.TryParse(
+                text,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out double parsed) ||
+            parsed < 0)
+        {
+            return false;
+        }
+        value = parsed;
+        return true;
+    }
+
+    private static async Task<bool> SaveAsync(DownloadPolicyStore store)
+    {
+        if (await store.SaveAsync())
+        {
+            return true;
+        }
+        Console.Error.WriteLine("Failed to save the policy file.");
+        return false;
+    }
+
+    private static void WriteThreshold(string label, int? value) =>
+        Console.WriteLine($"  {label}: {(value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : "disabled")}");
+
+    private static void WriteThreshold(string label, double? value) =>
+        Console.WriteLine(
+            $"  {label}: {(value.HasValue ? value.Value.ToString("0.##", CultureInfo.InvariantCulture) : "disabled")}");
+
+    private static int Invalid(string message)
+    {
+        Console.Error.WriteLine(message);
+        PrintHelp();
+        return 2;
+    }
+
+    private static bool IsHelpOption(string arg) =>
+        arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("/?", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("help", StringComparison.OrdinalIgnoreCase);
+
+    private static void PrintHelp()
+    {
+        Console.WriteLine("srm policy - inspect and edit the local download policy.");
+        Console.WriteLine();
+        Console.WriteLine("Usage");
+        Console.WriteLine("  srm policy show");
+        Console.WriteLine("  srm policy block uploader <id> [--username <name>] [--types <list>] [--reason <text>]");
+        Console.WriteLine("  srm policy unblock uploader <id> [--types <list>]");
+        Console.WriteLine("  srm policy block content <type>:<id> [--reason <text>]");
+        Console.WriteLine("  srm policy unblock content <type>:<id>");
+        Console.WriteLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
+        Console.WriteLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
+        Console.WriteLine();
+        Console.WriteLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
+        Console.WriteLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
+        Console.WriteLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
+        Console.WriteLine("one block, and --override-policy --reason bypasses policy for a single download run.");
+    }
+}

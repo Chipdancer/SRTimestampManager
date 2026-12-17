@@ -101,6 +101,28 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void SetApiMapStatus_PreservesConfirmedTypeFlags()
+        {
+            var database = new LocalDatabase(_logger);
+            database.TryAddMap(new MapZMetadata(7, "hash-7", MapPath("seven.synth")), _logger);
+            database.SetApiMapStatus(
+                MapPath("seven.synth"),
+                published: true,
+                beatSaberConvert: true,
+                automapper: true);
+
+            Assert.False(database.SetApiMapStatus(
+                MapPath("seven.synth"),
+                published: true,
+                beatSaberConvert: false,
+                automapper: false));
+
+            MapZMetadata map = database.GetFromPath(MapPath("seven.synth"))!;
+            Assert.True(map.BeatSaberConvert);
+            Assert.True(map.Automapper);
+        }
+
+        [Fact]
         public void SetApiMapAvailability_MovesAnIdBetweenTheTwoSets()
         {
             var database = new LocalDatabase(_logger);
@@ -202,6 +224,21 @@ namespace SRTimestampLib.Tests
             Assert.True(second.IsApiMapConfirmedAvailable(42));
             Assert.Equal(new[] { "DRAFT" }, second.GetSongMarkersForFileName("shared.synth"));
             Assert.Equal(timestamp, second.GetLastDownloadedTime());
+        }
+
+        [Fact]
+        public async Task Load_LoadsApiCacheOnce()
+        {
+            var database = CreatePersistentDatabase();
+            database.TryAddMap(new MapZMetadata(7, "hash-7", MapPath("seven.synth")), _logger);
+            Assert.True(await database.Save());
+            _logger.DebugMessages.Clear();
+
+            await database.Load();
+
+            Assert.Single(
+                _logger.DebugMessages,
+                message => message == "Loading API cache... API cache loaded");
         }
 
         [Fact]
