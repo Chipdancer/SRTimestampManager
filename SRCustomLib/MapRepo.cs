@@ -113,11 +113,13 @@ namespace SRCustomLib
         /// Merges a fallback source's result into the result so far. Sources list
         /// overlapping maps, so the larger found count wins and successful downloads add up.
         /// </summary>
-        private static DownloadResult CombineResults(DownloadResult first, DownloadResult second)
+        internal static DownloadResult CombineResults(DownloadResult first, DownloadResult second)
         {
             if (second.NewMapsFound == 0 && second.NewMapsDownloaded == 0 && second.NewMapsFailed == 0)
             {
-                return first;
+                return second.Success && first.NewMapsFound == 0 && first.NewMapsFailed == 0
+                    ? second
+                    : first;
             }
 
             int found = Math.Max(first.NewMapsFound, second.NewMapsFound);
