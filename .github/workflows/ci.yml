@@ -186,7 +186,7 @@ jobs:
           coverage/coverage.cobertura.xml --min-line 43 --min-branch 34
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd1852f4e6c98b5f9c5 # v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage
           path: coverage/coverage.cobertura.xml
