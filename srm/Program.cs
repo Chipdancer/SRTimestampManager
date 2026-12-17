@@ -6,7 +6,9 @@ internal static class Program
 {
     private const string ProductName = "SynthRiderzManager";
 
-    private static async Task<int> Main(string[] args)
+    private static async Task<int> Main(string[] args) => await RunAsync(args);
+
+    internal static async Task<int> RunAsync(string[] args)
     {
         if (args.Length == 0 || IsHelp(args[0]))
         {

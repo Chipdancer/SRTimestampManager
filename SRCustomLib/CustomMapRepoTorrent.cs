@@ -105,9 +105,10 @@ namespace SRCustomLib
             IsInitialized = true;
         }
 
-        private static string GetFinalMapPath(string relativeFilePath)
+        internal static string GetFinalMapPath(string relativeFilePath)
         {
-            return Path.GetFullPath(Path.Combine(FileUtils.CustomSongsPath, Path.GetFileName(relativeFilePath)));
+            string fileName = Path.GetFileName(relativeFilePath.Replace('\\', '/'));
+            return Path.GetFullPath(Path.Combine(FileUtils.CustomSongsPath, fileName));
         }
 
         /// <summary>

@@ -33,12 +33,16 @@ namespace SRCustomLib
         private readonly ConcurrentDictionary<int, MapItem> _mapsByIdCache = new();
         private readonly ConcurrentDictionary<int, byte> _unavailableBeatmapIds = new();
         private readonly ConcurrentDictionary<int, byte> _downloadedBeatmapIds = new();
-        private readonly ContentApiSource _contentApiSource = new();
+        private readonly ContentApiSource _contentApiSource;
 
-        public DownloadManagerZ(ISRLogHandler logger, CustomFileManager customFileManager)
+        public DownloadManagerZ(
+            ISRLogHandler logger,
+            CustomFileManager customFileManager,
+            ContentApiSource? contentApiSource = null)
         {
             this.logger = logger;
             this.customFileManager = customFileManager;
+            _contentApiSource = contentApiSource ?? new ContentApiSource();
         }
 
         public virtual string GetDownloadUrl(MapItem map)

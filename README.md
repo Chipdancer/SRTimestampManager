@@ -207,7 +207,7 @@ dotnet test SRTimestampManager.sln -c Release
 
 Docs-only changes (Markdown, `docs/`, and `LICENSE`) skip CI. Add `[skip ci]` to a commit message to skip it for other changes.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](docs/design.md) for the agreed architecture and product decisions, and [docs/release.md](docs/release.md) for the release pipeline.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](docs/design.md) for the agreed architecture and product decisions, [docs/testing.md](docs/testing.md) for the test layers and coverage map, and [docs/release.md](docs/release.md) for the release pipeline.
 
 ## Publishing a release
 

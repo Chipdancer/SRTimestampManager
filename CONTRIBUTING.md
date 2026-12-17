@@ -78,8 +78,9 @@ Beyond what the linter enforces:
 
 The version lives in one place: `<Version>` in `Directory.Build.props`. Do not raise it
 unless you are making a release. See [docs/design.md](docs/design.md) for the agreed architecture and product decisions,
-and [docs/release.md](docs/release.md) for the archive names, the tag-driven workflow, and
-the local release command.
+[docs/testing.md](docs/testing.md) for the test layers and coverage map, and
+[docs/release.md](docs/release.md) for the archive names, the tag-driven workflow, and the
+local release command.
 
 ## Commit messages
 

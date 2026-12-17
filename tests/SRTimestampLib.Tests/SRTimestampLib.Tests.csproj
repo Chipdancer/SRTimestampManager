@@ -24,6 +24,9 @@
     <ProjectReference Include="..\..\SRCustomLib\SRCustomLib.csproj" />
     <ProjectReference Include="..\..\SRDownloadAll\SRDownloadAll.csproj" />
     <ProjectReference Include="..\..\SRTimestampLib\SRTimestampLib.csproj" />
+    <ProjectReference Include="..\..\SRTimestampFixer\SRTimestampFixer.csproj" />
+    <ProjectReference Include="..\..\SRTimestampFileGen\SRTimestampFileGen.csproj" />
+    <ProjectReference Include="..\..\SRTimestampFixerFakeTimes\SRTimestampFixerFakeTimes.csproj" />
     <ProjectReference Include="..\..\srm\srm.csproj" />
   </ItemGroup>
 

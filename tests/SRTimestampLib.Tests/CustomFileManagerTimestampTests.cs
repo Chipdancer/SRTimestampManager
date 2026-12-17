@@ -11,6 +11,7 @@ using Xunit;
 namespace SRTimestampLib.Tests
 {
     [Collection("FileUtils")]
+    [Trait("Category", "Functional")]
     public sealed class CustomFileManagerTimestampTests : IDisposable
     {
         private readonly string _directory;

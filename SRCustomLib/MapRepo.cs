@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using SRTimestampLib;
+using SRTimestampLib.Models;
 
 namespace SRCustomLib
 {
@@ -15,13 +16,20 @@ namespace SRCustomLib
         private readonly CustomFileManager _customFileManager;
         private readonly DownloadManagerZ _repoZ;
         private readonly DownloadManagerSyn _repoSyn;
-        private readonly CustomMapRepoTorrent _repoTorrent;
+        private readonly CustomMapRepoTorrent? _repoTorrent;
 
         private bool _useZ;
         private bool _useSyn;
         private bool _useTorrent;
 
-        public MapRepo(ISRLogHandler logger, bool useZ = true, bool useSyn = true, bool useTorrent = true, CustomFileManager? customFileManager = null)
+        public MapRepo(
+            ISRLogHandler logger,
+            bool useZ = true,
+            bool useSyn = true,
+            bool useTorrent = true,
+            CustomFileManager? customFileManager = null,
+            ContentApiSource? zApiSource = null,
+            ContentApiSource? synApiSource = null)
         {
             _logger = logger;
 
@@ -31,9 +39,13 @@ namespace SRCustomLib
             _useSyn = useSyn;
             _useTorrent = useTorrent;
 
-            _repoZ = new DownloadManagerZ(logger, _customFileManager);
-            _repoSyn = new DownloadManagerSyn(logger, _customFileManager);
-            _repoTorrent = new CustomMapRepoTorrent(logger, _customFileManager);
+            _repoZ = new DownloadManagerZ(logger, _customFileManager, zApiSource);
+            _repoSyn = new DownloadManagerSyn(
+                logger,
+                _customFileManager,
+                synApiSource?.GetCollectionUrl(ContentType.Map),
+                synApiSource);
+            _repoTorrent = useTorrent ? new CustomMapRepoTorrent(logger, _customFileManager) : null;
         }
 
         public async Task Initialize(CancellationToken cancellationToken = default)
@@ -89,7 +101,7 @@ namespace SRCustomLib
                 // Fallback on torrent
 
                 // Ensure the torrent repo is initialized. Done here so it doesn't have to happen if we have a working site
-                if (!_repoTorrent.IsInitialized)
+                if (!_repoTorrent!.IsInitialized)
                 {
                     _logger.DebugLog("Setting up torrent map source...");
                     await _repoTorrent.Initialize();
@@ -98,7 +110,7 @@ namespace SRCustomLib
                 _logger.DebugLog("Attempting to download from torrent...");
                 // TODO get difficulty info to filter from torrent as well
                 var diffSet = difficultySelections == null ? new() : new HashSet<string>(difficultySelections);
-                var downloadedMaps = await _repoTorrent.DownloadMaps(null, cutoffTimeUtc, cancellationToken);
+                var downloadedMaps = await _repoTorrent!.DownloadMaps(null, cutoffTimeUtc, cancellationToken);
 
                 int downloadedCount = downloadedMaps?.Count ?? 0;
                 result = CombineResults(

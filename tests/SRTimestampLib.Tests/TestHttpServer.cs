@@ -12,6 +12,7 @@ namespace SRTimestampLib.Tests
     {
         private readonly HttpListener _listener = new();
         private readonly ConcurrentQueue<(int StatusCode, byte[] Body, long? ContentLength)> _responses = new();
+        private readonly ConcurrentQueue<string> _requestUrls = new();
         private readonly Task _loop;
         private int _requestCount;
 
@@ -26,6 +27,8 @@ namespace SRTimestampLib.Tests
         public string BaseUrl { get; }
 
         public int RequestCount => Volatile.Read(ref _requestCount);
+
+        public IReadOnlyCollection<string> RequestUrls => _requestUrls.ToArray();
 
         public void Enqueue(int statusCode, string body) =>
             Enqueue(statusCode, Encoding.UTF8.GetBytes(body));
@@ -53,6 +56,7 @@ namespace SRTimestampLib.Tests
                 }
 
                 Interlocked.Increment(ref _requestCount);
+                _requestUrls.Enqueue(context.Request.Url?.ToString() ?? string.Empty);
                 var (statusCode, body, contentLength) = _responses.TryDequeue(out var queued)
                     ? queued
                     : (200, Encoding.UTF8.GetBytes("ok"), (long?)null);

@@ -5,7 +5,8 @@ later work can refer to one place instead of re-litigating them.
 
 When a decision changes, update its entry and say what it supersedes. Do not silently
 change behavior that contradicts this document. Version bumps, tags, and releases remain
-separate decisions; see `docs/release.md`.
+separate decisions; see `docs/release.md`. The test layers and the source coverage map
+live in `docs/testing.md`.
 
 ## Decision index
 
@@ -64,6 +65,7 @@ separate decisions; see `docs/release.md`.
 | D51 | Security scanning and dependency review are part of CI | Fixed |
 | D52 | GUI framework is Avalonia-first with a fallback plan | Proposed |
 | D53 | GUI/Quest/Desktop application builds are deferred | Deferred |
+| D54 | Every code path has documented test layers | Fixed |
 
 ## 1. Product and CLI
 
@@ -1028,6 +1030,18 @@ Remaining P1 product work:
 Remaining P2 work:
 
 - GUI and Quest storage adapters.
+
+### D54 — Test layers and the coverage map
+
+- Every code path gets the applicable test layers: unit, functional, mocked network,
+  integration, and packaging.
+- `docs/testing.md` is the canonical source-by-source coverage map. Update it when a code
+  path or its tests change.
+- Network code gets a local-server test. CLI code gets a functional test through the real
+  entry point. Process, lock, database, and file-safety code gets an integration test.
+  Packaging changes get a release-verifier test and a package build.
+- A path with no deterministic test is listed as a manual gate. It is not called complete
+  until it has a harness or an explicit manual gate.
 
 ### Open test gates
 

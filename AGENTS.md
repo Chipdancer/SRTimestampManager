@@ -1,8 +1,9 @@
 # Working on SynthRiderzManager
 
 Read `CONTRIBUTING.md` first: setup, the checks, and the style rules. `docs/design.md`
-records the agreed architecture and product decisions. `docs/release.md` covers the
-archives and the release pipeline. This file records what a fresh session gets wrong.
+records the agreed architecture and product decisions. `docs/testing.md` maps each code
+path to its test layers. `docs/release.md` covers the archives and the release pipeline.
+This file records what a fresh session gets wrong.
 
 ## The version is not yours to raise
 
@@ -25,7 +26,7 @@ dotnet format analyzers SRTimestampManager.sln --verify-no-changes
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
 dotnet test SRTimestampManager.sln -c Release --coverage --coverage-output coverage.cobertura.xml --coverage-output-format cobertura --results-directory coverage
-python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 43 --min-branch 34
+python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 52 --min-branch 43
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 ```
 

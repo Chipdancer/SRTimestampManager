@@ -1,0 +1,125 @@
+# Testing strategy and coverage map
+
+This page records how each part of SynthRiderzManager is tested, where the tests live, and
+which paths still need a different kind of test. It is the checklist for adding a feature:
+a new code path is not complete until its row in this map has the applicable test types.
+
+## Test layers
+
+| Layer | What it proves | How it runs |
+| --- | --- | --- |
+| Unit | Pure logic, parsing, validation, formatting, and state transitions | `dotnet test` (default) |
+| Functional | A complete CLI or repository workflow using real temporary files and real objects | `dotnet test --filter "Category=Functional"` |
+| Mocked network | Every HTTP request, retry, response shape, and failure path | `dotnet test --filter "Category=Network"` |
+| Integration | Process locks, crash recovery, SynthDB writes, concurrent access, and file-system safety | `dotnet test` with real temporary databases and processes |
+| Packaging | Release archives, checksums, executable bits, notes, and packaged CLI behavior | `scripts/verify_release.py` and the package CI job |
+
+Rules:
+
+- Unit tests use real objects and temporary files. Do not mock application code.
+- HTTP code is exercised through `TestHttpServer`, not through a mocked `HttpClient`.
+- Functional tests call the same entry points users call.
+- Integration tests use real SQLite files, real locks, and real child processes where the
+  behavior depends on the operating system.
+- Packaging tests build the actual release archives and inspect their contents.
+- No live Synthriderz or torrent traffic is required in CI.
+
+## Source coverage map
+
+Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
+
+### SRTimestampLib
+
+| Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
+| --- | --- | --- | --- | --- | --- |
+| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests` |
+| `SRLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
+| `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
+| `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests` |
+| `JsonStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, backup recovery, invalid parent |
+| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`; shared cache, corrupt-primary recovery |
+| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`; indexes, archive cache, migration, concurrency |
+| `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
+| `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
+| `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
+| `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`; map/stage/playlist discovery, skip rules, metadata cache |
+| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback |
+| `CustomFileManager` SynthDB and markers | ⚠️ | ✅ | ➖ | ✅ | Timestamp and marker tests exist; the largest remaining line-coverage gap is the full song-name/marker matrix |
+| Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
+
+### SRCustomLib
+
+| Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
+| --- | --- | --- | --- | --- | --- |
+| `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, permanent failures, streaming, size cap, truncated body |
+| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`; every endpoint, paged/bare-array rules, malformed/empty responses, query construction |
+| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `MapRepoFunctionalTests`; pages, lookups, ID walks, downloads, retries |
+| `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
+| `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; cache hit and Z-to-Syn fallback |
+| `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
+| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`; merge rules and Z-to-Syn fallback |
+| `MapRepo` torrent fallback | ⚠️ | ⚠️ | ➖ | ➖ | Path sanitization is unit-tested. Live tracker/torrent transfer remains a manual network gate. |
+| `CustomMapRepoTorrent` | ⚠️ | ⚠️ | ➖ | ➖ | `TorrentPathTests` covers destination sanitization. The MonoTorrent engine and tracker paths need a live/manual test. |
+| `DownloadResult`, `DownloadRange` | ✅ | ➖ | ➖ | ➖ | `DownloadRangeTests`, `MapRepoResultTests` |
+| Content models | ✅ | ➖ | ➖ | ➖ | `ContentApiSourceTests`, `CoverageGapTests` |
+
+### Applications
+
+| Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
+| --- | --- | --- | --- | --- | --- |
+| `srm` argument normalization and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, directory-first order |
+| `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
+| `SRDownloadAll` summary flow | ⚠️ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary. A full summary with real maps is still a gap. |
+| `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
+| `SRTimestampFixer` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests` |
+| `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help and argument rejection. Generating a mapping from a real map is still a gap. |
+| `SRTimestampFixerFakeTimes` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`; help, invalid arguments, empty library |
+
+### Scripts and release tooling
+
+| Area | Unit | Functional | Network | Integration | Packaging | Evidence / gap |
+| --- | --- | --- | --- | --- | --- | --- |
+| `scripts/verify_release.py` | ✅ | ✅ | ➖ | ➖ | ✅ | `scripts/test_verify_release.py`, package CI |
+| `scripts/Publish-Release.ps1` | ➖ | ✅ | ➖ | ➖ | ✅ | Package CI and release workflow |
+| `scripts/coverage_summary.py` | ✅ | ✅ | ➖ | ➖ | ➖ | Coverage job; parse and threshold behavior |
+| `scripts/Test-BuildChanges.ps1` | ➖ | ✅ | ➖ | ➖ | ✅ | Local build gate; calls the same checks as CI |
+| `scripts/Install-GitHooks.ps1` | ➖ | ⚠️ | ➖ | ➖ | ➖ | Hook installation is a developer setup step; manual verification |
+
+## CI wiring
+
+`ci.yml` runs these layers separately:
+
+- **Lint**: formatting, analyzers, warnings-as-errors.
+- **Test matrix**: Ubuntu, Windows, and macOS; runs the full suite.
+- **Network mocks**: `Category=Network`; no live site.
+- **Functional**: `Category=Functional`; real CLI and repository flows.
+- **Coverage**: collects Cobertura and enforces the floor.
+- **Package**: builds all five archives and runs the release verifier.
+- **Security**: NuGet audit, vulnerable/deprecated package listing, and dependency review.
+
+`codeql.yml` builds the solution and runs the network mock suite before analysis.
+
+## Current coverage
+
+Latest local run:
+
+```text
+Overall: 52.7% lines (3089/5859), 43.5% branches (1503/3456)
+```
+
+The CI floor is **52% lines / 43% branches**. Raise the floor when coverage rises; do not
+lower it without a documented reason.
+
+## Known gaps and manual gates
+
+These are not deterministic CI tests:
+
+- Live MonoTorrent tracker discovery and transfer.
+- Real Synthriderz API availability and rate limits.
+- OS-specific game-running detection beyond the current process-name test.
+- SynthDB behavior while the real game is running.
+- GUI and Quest application paths; those applications are deferred.
+- Unity-conditional code; it is not compiled by the desktop solution.
+
+When one of these becomes a shipped path, add a deterministic harness or a documented
+manual gate before calling it complete.

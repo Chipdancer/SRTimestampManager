@@ -1,0 +1,198 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using SRDownloadAll;
+using SRTimestampFileGenerator;
+using SRTimestampFixer;
+using SRTimestampFixerFakeTimes;
+using SRTimestampLib;
+using SynthRiderzManager;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    [Collection("FileUtils")]
+    [Trait("Category", "Functional")]
+    public sealed class CliFunctionalTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _contentRoot;
+        private readonly string _persistentRoot;
+        private readonly string _originalContentDirectory = FileUtils.OverrideSynthCustomContentDir;
+        private readonly string _originalPersistentDirectory = FileUtils.OverridePersistentFolder;
+        private readonly string _originalWorkingDirectory = Directory.GetCurrentDirectory();
+
+        public CliFunctionalTests()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "srtimestamp-cli-" + Guid.NewGuid().ToString("N"));
+            _contentRoot = Path.Combine(_directory, "SynthRidersUC");
+            _persistentRoot = Path.Combine(_directory, "persistent");
+            Directory.CreateDirectory(Path.Combine(_contentRoot, "CustomSongs"));
+            Directory.CreateDirectory(_persistentRoot);
+            FileUtils.OverrideSynthCustomContentDir = _contentRoot;
+            FileUtils.OverridePersistentFolder = _persistentRoot;
+        }
+
+        public void Dispose()
+        {
+            Directory.SetCurrentDirectory(_originalWorkingDirectory);
+            FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
+            FileUtils.OverridePersistentFolder = _originalPersistentDirectory;
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        [Fact]
+        public async Task Srm_HelpVersionAndUnknownCommandAreHandled()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "--help" }));
+            Assert.Contains("Usage: srm", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "--version" }));
+            Assert.Contains("SynthRiderzManager", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "not-a-command" }));
+            Assert.Contains("Unknown command", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_NormalizesADirectoryBeforeTheCommand()
+        {
+            using var capture = new ConsoleCapture();
+
+            int exitCode = await Program.RunAsync(new[] { _contentRoot, "download", "--help" });
+
+            Assert.Equal(0, exitCode);
+            Assert.Contains("Download selection", capture.Out);
+        }
+
+        [Fact]
+        public async Task SRDownloadAll_HelpAndInvalidArgumentsReturnWithoutNetwork()
+        {
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--help" });
+            Assert.Contains("Download selection", capture.Out);
+
+            capture.Clear();
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--summary", "--all-beatmaps" });
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--force" });
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--start-id", "5", "--end-id", "4" });
+            Assert.Contains("Invalid arguments.", capture.Error);
+        }
+
+        [Fact]
+        public async Task SRDownloadAll_RejectsAMissingDirectoryBeforeNetwork()
+        {
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.SRDownloadAll.RunAsync(
+                new[] { Path.Combine(_directory, "missing"), "--last-month" });
+
+            Assert.Contains("doesn't exist", capture.Error);
+        }
+
+        [Fact]
+        public async Task SRDownloadAll_SummaryRunsAgainstAnEmptyLocalLibrary()
+        {
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--summary", "--dry-run" });
+
+            Assert.Contains("Dry run", capture.Out);
+            Assert.DoesNotContain("Unhandled exception", capture.Error);
+        }
+
+        [Fact]
+        public async Task SRTimestampFixer_HelpInvalidArgumentsAndEmptyLibrary()
+        {
+            using var capture = new ConsoleCapture();
+
+            await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--help" });
+            Assert.Contains("SRTimestampFixer", capture.Out);
+
+            capture.Clear();
+            await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--unknown" });
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { _contentRoot });
+            Assert.DoesNotContain("Unhandled exception", capture.Error);
+        }
+
+        [Fact]
+        public async Task SRTimestampFixerFakeTimes_HelpInvalidArgumentsAndEmptyLibrary()
+        {
+            using var capture = new ConsoleCapture();
+
+            await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(new[] { "--help" });
+            Assert.Contains("SRTimestampFixerFakeTimes", capture.Out);
+
+            capture.Clear();
+            await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(new[] { "--unknown" });
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(new[] { _contentRoot });
+            Assert.DoesNotContain("Unhandled exception", capture.Error);
+        }
+
+        [Fact]
+        public async Task SRTimestampFileGenerator_HelpAndArguments()
+        {
+            using var capture = new ConsoleCapture();
+
+            await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(new[] { "--help" });
+            Assert.Contains("SRTimestampFileGen", capture.Out);
+
+            capture.Clear();
+            await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(new[] { "unexpected" });
+            Assert.Contains("does not accept arguments", capture.Error);
+        }
+
+        private sealed class ConsoleCapture : IDisposable
+        {
+            private readonly TextWriter _originalOut = Console.Out;
+            private readonly TextWriter _originalError = Console.Error;
+            private readonly StringWriter _out = new();
+            private readonly StringWriter _error = new();
+
+            public ConsoleCapture()
+            {
+                Console.SetOut(_out);
+                Console.SetError(_error);
+            }
+
+            public string Out => _out.ToString();
+
+            public string Error => _error.ToString();
+
+            public void Clear()
+            {
+                _out.GetStringBuilder().Clear();
+                _error.GetStringBuilder().Clear();
+            }
+
+            public void Dispose()
+            {
+                Console.SetOut(_originalOut);
+                Console.SetError(_originalError);
+            }
+        }
+    }
+}

@@ -21,26 +21,29 @@ namespace SRCustomLib
         private static readonly ContentApiSource SynApiSource =
             new("https://api.synplicity.live");
 
+        private readonly ContentApiSource _contentApiSource;
         private readonly string _mapPageUrl;
 
         public DownloadManagerSyn(
             ISRLogHandler logger,
             CustomFileManager customFileManager,
-            string? mapPageUrl = null)
-            : base(logger, customFileManager)
+            string? mapPageUrl = null,
+            ContentApiSource? contentApiSource = null)
+            : base(logger, customFileManager, contentApiSource ?? SynApiSource)
         {
+            _contentApiSource = contentApiSource ?? SynApiSource;
             _mapPageUrl = string.IsNullOrWhiteSpace(mapPageUrl)
-                ? SynApiSource.GetCollectionUrl(ContentType.Map)
+                ? _contentApiSource.GetCollectionUrl(ContentType.Map)
                 : mapPageUrl;
         }
 
         public override string GetDownloadUrl(MapItem map)
         {
-            return SynApiSource.BaseUrl + "/" + map.download_url;
+            return _contentApiSource.BaseUrl + "/" + map.download_url;
         }
 
         public override string GetDownloadUrl(int id) =>
-            $"{SynApiSource.GetCollectionUrl(ContentType.Map)}/{id}/download";
+            $"{_contentApiSource.GetCollectionUrl(ContentType.Map)}/{id}/download";
 
         public override string MapPageUrl => _mapPageUrl;
 
