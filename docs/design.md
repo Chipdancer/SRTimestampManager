@@ -1,0 +1,1055 @@
+# SynthRiderzManager design decisions
+
+Status: living decision record. This document records decisions we have agreed on so
+later work can refer to one place instead of re-litigating them.
+
+When a decision changes, update its entry and say what it supersedes. Do not silently
+change behavior that contradicts this document. Version bumps, tags, and releases remain
+separate decisions; see `docs/release.md`.
+
+## Decision index
+
+| ID | Decision | Status |
+| --- | --- | --- |
+| D01 | Product is SynthRiderzManager; primary executable is `srm` | Fixed |
+| D02 | Legacy executables remain supported aliases | Fixed |
+| D03 | One shared core with thin platform adapters | Fixed |
+| D04 | Releases are self-contained for five runtime identifiers | Fixed |
+| D05 | Version lives only in `Directory.Build.props` | Fixed |
+| D06 | Content items and local files have separate identities | Fixed |
+| D07 | Vote identity is one site version of one content item | Fixed |
+| D08 | Vote history is local, public, and bucketed | Fixed |
+| D09 | A vote identity can own many local file hashes | Fixed |
+| D10 | Mapper cache uses bucketed history | Fixed |
+| D11 | Uploader block list is local and content-type scoped | Fixed |
+| D12 | Download policy decisions report explicit reasons | Fixed |
+| D13 | Brute-force modes bypass policy but not safety checks | Fixed |
+| D14 | “Removed” means the whole item is gone, not one version | Fixed |
+| D15 | Partial downloads are never registered as variants | Fixed |
+| D16 | Draft is a collapsed status, never “published draft” | Fixed |
+| D17 | Quest distribution is a sideloaded APK | Fixed |
+| D18 | Quest content model is modern only | Fixed |
+| D19 | Quest uses direct shared storage with user consent | Fixed |
+| D20 | Quest GUI is a 2D panel plus foreground service | Fixed |
+| D21 | The service owns the queue; the panel is a view | Fixed |
+| D22 | Quest live mode never writes SynthDB | Fixed |
+| D23 | Deferred SynthDB changes are queued and reconciled | Fixed |
+| D24 | Quest notifications are native and opt-in where appropriate | Fixed |
+| D25 | Auto-launch is off by default and includes auto-download | Fixed |
+| D26 | Unknown game-running state means no auto-launch | Fixed |
+| D27 | Steam Frame uses the Android APK where supported | Fixed |
+| D28 | GameInstallRoot, ContentRoot, and ManagerRoot are separate | Fixed |
+| D29 | ContentRoot directly contains the content directories | Fixed |
+| D30 | Modern and legacy layouts have distinct avatar directories | Fixed |
+| D31 | Manager state lives in `<ContentRoot>/SynthRiderzManager/` | Fixed |
+| D32 | Manager databases use `.sqlite`, not `.sqldb` | Fixed |
+| D33 | Timestamp capability belongs to the storage root | Fixed |
+| D34 | Per-file timestamp state records desired and applied values | Fixed |
+| D35 | Normal downloads do not bulk-rewrite timestamps | Fixed |
+| D36 | The game requires an in-game content refresh for new files | Fixed |
+| D37 | Desktop remains single-writer and crash-safe | Fixed |
+| D38 | API cache and installed-map state are separate on desktop | Fixed |
+| D39 | Content API shapes are per type, not assumed uniform | Fixed |
+| D40 | Map downloads fall back Z -> Synplicity -> torrent | Fixed |
+| D41 | Duplicate-hash handling is conservative | Fixed |
+| D42 | Network access uses shared retries, timeouts, and caps | Fixed |
+| D43 | Downloads are path-contained, streamed, and cleaned up | Fixed |
+| D44 | Tests use real objects; HTTP is exercised through a local server | Fixed |
+| D45 | Network paths are covered by mock tests in CI and CodeQL | Fixed |
+| D46 | Coverage is measured and gated | Fixed |
+| D47 | One packaging implementation owns release artifacts | Fixed |
+| D48 | CI builds packages; only tags publish releases | Fixed |
+| D49 | Release assets are verified before upload | Fixed |
+| D50 | Formatting, analyzers, and warnings-as-errors are mandatory | Fixed |
+| D51 | Security scanning and dependency review are part of CI | Fixed |
+| D52 | GUI framework is Avalonia-first with a fallback plan | Proposed |
+| D53 | GUI/Quest/Desktop application builds are deferred | Deferred |
+
+## 1. Product and CLI
+
+### D01 — Product name and primary executable
+
+The product is **SynthRiderzManager**. The primary executable is **`srm`** with:
+
+```text
+srm download [options]
+srm fix [directory]
+srm gen
+srm fake-times [directory]
+srm --version
+srm --help
+```
+
+### D02 — Legacy aliases
+
+`SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileGen`, and
+`SRTimestampFixerFakeTimes` remain available with their original arguments. They are
+adapters over the same core, not separate implementations.
+
+### D03 — One shared core
+
+The intended layering is:
+
+- `SRTimestampLib`: filesystem helpers, local state, logging, locking, timestamps, and
+  SynthDB access.
+- `SRCustomLib`: Synthriderz API access, download managers, metadata, magnet links,
+  torrents, and map repositories.
+- `srm` and the legacy executables: entry-point adapters.
+- `tests/SRTimestampLib.Tests`: the shared test project.
+
+Platform-specific code belongs behind interfaces. Avoid duplicating product logic in a
+GUI, Quest, or desktop shell.
+
+### D04 — Distribution
+
+Desktop releases are self-contained, single-file builds for:
+
+```text
+win-x64
+linux-x64
+linux-arm64
+osx-x64
+osx-arm64
+```
+
+Quest is distributed separately as a sideloaded APK.
+
+### D05 — Version ownership
+
+`<Version>` in `Directory.Build.props` is the only version source. Do not bump it, create
+a tag, or publish a release unless the task explicitly asks for a release. The release
+script refuses a version that does not match the build property.
+
+## 2. Content and file identity
+
+### D06 — One content item, many files
+
+A content item and a local file are different things.
+
+```text
+content_key = site + content_type + site_id
+content_key -> many content_files
+```
+
+Each local file has its own identity and metadata:
+
+```text
+content_files
+  file_id
+  content_key
+  file_sha256
+  file_length
+  platform
+  mode
+  type
+  stage_file_id
+  relative_path
+  status
+  is_primary
+  first_seen_at_utc
+  last_seen_at_utc
+```
+
+Consequences:
+
+- A stage may have PC and Android files plus normal, spin, and experience variants.
+- A map may have a canonical installed copy plus archived, modified, or duplicate copies.
+- A playlist or avatar may have duplicate local copies.
+- A partially downloaded stage may have only some variants.
+- A site version may exist locally under more than one path.
+
+Do not force one hash per content item, and do not make `file_sha256` part of the vote
+identity.
+
+### D07 — Vote identity
+
+A vote identity represents one site version of one content item.
+
+```text
+content_vote_identity
+  vote_identity_id       PRIMARY KEY
+  content_key            -- site + content_type + site_id
+  site_hash              -- map hash where available
+  site_version
+  site_updated_at_utc
+  first_seen_at_utc
+  last_seen_at_utc
+  is_current
+  file_set_hash          -- optional derived convenience value
+```
+
+Rules:
+
+- Maps include `site_hash`.
+- Stages, avatars, and playlists use `site_version` and `site_updated_at_utc` when no
+  site hash exists.
+- A site update creates a new `vote_identity_id` for the new site hash/version.
+- A vote identity may have zero, one, or many local files.
+- A missing local file does not remove the identity or its history.
+
+### D08 — Vote cache and history
+
+The vote cache is a **local cache of publicly visible vote information**. It keeps
+bucketed history, not only the latest value.
+
+```text
+content_vote_history
+  content_key
+  vote_identity_id
+  bucket_start_utc
+  upvote_count
+  downvote_count
+  vote_diff
+  score
+  rating
+  download_count
+  previous_checked_at_utc
+  observed_at_utc
+  last_observed_at_utc
+  PRIMARY KEY (content_key, vote_identity_id, bucket_start_utc)
+```
+
+Votes belong to the site content version, not to a particular local file. History remains
+attached to `content_key` for long-term trends and to `vote_identity_id` for exact-version
+analysis.
+
+### D09 — Files attached to a vote identity
+
+```text
+content_vote_identity_files
+  vote_identity_id
+  local_file_id
+  file_role              -- map | stage_pc_normal | stage_quest_normal | avatar | playlist
+  stage_id
+  stage_file_id
+  platform
+  mode
+  type
+  relative_path
+  file_sha256
+  file_length
+  local_status           -- installed | modified | missing | duplicate | archived
+  is_primary
+  first_seen_at_utc
+  last_seen_at_utc
+  PRIMARY KEY (vote_identity_id, local_file_id)
+```
+
+Indexes: `vote_identity_id`, `file_sha256`, `content_key`.
+
+Rules:
+
+- Multiple hashes can represent platform/mode variants of one stage.
+- Multiple hashes can represent duplicate or modified copies of one map.
+- A modified file gets `local_status = modified`; keep the last known downloaded hash.
+- A renamed file keeps its hash and updates `relative_path`.
+- Votes are counted once for the content item, not once per file.
+- Corrupt or partial files are never valid installed variants.
+
+Optional derived value:
+
+```text
+file_set_hash = SHA-256(
+  ordered list of:
+    file_role
+    stage_file_id
+    platform
+    mode
+    type
+    file_sha256
+)
+```
+
+This is a comparison convenience, not the primary identity.
+
+### D10 — Mapper cache
+
+Mapper data uses `/api/beatmappers` (paged envelope) and keeps bucketed history using the
+same local-cache approach as votes. Mapper identity is the site user ID. Reports can show
+current values and trend buckets.
+
+### D11 — Uploader block list
+
+The uploader block list is local and scoped by content type. A block entry identifies a
+site user and the content types it applies to, so blocking a mapper does not silently
+block stages or avatars by the same user unless requested.
+
+### Reporting
+
+Reports show the content identity, site version, attached local files, current votes, and
+history range. Example:
+
+```text
+map 342
+  site version: 328
+  site hash:    fa767f...
+  local files:
+    A  installed  primary  CustomSongs/342-....synth
+    B  modified            CustomSongs/342-....synth
+    A  duplicate           OLD_VERSIONS/342-....synth
+  votes: 40 up / 10 down
+  history: 2026-12-01 through 2026-12-14
+```
+
+Vote history stays stable while any number of local hashes are attached to the same vote
+identity.
+
+### D16 — Statuses and drafts
+
+```text
+is_draft == true -> status = draft
+```
+
+Statuses:
+
+- `published`: `published == true`, draft false.
+- `unpublished`: `published == false`, draft false.
+- `draft`: `is_draft == true`.
+- `removed`: the entire item was confirmed removed.
+- `unknown`: status unavailable.
+
+A draft is never treated as published. Do not create a separate “published draft” state.
+Follow the existing download rules for drafts.
+
+### D14 — Removed items
+
+“Removed” means the entire object was deleted from Synthriderz, not merely that one version
+changed. On confirmed removal:
+
+```text
+status = removed
+do_not_check = true
+removed_at_utc = ...
+```
+
+Never check it again automatically. Require an explicit override:
+
+```text
+srm content recheck --type map --content-id 342
+srm download --recheck-removed ...
+```
+
+Do not tombstone a version update as removed.
+
+### D15 — Partial downloads
+
+Partial files are not variants.
+
+- Download to a per-run temp file or `.partial` path.
+- Never register a partial file in the library.
+- Never count it as an installed variant.
+- Clean stale partials on startup.
+- If a partial is found in a content directory, mark it corrupted and redownload.
+- Only move a fully validated file into place.
+
+## 3. Download policy
+
+### D12 — Policy reasons
+
+Normal downloads apply configured policy, including:
+
+- uploader block list;
+- content block list;
+- downvote ratio;
+- star/hot mapper rules;
+- vote, rating, and download thresholds.
+
+Every skip or rejection reports an explicit reason. The exact thresholds are configuration,
+not hardcoded product constants.
+
+### D13 — Brute force and overrides
+
+Brute-force modes exist for every content type:
+
+```text
+--all-beatmaps
+--all-stages
+--all-avatars
+--all-playlists
+--all-content
+```
+
+`--all-beatmaps` includes published, unpublished, and draft maps. Brute force bypasses
+download policy but still enforces integrity and safety:
+
+- valid archive/file;
+- path containment;
+- supported platform;
+- no corrupt or partial files.
+
+While bypassing policy, report what would have failed:
+
+```text
+Would have failed policy:
+  map 342: downvote ratio 22% (11/50)
+  map 999: uploader blocked
+  map 123: below minimum rating
+```
+
+Explicit overrides for normal downloads:
+
+```text
+srm download --allow-content map:342
+srm download --allow-uploader 4958 --types maps
+srm download --override-policy --reason "..."
+```
+
+Overrides are recorded with the decision so a later report can explain why content was
+allowed.
+
+## 4. Paths and storage
+
+### D28 — Separate roots
+
+`GameInstallRoot`, `ContentRoot`, and `ManagerRoot` are separate concepts.
+
+```text
+GameInstallRoot      -- optional; game installation/package location
+ContentRoot          -- the folder that directly contains content directories
+ManagerRoot          -- <ContentRoot>/SynthRiderzManager
+Layout               -- modern | legacy
+```
+
+Do not derive `ContentRoot` from `GameInstallRoot`, and do not derive `GameInstallRoot`
+from `ContentRoot`. Even when they happen to be the same directory, keep them separate.
+
+`GameInstallRoot` is used for game version detection, launch, and process checks. It is
+never used to construct content paths.
+
+- Quest: resolve `GameInstallRoot` through Android PackageManager for
+  `com.kluge.SynthRiders`.
+- Desktop: resolve it through the Steam library or a configured executable path.
+
+### D29 — ContentRoot and layout
+
+`ContentRoot` is the folder that directly contains `CustomSongs`, `CustomStages`,
+`CustomPlaylists`, and the avatar directory.
+
+Quest:
+
+```text
+ContentRoot:
+  /sdcard/SynthRidersUC or the resolved external-storage equivalent
+
+Content:
+  <ContentRoot>/CustomSongs
+  <ContentRoot>/CustomStages
+  <ContentRoot>/CustomPlaylists
+  <ContentRoot>/CustomAvatars
+  <ContentRoot>/SynthDB
+```
+
+Quest is always modern and must not attempt legacy detection.
+
+Desktop modern:
+
+```text
+ContentRoot:
+  Discovered SynthRidersUC data directory
+
+Content:
+  <ContentRoot>/CustomSongs
+  <ContentRoot>/CustomStages
+  <ContentRoot>/CustomPlaylists
+  <ContentRoot>/CustomAvatars
+  <ContentRoot>/SynthDB
+```
+
+Desktop legacy:
+
+```text
+ContentRoot:
+  Legacy SynthRiders content root
+
+Content:
+  <ContentRoot>/CustomSongs
+  <ContentRoot>/CustomStages
+  <ContentRoot>/CustomPlaylists
+  <ContentRoot>/Avatars
+  <ContentRoot>/SynthDB
+```
+
+`ContentRoot` resolution order:
+
+1. Explicit `--content-root`.
+2. Saved configuration.
+3. Quest: `/sdcard/SynthRidersUC` or the resolved external-storage equivalent.
+4. Desktop modern: known SynthRidersUC locations.
+5. Desktop legacy: known game install/content locations.
+6. Current working directory only if it contains valid content directories.
+7. User prompt if unresolved.
+
+Validate a candidate by checking for `CustomSongs/`, `CustomStages/`,
+`CustomPlaylists/`, and `CustomAvatars/` or `Avatars/`.
+
+Layout detection:
+
+- A path that is a `SynthRidersUC` folder containing `CustomSongs` is a modern
+  `ContentRoot`.
+- A parent path containing `SynthRidersUC/CustomSongs` resolves to that `SynthRidersUC`
+  folder as `ContentRoot`.
+- A path containing `CustomSongs` directly, with legacy `Avatars`, is a legacy
+  `ContentRoot`.
+- Quest always uses modern.
+
+### D30 — Avatar directories
+
+- Modern avatars: `<ContentRoot>/CustomAvatars`.
+- Legacy avatars: `<ContentRoot>/Avatars`.
+- Do not use `SynthRidersUC/Avatars`.
+- Do not use `SynthRidersUC/CustomAvatars` in legacy mode.
+
+### D31 — ManagerRoot
+
+All manager state lives in a subdirectory:
+
+```text
+<ContentRoot>/SynthRiderzManager/
+  library.sqlite
+  pending-synthdb.sqlite
+  backups/
+  pending/
+  logs/
+  migration data
+```
+
+Use a directory, not a single prefixed file such as
+`SynthRidersUC/SynthRiderzManager-library.sqldb`. Multiple databases, sidecars, backups,
+pending changes, task state, logs, and migration data need a home.
+
+### D32 — Database names
+
+Use `.sqlite`, not `.sqldb`.
+
+Quest should use SQLite with `journal_mode=DELETE` or `TRUNCATE` initially on shared
+storage. Test WAL separately before enabling it.
+
+### D33 — Storage capability belongs to the root
+
+Timestamp capability, atomic-rename support, and SQLite journal behavior are properties of
+the storage target, not of each file.
+
+```text
+content_roots
+  root_id
+  root_path
+  layout                 -- modern | legacy
+  volume_id
+  filesystem_type
+  timestamp_capability   -- supported | unsupported | unknown
+  timestamp_probe_at_utc
+  timestamp_probe_result
+  sqlite_journal_mode
+  atomic_rename_supported
+  atomic_rename_probe_at_utc
+```
+
+Probe once per root:
+
+1. Create a temporary file in the root.
+2. Set a known modified time.
+3. Read it back.
+4. Compare within filesystem precision.
+5. Delete the probe file.
+6. Record the result on `content_roots`.
+
+Re-probe when the root path changes, the volume changes, the OS or device updates, the
+user requests a capability check, or a timestamp write unexpectedly fails.
+
+### D34 — Per-file timestamp state
+
+Files record only their own timestamp values and state:
+
+```text
+desired_timestamp_utc
+filesystem_timestamp_utc
+filesystem_timestamp_set_at_utc
+synthdb_timestamp_utc
+synthdb_timestamp_applied_at_utc
+timestamp_state        -- pending | applied | failed | stale | synthdb_only | unknown
+last_timestamp_check_utc
+```
+
+Do not store `timestamp_capability` on each file.
+
+Behavior:
+
+- `supported`: apply the filesystem timestamp, verify it, update SynthDB only if needed.
+- `unsupported`: do not attempt filesystem writes; rely on SynthDB; mark files
+  `synthdb_only`.
+- `unknown`: probe before deciding; do not assume unsupported.
+
+### D35 — Timestamp write policy
+
+Normal downloads must not bulk-rewrite all timestamps. Update SynthDB only when:
+
+- the desired timestamp differs from the last SynthDB timestamp;
+- the file hash changed;
+- the file is newly installed.
+
+Do not decide correctness from filenames. Use content identity, file identity, hashes, and
+recorded timestamps.
+
+`--update-existing-timestamps` is the explicit bulk operation for checking and correcting
+existing files.
+
+### D36 — In-game refresh
+
+SynthRiders does not detect newly downloaded files while it is running. The user performs
+the supported in-game content refresh.
+
+Completion notifications must say:
+
+```text
+Downloads complete.
+Return to Synth Riders and refresh custom content.
+```
+
+Do not claim the content is already available in-game.
+
+## 5. Live mode and SynthDB
+
+### D22 — Live mode
+
+In live mode the game owns SynthDB.
+
+Do:
+
+- download missing content;
+- validate and hash files;
+- atomically install files;
+- apply filesystem timestamps where supported;
+- update the library DB;
+- update the history DB;
+- queue every deferred SynthDB change;
+- show progress and completion notifications.
+
+Do not:
+
+- write SynthDB;
+- claim the game sees new content immediately.
+
+### D23 — Deferred SynthDB queue
+
+```text
+pending_synthdb_changes
+  id
+  content_key
+  file_id
+  change_type          -- timestamp | song_name | marker | other
+  desired_value
+  file_sha256
+  created_at_utc
+  attempts
+  last_error
+  applied_at_utc
+```
+
+On the next Full-mode run:
+
+1. Reconcile the queue against current files and hashes.
+2. Drop or regenerate obsolete entries.
+3. Back up SynthDB.
+4. Apply changes transactionally.
+5. Skip entries whose desired value is already correct.
+6. Mark entries applied only after commit.
+7. If the game already wrote the correct value, do not rewrite it.
+
+## 6. Quest platform
+
+### D17–D20 — Distribution, content model, storage, and GUI
+
+| Decision | Value |
+| --- | --- |
+| Distribution | Sideloaded APK |
+| Content model | Modern only |
+| Content root | `<ContentRoot>`, normally `/sdcard/SynthRidersUC` |
+| Storage access | Direct shared storage with user-granted all-files access |
+| GUI | Windowed 2D panel plus persistent background service |
+| Background work | Continues while the game runs |
+| SynthDB policy | Never write while the game runs; queue pending changes |
+| Notifications | Native Android notifications, opt-in where appropriate |
+| Auto-launch | Disabled by default; auto-download before launch when enabled |
+| Game-running detection | Usage Access preferred; manual live-mode fallback |
+| Steam Frame | Android APK where supported; separate Linux build only if needed |
+
+Quest 2, Quest 3/3S, Quest Pro, latest Quest OS versions, Pico where supported, and Steam
+Frame are in scope for validation.
+
+Recommended Android permissions:
+
+```text
+MANAGE_EXTERNAL_STORAGE
+POST_NOTIFICATIONS
+FOREGROUND_SERVICE
+FOREGROUND_SERVICE_DATA_SYNC
+```
+
+`MANAGE_EXTERNAL_STORAGE` still requires the user to grant “All files access.” Do not
+request broad storage access until the user selects the content root. Keep a clear
+permission/setup screen. SAF is not required for the primary Quest path, but keep a storage
+abstraction for a future store build.
+
+### D20 — Foreground service and panel
+
+Declare:
+
+```xml
+android:foregroundServiceType="dataSync"
+```
+
+Rules:
+
+- Start the service only while the app is in the foreground.
+- Keep the mandatory service notification visible.
+- Continue downloads when the panel is unfocused or the game is in the foreground.
+- Stop the service when complete or cancelled.
+- Never start the service from the background.
+
+The 2D panel may remain active while SynthRiders runs. It must support:
+
+- closing the panel without stopping downloads;
+- reopening and seeing all active, completed, and failed tasks;
+- showing status from the previous execution;
+- cancelling from the panel or notification;
+- recovering incomplete tasks after app restart.
+
+### D21 — Service owns the queue
+
+The panel is a view over persisted service state. The service owns the download queue.
+
+```text
+download_tasks
+  task_id
+  content_key
+  file_id
+  status               -- queued | downloading | verifying | installing | completed | failed | cancelled | deferred
+  progress_bytes
+  total_bytes
+  last_error
+  created_at_utc
+  updated_at_utc
+```
+
+### D24 — Notifications
+
+- Native Android notifications.
+- `POST_NOTIFICATIONS`.
+- Foreground-service notification is mandatory while downloads run.
+- Completion notification is optional and user-controlled.
+- Completion message includes counts and the in-game refresh reminder.
+- Actions: open manager, cancel active download, view results.
+- Respect Do Not Disturb and notification-channel settings.
+- If notifications are disabled, show completion state when the panel reopens.
+
+### D25–D26 — Auto-launch and game detection
+
+Preferred detection order:
+
+1. `UsageStatsManager` with explicit Usage Access.
+2. User-selected “SynthRiders is running” live mode.
+
+`ActivityManager.getRunningAppProcesses()` is usually limited to the app’s own processes.
+`QUERY_ALL_PACKAGES` grants package visibility, not running-state visibility. SynthDB
+file-handle checks are indirect and not authoritative. Launch-intent probes are not a
+reliable running-state check.
+
+Package query:
+
+```xml
+<queries>
+  <package android:name="com.kluge.SynthRiders" />
+</queries>
+```
+
+Launch only through the official launch intent.
+
+Auto-launch flow:
+
+```text
+if auto_launch_enabled
+   and game is not already running
+   and no launch is already in progress
+then:
+    run auto-download using current download rules
+    if successful:
+        launch SynthRiders
+    else:
+        do not launch; report the failure
+```
+
+If the game is already running:
+
+- do not launch;
+- enter live mode;
+- download without SynthDB writes;
+- notify the user to refresh content in-game.
+
+If game-running state is unknown: do not auto-launch.
+
+### Quest sideload updates
+
+- Stable signing key.
+- Monotonically increasing `versionCode`.
+- Versioned APK releases.
+- Checksum for each APK.
+- In-app update check.
+- User-confirmed install.
+- `REQUEST_INSTALL_PACKAGES` only if in-app installation is supported.
+- Never silently install updates.
+- Preserve app data across updates by keeping the same signing key.
+- HTTPS-only update checks and no embedded secrets.
+
+Security implications of sideloading: signed APK releases, checksum verification, path
+traversal protection, archive/download validation, explicit consent for broad storage, and
+clear disclosure of what the app can access. Never silently modify unrelated files under
+`/sdcard`.
+
+## 7. Content API
+
+### D39 — Per-type response shapes
+
+Validated endpoints:
+
+| Content | Endpoint | Shape |
+| --- | --- | --- |
+| Map | `/api/beatmaps` | Paged envelope |
+| Stage | `/api/models/stages` | Bare array |
+| Avatar | `/api/models/avatars` | Bare array |
+| Playlist | `/api/playlists` | Bare array |
+| Mapper | `/api/beatmappers` | Paged envelope |
+
+`ContentApiSource` owns endpoint mapping. `GetPageAsync<T>` is for paged content;
+`GetItemsAsync<T>` is for bare arrays. Do not assume every content type shares a paged
+envelope.
+
+### D40 — Map fallback chain
+
+`MapRepo` tries Synthriderz first, then Synplicity, then torrent. A fallback is used when
+the primary fails or reports failed downloads.
+
+`CombineResults` takes the largest found count, adds successful downloads, and derives
+failures from the difference. An empty successful fallback may clear a listing failure but
+must not hide primary download failures.
+
+### D41 — Duplicate hashes
+
+- One confirmed unavailable: archive that file to `OLD_VERSIONS`.
+- Both available: warn and change nothing automatically.
+- Both unavailable: warn and change neither files nor database.
+- Transient API failures are unknown, never proof of unavailability.
+
+## 8. Desktop state and safety
+
+### D37 — Single writer and crash safety
+
+- `InstallLock.AcquireOrNull` guards every entry point that writes shared data.
+- A second process stops with the holder’s PID and start time.
+- The OS releases the lock after a crash.
+- Databases and JSON state use serialized access, a temporary file, atomic replace, and a
+  backup.
+- Corrupt state can recover from the backup.
+- SynthDB updates are transactional and keep a backup.
+- SynthDB writes are blocked while Synth Riders is running; the guard is rechecked inside
+  the transaction.
+
+### D38 — Desktop API cache and library DB
+
+Existing desktop behavior:
+
+- API availability, cached markers, and the last download cutoff live in
+  `<persistent>/SRQD_api_cache.db`.
+- Installed maps live per installation in
+  `<persistent>/libraries/<content-dir-hash>/SRQD_local.db`.
+- The old `<persistent>/SRQD_local.db` is migrated on first load.
+
+The `ManagerRoot` layout above is the target for the shared-storage and GUI work. Do not
+change desktop storage paths without a migration that preserves existing data.
+
+### Installed versions and markers
+
+- Superseded versions are archived, not overwritten.
+- Drafts go to `OLD_DRAFTS`; other old versions go to `OLD_VERSIONS`.
+- Unpublished copies go to `UNPUBLISHED`.
+- Byte-identical archived copies are removed only when a same-named copy exists in
+  `CustomSongs`.
+- Song markers use current or cached API state.
+- Known markers are replaced as a combined suffix rather than appended repeatedly.
+- Maps without a `TracksCache` row are not inserted into SynthDB.
+
+## 9. Network and file safety
+
+### D42 — Shared HTTP behavior
+
+All HTTP goes through `HttpUtils`:
+
+- three attempts with increasing delay for timeouts, 429, and 5xx;
+- one retry for torrent downloads after stopping the manager;
+- per-request cancellation tokens govern timeouts;
+- no unbounded wait.
+
+### D43 — Download safety
+
+- Stream downloads to disk.
+- Use unique temporary paths.
+- Delete partial files after failure, timeout, or cancellation.
+- Refuse a `Content-Length` over 2 GiB before streaming.
+- Check streamed bytes as well.
+- Accept only a safe `.synth` basename from remote filenames.
+- Reject destinations outside the content directory.
+- Resolve symlinks before path-containment checks.
+- Skip archive metadata entries over 1 MiB.
+- Fail closed on corrupt archives.
+
+## 10. Testing and quality
+
+### D44 — Real objects, local HTTP server
+
+- xUnit v3 on Microsoft.Testing.Platform.
+- Tests use real files in temporary directories and real application objects.
+- HTTP is exercised through a local test server, not by mocking application code.
+- Tests run serially because `FileUtils.OverrideSynthCustomContentDir` is static.
+- Bug fixes get regression tests.
+- New capabilities extend the test harness before release.
+
+### D45 — Network coverage
+
+- Every network operation has a mock test.
+- Network tests are tagged `Category=Network`.
+- CI has a dedicated network-mock job.
+- CodeQL runs the same network mock suite.
+- No live Synthriderz API is required in CI.
+
+### D46 — Coverage gate
+
+- Coverage is collected with the Microsoft.Testing.Platform coverage extension.
+- A Cobertura report is uploaded by CI.
+- The coverage floor is enforced by `scripts/coverage_summary.py`.
+- Raising coverage is part of adding new capabilities; do not lower the floor without a
+  documented reason.
+
+### D50 — Build and style
+
+- `dotnet format` is the source of truth for formatting.
+- Analyzer checks and `-warnaserror` must pass.
+- Central package versions live in `Directory.Packages.props`.
+- Build metadata lives in `Directory.Build.props`.
+- Builds are deterministic; nullable and implicit usings are enabled.
+- Names are spelled out.
+- Comments explain why, not what.
+- Docstrings state what a method promises and what it returns on failure.
+- Windows, macOS, and Linux must all be supported.
+
+## 11. Release engineering
+
+### D47 — One packaging implementation
+
+`scripts/Publish-Release.ps1` is the only packager.
+
+- `-BuildOnly`: build and verify into `dist/release/`; no Git or GitHub.
+- `-NoPush`: publish an existing tag without pushing Git; CI uses this.
+- With neither: push `main`, move the tag, and publish the release.
+
+### D48 — CI and release separation
+
+- `ci.yml` runs lint, tests, coverage, network mocks, security audit, dependency review,
+  and a full five-archive package build on every push/PR. It publishes nothing.
+- `release.yml` runs on a `v*` tag or a manual dispatch for an existing tag and creates or
+  updates the GitHub release.
+- The tag is `v<version>`.
+
+### D49 — Archives, checksums, and verification
+
+- One archive per runtime identifier:
+  `SynthRiderzManager-<rid>_v<version with underscores>.zip`.
+- Each archive contains `srm`, all four legacy executables, and
+  `sr_timestamp_mapping.json`.
+- Executables are platform-named, for example `srm-linux-x64`.
+- `.pdb` files are excluded.
+- Linux/macOS executable bits are restored to `0755`.
+- `SHA256SUMS.txt` uses `sha256sum` format.
+- Release notes come from the README version section, then commit subjects.
+- Artifacts are verified before upload.
+- The packaged Linux CLI is smoke-tested.
+- Stale ZIP/SHA assets not in the current set are removed.
+- `scripts/Test-BuildChanges.ps1` is the local build-change gate.
+
+## 12. Security
+
+### D51 — Security baseline
+
+- CodeQL for C# with a manual build.
+- NuGet audit at low severity; NU1901–NU1904 are build errors.
+- Dependency review blocks high-severity additions on pull requests.
+- GitHub Actions are pinned by commit SHA.
+- `persist-credentials: false` and least-privilege permissions.
+- Workflow inputs are not interpolated into shell commands.
+- gitleaks has been run against the working tree and shallow history.
+- Package additions, workflow trigger/permission changes, and release/tag rewrites require
+  explicit approval.
+
+## 13. GUI
+
+### D52 — Avalonia-first
+
+Avalonia is the leading candidate because it supports Windows, macOS, Linux, and Android
+while sharing C#/.NET code.
+
+Quest-specific validation is still required for:
+
+- 2D panel multitasking;
+- background service;
+- native notifications;
+- shared-storage SQLite;
+- atomic rename;
+- timestamp setting;
+- game-running detection;
+- frame-time impact.
+
+If Avalonia Android cannot support these reliably, fall back to Uno Platform or a native
+Android shell with the shared core. Minimize platform-specific code behind interfaces.
+
+## 14. Deferred and open items
+
+### D53 — Deferred application work
+
+GUI and Quest/Desktop application builds are deferred. Work stops before building the GUI
+Quest and Desktop applications.
+
+Remaining P1 product work:
+
+- stages, avatars, and playlists downloads;
+- uploader block list;
+- vote and mapper cache with bucketed history;
+- vote, mapper, and block-list reports;
+- download thresholds and policy reasons;
+- unified timestamp model, schema versions, and migrations.
+
+Remaining P2 work:
+
+- GUI and Quest storage adapters.
+
+### Open test gates
+
+Quest/Android:
+
+- Does shared-storage SQLite work reliably with `DELETE` journaling on each device?
+- Does atomic rename work reliably on each device?
+- Can file timestamps be set and verified on each device?
+- Does `UsageStatsManager` reliably detect SynthRiders running?
+- Are Android notifications visible/useful while in VR?
+- What is the measured frame-time impact during background downloads?
+- What sideload update UX and signing/checksum process will be used?
+- Does Steam Frame use the same Android APK or a separate Linux build?
+
+Product behavior:
+
+- Does the game support an in-game refresh that picks up new files?
+- Confirm the modern/legacy layout for each supported Synth Riders version.
+- Validate policy thresholds against real site data before enforcing them.
+
+## 15. Current release state
+
+Version 1.6.3 is built, tagged, and published with five archives plus
+`SHA256SUMS.txt`. The next implementation package is stages, avatars, and playlists
+downloads, using the corrected endpoints and bare-array handling in this document.

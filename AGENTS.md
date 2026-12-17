@@ -1,8 +1,8 @@
 # Working on SynthRiderzManager
 
-Read `CONTRIBUTING.md` first: setup, the checks, and the style rules. `docs/release.md`
-covers the archives and the release pipeline. This file records what a fresh session gets
-wrong.
+Read `CONTRIBUTING.md` first: setup, the checks, and the style rules. `docs/design.md`
+records the agreed architecture and product decisions. `docs/release.md` covers the
+archives and the release pipeline. This file records what a fresh session gets wrong.
 
 ## The version is not yours to raise
 
