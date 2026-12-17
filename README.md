@@ -30,10 +30,13 @@ Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different
 
 Only one SynthRiderzManager process may touch the shared data at a time. A lock file in
 the per-user application data directory makes a second run stop with the holder's PID and
-start time; the operating system releases the lock if a process crashes. `SRQD_local.db`
-writes are serialized, written to a temporary file, and replaced atomically with a backup,
-so an interrupted save leaves the previous database usable. SynthDB updates run in a
-transaction and also keep a backup.
+start time; the operating system releases the lock if a process crashes. Installed-map
+state is stored per Synth Riders installation under `libraries/<content-dir-hash>/SRQD_local.db`.
+API availability, cached markers, and the last download cutoff are shared in
+`SRQD_api_cache.db`. Both files use serialized writes, a temporary file, and an atomic
+replace with a backup, so an interrupted save leaves the previous database usable. The
+old `SRQD_local.db` is migrated automatically. SynthDB updates run in a transaction and
+also keep a backup.
 
 ## Download (`srm download` / `SRDownloadAll`)
 

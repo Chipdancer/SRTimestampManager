@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using SRTimestampLib.Models;
 
 // Avoid annoying warnings in Unity
@@ -27,21 +27,11 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<MapZMetadata> localMapMetadata = new();
 
-        [JsonProperty]
-        private Dictionary<string, List<string>> songMarkersByFileName =
-            new(StringComparer.OrdinalIgnoreCase);
+        [JsonIgnore]
+        private readonly ApiCache _apiCache;
 
-        [JsonProperty]
-        private HashSet<int> confirmedMissingApiMapIds = new();
-
-        [JsonProperty]
-        private HashSet<int> confirmedAvailableApiMapIds = new();
-
-        /// <summary>
-        /// Keep track of the last full fetch we did, to allow incremental updates.
-        /// </summary>
-        [JsonProperty]
-        public long LastFetchTimestampSec { get; private set; }
+        [JsonIgnore]
+        public long LastFetchTimestampSec => _apiCache.LastFetchTimestampSec;
 
         public List<MapZMetadata> GetLocalMapsCopy()
         {
@@ -51,104 +41,25 @@ namespace SRTimestampLib
             }
         }
 
-        public HashSet<int> GetConfirmedMissingApiMapIdsCopy()
-        {
-            lock (_sync)
-            {
-                return new HashSet<int>(confirmedMissingApiMapIds);
-            }
-        }
+        public HashSet<int> GetConfirmedMissingApiMapIdsCopy() =>
+            _apiCache.GetConfirmedMissingApiMapIdsCopy();
 
-        public bool IsApiMapConfirmedMissing(int id)
-        {
-            lock (_sync)
-            {
-                return id > 0 && confirmedMissingApiMapIds.Contains(id);
-            }
-        }
+        public bool IsApiMapConfirmedMissing(int id) =>
+            _apiCache.IsApiMapConfirmedMissing(id);
 
-        public bool IsApiMapConfirmedAvailable(int id)
-        {
-            lock (_sync)
-            {
-                return id > 0 && confirmedAvailableApiMapIds.Contains(id);
-            }
-        }
+        public bool IsApiMapConfirmedAvailable(int id) =>
+            _apiCache.IsApiMapConfirmedAvailable(id);
 
-        public bool SetApiMapAvailability(int id, bool isAvailable)
-        {
-            lock (_sync)
-            {
-                if (id <= 0)
-                {
-                    return false;
-                }
-
-                bool changed;
-                if (isAvailable)
-                {
-                    changed = confirmedMissingApiMapIds.Remove(id);
-                    changed |= confirmedAvailableApiMapIds.Add(id);
-                }
-                else
-                {
-                    changed = confirmedAvailableApiMapIds.Remove(id);
-                    changed |= confirmedMissingApiMapIds.Add(id);
-                }
-                if (changed)
-                {
-                    MarkDirty();
-                }
-
-                return changed;
-            }
-        }
+        public bool SetApiMapAvailability(int id, bool isAvailable) =>
+            _apiCache.SetApiMapAvailability(id, isAvailable);
 
         public bool SetSongMarkersForFileName(
             string fileName,
-            IEnumerable<string> markers)
-        {
-            lock (_sync)
-            {
-                if (string.IsNullOrWhiteSpace(fileName))
-                {
-                    return false;
-                }
+            IEnumerable<string> markers) =>
+            _apiCache.SetSongMarkersForFileName(fileName, markers);
 
-                var existing = songMarkersByFileName.TryGetValue(fileName, out var cachedMarkers)
-                    ? cachedMarkers
-                    : new List<string>();
-                var updated = markers
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-                if (existing.SequenceEqual(updated, StringComparer.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-
-                if (updated.Count == 0)
-                {
-                    songMarkersByFileName.Remove(fileName);
-                }
-                else
-                {
-                    songMarkersByFileName[fileName] = updated;
-                }
-
-                MarkDirty();
-                return true;
-            }
-        }
-
-        public List<string> GetSongMarkersForFileName(string fileName)
-        {
-            lock (_sync)
-            {
-                return songMarkersByFileName.TryGetValue(fileName, out var markers)
-                    ? new List<string>(markers)
-                    : new List<string>();
-            }
-        }
+        public List<string> GetSongMarkersForFileName(string fileName) =>
+            _apiCache.GetSongMarkersForFileName(fileName);
 
         public List<(MapZMetadata Existing, MapZMetadata Duplicate)> GetDuplicateHashConflictsCopy()
         {
@@ -196,10 +107,17 @@ namespace SRTimestampLib
 
         // public LocalDatabase() { }
 
-        public LocalDatabase(ISRLogHandler logger, string? databasePath = null)
+        public LocalDatabase(
+            ISRLogHandler logger,
+            string? databasePath = null,
+            string? apiCachePath = null)
         {
             this.logger = logger;
             _databasePath = string.IsNullOrWhiteSpace(databasePath) ? null : Path.GetFullPath(databasePath);
+            _apiCache = new ApiCache(
+                logger,
+                apiCachePath ??
+                (_databasePath == null ? null : _databasePath + ".api-cache"));
             Id = Guid.NewGuid().ToString();
         }
 
@@ -551,6 +469,13 @@ namespace SRTimestampLib
         /// Note: Not done implicitly upon creation!
         public async Task Load()
         {
+            await _apiCache.Load();
+
+            if (!File.Exists(GetDbPath()))
+            {
+                TryMigrateLegacyDatabase();
+            }
+
             if (!File.Exists(GetDbPath()))
             {
                 logger.DebugLog("DB doesn't exist; creating...");
@@ -566,6 +491,7 @@ namespace SRTimestampLib
 
         public async Task<bool> LoadExisting(bool logMessages = true)
         {
+            await _apiCache.LoadExisting(logMessages);
             await _saveGate.WaitAsync();
             try
             {
@@ -575,26 +501,14 @@ namespace SRTimestampLib
                     return false;
                 }
 
-                LocalDatabase? localDb = await ReadDatabaseFile(dbPath);
+                LocalDatabase? localDb = await JsonStateFile.ReadWithBackupAsync<LocalDatabase>(
+                    dbPath,
+                    logger,
+                    restorePrimary: true);
                 if (localDb == null)
                 {
-                    string backupPath = GetBackupPath();
-                    if (!File.Exists(backupPath))
-                    {
-                        logger.ErrorLog("Failed to load local database and no backup is available.");
-                        return false;
-                    }
-
-                    logger.ErrorLog("Local database is unreadable; attempting backup recovery.");
-                    localDb = await ReadDatabaseFile(backupPath);
-                    if (localDb == null)
-                    {
-                        logger.ErrorLog("Failed to load local database backup.");
-                        return false;
-                    }
-
-                    TryRestorePrimaryFromBackup(backupPath, dbPath);
-                    logger.ErrorLog("Recovered local database from backup.");
+                    logger.ErrorLog("Failed to load local database and no backup is available.");
+                    return false;
                 }
 
                 lock (_sync)
@@ -616,26 +530,17 @@ namespace SRTimestampLib
             }
         }
 
-        private async Task<LocalDatabase?> ReadDatabaseFile(string path)
-        {
-            LocalDatabase? localDb = await FileUtils.ReadFileJson<LocalDatabase>(path, logger);
-            return localDb;
-        }
-
         private void ApplyLoadedDatabase(LocalDatabase localDb)
         {
-            this.localMapMetadata = localDb.localMapMetadata ?? new List<MapZMetadata>();
-            this.songMarkersByFileName = new(
-                localDb.songMarkersByFileName ?? new Dictionary<string, List<string>>(),
-                StringComparer.OrdinalIgnoreCase);
-            this.confirmedMissingApiMapIds = new(localDb.confirmedMissingApiMapIds ?? new HashSet<int>());
-            this.confirmedAvailableApiMapIds = new(
-                localDb.confirmedAvailableApiMapIds ?? new HashSet<int>());
-            this.LastFetchTimestampSec = localDb.LastFetchTimestampSec;
+            localMapMetadata = localDb.localMapMetadata ?? new List<MapZMetadata>();
+            RebuildLookups();
+        }
 
-            this.localMapPathLookup.Clear();
-            this.localMapHashLookup.Clear();
-            this.localMapIdLookup.Clear();
+        private void RebuildLookups()
+        {
+            localMapPathLookup.Clear();
+            localMapHashLookup.Clear();
+            localMapIdLookup.Clear();
             foreach (var mapMeta in localMapMetadata)
             {
                 localMapPathLookup[mapMeta.FilePath] = mapMeta;
@@ -649,15 +554,52 @@ namespace SRTimestampLib
             }
         }
 
-        private void TryRestorePrimaryFromBackup(string backupPath, string dbPath)
+        private void TryMigrateLegacyDatabase()
         {
+            string dbPath = GetDbPath();
+            if (!string.Equals(
+                    Path.GetFullPath(dbPath),
+                    Path.GetFullPath(FileUtils.GetLocalDatabasePath()),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            string legacyPath = Path.Combine(
+                FileUtils.GetPersistentFolder(),
+                LOCAL_DATABASE_NAME);
+            if (!File.Exists(legacyPath) || File.Exists(dbPath))
+            {
+                return;
+            }
+
             try
             {
-                File.Copy(backupPath, dbPath, overwrite: true);
+                JObject legacy = JObject.Parse(File.ReadAllText(legacyPath));
+                var maps = legacy["localMapMetadata"]?.ToObject<List<MapZMetadata>>()
+                    ?? new List<MapZMetadata>();
+                var matchingMaps = maps
+                    .Where(map =>
+                        !string.IsNullOrWhiteSpace(map.FilePath) &&
+                        FileUtils.IsPathInside(FileUtils.SynthCustomContentDir, map.FilePath))
+                    .ToList();
+                if (matchingMaps.Count == 0)
+                {
+                    return;
+                }
+
+                lock (_sync)
+                {
+                    localMapMetadata = matchingMaps;
+                    RebuildLookups();
+                }
+                MarkDirty();
+                logger.DebugLog(
+                    $"Migrated {matchingMaps.Count} local map entries from the legacy database.");
             }
             catch (Exception e)
             {
-                logger.ErrorLog($"Failed to restore database backup: {e.Message}");
+                logger.ErrorLog($"Failed to migrate the legacy local database: {e.Message}");
             }
         }
 
@@ -666,57 +608,40 @@ namespace SRTimestampLib
         public async Task<bool> Save(bool force = false)
         {
             await _saveGate.WaitAsync();
-            string? tempFile = null;
             try
             {
-                string asJson;
+                bool localDirty;
                 long dirtyVersion;
                 int mapCount;
+                string? json;
                 lock (_sync)
                 {
-                    if (!force && !_isDirty)
-                    {
-                        if (_logVerbose)
-                        {
-                            logger.DebugLog("Skipping save (not dirty)");
-                        }
-                        return true;
-                    }
-
-                    asJson = JsonConvert.SerializeObject(this, Formatting.Indented);
+                    localDirty = force || _isDirty;
                     dirtyVersion = _dirtyVersion;
                     mapCount = localMapMetadata.Count;
+                    json = localDirty
+                        ? JsonConvert.SerializeObject(this, Formatting.Indented)
+                        : null;
                 }
 
-                string dbPath = GetDbPath();
-                string? dbDirectory = Path.GetDirectoryName(dbPath);
-                if (!string.IsNullOrEmpty(dbDirectory))
+                if (json != null)
                 {
-                    Directory.CreateDirectory(dbDirectory);
-                }
-
-                tempFile = GetTempFilePath(dbPath);
-                logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
-                if (!await WriteToFileDurable(asJson, tempFile))
-                {
-                    logger.ErrorLog("Failed to write db to temp file");
-                    return false;
-                }
-
-                if (!ReplaceDatabaseFile(tempFile, dbPath))
-                {
-                    return false;
-                }
-                tempFile = null;
-
-                lock (_sync)
-                {
-                    if (_dirtyVersion == dirtyVersion)
+                    logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+                    if (!await JsonStateFile.WriteJsonAsync(json, GetDbPath(), logger))
                     {
-                        _isDirty = false;
+                        return false;
+                    }
+
+                    lock (_sync)
+                    {
+                        if (_dirtyVersion == dirtyVersion)
+                        {
+                            _isDirty = false;
+                        }
                     }
                 }
-                return true;
+
+                return await _apiCache.Save(force);
             }
             catch (Exception e)
             {
@@ -725,136 +650,19 @@ namespace SRTimestampLib
             }
             finally
             {
-                if (tempFile != null)
-                {
-                    TryDeleteFile(tempFile);
-                }
                 _saveGate.Release();
             }
         }
 
-        private static async Task<bool> WriteToFileDurable(string contents, string filePath)
-        {
-            try
-            {
-                byte[] bytes = Encoding.UTF8.GetBytes(contents);
-                using (var stream = new FileStream(
-                           filePath,
-                           FileMode.CreateNew,
-                           FileAccess.Write,
-                           FileShare.None))
-                {
-                    await stream.WriteAsync(bytes);
-                    await stream.FlushAsync();
-                    stream.Flush(flushToDisk: true);
-                }
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        private bool ReplaceDatabaseFile(string tempFile, string dbPath)
-        {
-            string backupPath = GetBackupPath();
-            try
-            {
-                if (File.Exists(dbPath))
-                {
-                    File.Replace(tempFile, dbPath, backupPath, ignoreMetadataErrors: true);
-                }
-                else
-                {
-                    File.Move(tempFile, dbPath);
-                    TryCreateBackup(dbPath, backupPath);
-                }
-                return true;
-            }
-            catch (Exception e)
-            {
-                logger.ErrorLog($"Atomic database replace failed; falling back: {e.Message}");
-            }
-
-            try
-            {
-                if (File.Exists(dbPath))
-                {
-                    File.Copy(dbPath, backupPath, overwrite: true);
-                    File.Delete(dbPath);
-                }
-                File.Move(tempFile, dbPath);
-                return true;
-            }
-            catch (Exception e)
-            {
-                logger.ErrorLog($"Failed to replace database: {e.Message}");
-                return false;
-            }
-        }
-
-        private void TryCreateBackup(string dbPath, string backupPath)
-        {
-            try
-            {
-                File.Copy(dbPath, backupPath, overwrite: true);
-            }
-            catch (Exception e)
-            {
-                logger.ErrorLog($"Failed to create database backup: {e.Message}");
-            }
-        }
-
-        private static void TryDeleteFile(string path)
-        {
-            try
-            {
-                if (File.Exists(path))
-                {
-                    File.Delete(path);
-                }
-            }
-            catch (IOException)
-            {
-            }
-        }
-
-        private static string GetTempFilePath(string dbPath)
-        {
-            string directory = Path.GetDirectoryName(dbPath) ?? ".";
-            return Path.Combine(
-                directory,
-                $".{Path.GetFileName(dbPath)}.tmp-{Guid.NewGuid():N}");
-        }
-
-        private string GetBackupPath()
-        {
-            return GetDbPath() + ".bak";
-        }
-
         private string GetDbPath()
         {
-            return _databasePath ??
-                   Path.Join(FileUtils.GetPersistentFolder(), LOCAL_DATABASE_NAME);
+            return _databasePath ?? FileUtils.GetLocalDatabasePath();
         }
 
-        public void SetLastDownloadedTime(DateTime lastDownloadedTime)
-        {
-            lock (_sync)
-            {
-                DateTimeOffset dto = lastDownloadedTime;
-                LastFetchTimestampSec = dto.ToUnixTimeSeconds();
-                MarkDirty();
-            }
-        }
+        public void SetLastDownloadedTime(DateTime lastDownloadedTime) =>
+            _apiCache.SetLastDownloadedTime(lastDownloadedTime);
 
-        public DateTime GetLastDownloadedTime()
-        {
-            lock (_sync)
-            {
-                return DateTimeOffset.FromUnixTimeSeconds(LastFetchTimestampSec).UtcDateTime;
-            }
-        }
+        public DateTime GetLastDownloadedTime() =>
+            _apiCache.GetLastDownloadedTime();
     }
 }

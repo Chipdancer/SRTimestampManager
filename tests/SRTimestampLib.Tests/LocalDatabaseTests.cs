@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Newtonsoft.Json;
 using SRTimestampLib.Models;
 using Xunit;
 
@@ -157,6 +158,139 @@ namespace SRTimestampLib.Tests
             Assert.Equal(timestamp, loaded.GetLastDownloadedTime());
             Assert.False(loaded.GetFromPath(MapPath("seven.synth"))!.Published);
             Assert.Equal(new[] { "UNPUBLISHED" }, loaded.GetSongMarkersForFileName("seven.synth"));
+        }
+
+        [Fact]
+        public async Task Save_KeepsApiCacheOutOfTheLibraryDatabase()
+        {
+            var database = CreatePersistentDatabase();
+            database.TryAddMap(new MapZMetadata(7, "hash-7", MapPath("seven.synth")), _logger);
+            database.SetApiMapAvailability(9, isAvailable: true);
+            database.SetSongMarkersForFileName("seven.synth", new[] { "UNPUBLISHED" });
+            database.SetLastDownloadedTime(new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc));
+
+            Assert.True(await database.Save());
+
+            string libraryJson = await File.ReadAllTextAsync(DatabasePath);
+            Assert.DoesNotContain("confirmedAvailableApiMapIds", libraryJson);
+            Assert.DoesNotContain("songMarkersByFileName", libraryJson);
+            Assert.DoesNotContain("LastFetchTimestampSec", libraryJson);
+
+            string cacheJson = await File.ReadAllTextAsync(DatabasePath + ".api-cache");
+            Assert.Contains("confirmedAvailableApiMapIds", cacheJson);
+            Assert.Contains("songMarkersByFileName", cacheJson);
+            Assert.Contains("LastFetchTimestampSec", cacheJson);
+        }
+
+        [Fact]
+        public async Task SaveAndLoad_SharesApiCacheAcrossLibraries()
+        {
+            string cachePath = Path.Combine(_contentDirectory, "shared", "api-cache.db");
+            string firstPath = Path.Combine(_contentDirectory, "first", "SRQD_local.db");
+            string secondPath = Path.Combine(_contentDirectory, "second", "SRQD_local.db");
+            var timestamp = new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc);
+
+            var first = new LocalDatabase(_logger, firstPath, cachePath);
+            first.SetApiMapAvailability(42, isAvailable: true);
+            first.SetSongMarkersForFileName("shared.synth", new[] { "DRAFT" });
+            first.SetLastDownloadedTime(timestamp);
+            Assert.True(await first.Save());
+
+            var second = new LocalDatabase(_logger, secondPath, cachePath);
+            Assert.False(await second.LoadExisting());
+
+            Assert.True(second.IsApiMapConfirmedAvailable(42));
+            Assert.Equal(new[] { "DRAFT" }, second.GetSongMarkersForFileName("shared.synth"));
+            Assert.Equal(timestamp, second.GetLastDownloadedTime());
+        }
+
+        [Fact]
+        public void LocalDatabasePath_DependsOnTheContentDirectory()
+        {
+            string first = FileUtils.GetLocalDatabasePath();
+            string original = FileUtils.OverrideSynthCustomContentDir;
+            string other = Path.Combine(_contentDirectory, "other-install");
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = other;
+                string second = FileUtils.GetLocalDatabasePath();
+                Assert.NotEqual(first, second);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = original;
+            }
+        }
+
+        [Fact]
+        public async Task Load_MigratesLegacyCacheAndMatchingMaps()
+        {
+            string persistent = Path.Combine(_contentDirectory, "persistent");
+            string install = Path.Combine(_contentDirectory, "install");
+            Directory.CreateDirectory(Path.Combine(install, "CustomSongs"));
+            string inside = Path.Combine(install, "CustomSongs", "inside.synth");
+            string outside = Path.Combine(_contentDirectory, "other", "CustomSongs", "outside.synth");
+            string originalPersistent = FileUtils.OverridePersistentFolder;
+            string originalContent = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverridePersistentFolder = persistent;
+                FileUtils.OverrideSynthCustomContentDir = install;
+                Directory.CreateDirectory(persistent);
+                string legacyPath = Path.Combine(persistent, "SRQD_local.db");
+                var legacy = new
+                {
+                    localMapMetadata = new[]
+                    {
+                        new MapZMetadata(1, "hash-1", inside),
+                        new MapZMetadata(2, "hash-2", outside),
+                    },
+                    confirmedMissingApiMapIds = new[] { 9 },
+                    confirmedAvailableApiMapIds = new[] { 8 },
+                    songMarkersByFileName = new Dictionary<string, List<string>>
+                    {
+                        ["inside.synth"] = new() { "DRAFT" },
+                    },
+                    LastFetchTimestampSec = 1234L,
+                };
+                await File.WriteAllTextAsync(legacyPath, JsonConvert.SerializeObject(legacy));
+
+                var database = new LocalDatabase(_logger);
+                await database.Load();
+
+                Assert.Equal(1, database.GetNumberOfMaps());
+                Assert.NotNull(database.GetFromPath(inside));
+                Assert.Null(database.GetFromPath(outside));
+                Assert.True(database.IsApiMapConfirmedMissing(9));
+                Assert.True(database.IsApiMapConfirmedAvailable(8));
+                Assert.Equal(new[] { "DRAFT" }, database.GetSongMarkersForFileName("inside.synth"));
+                Assert.Equal(
+                    DateTimeOffset.FromUnixTimeSeconds(1234).UtcDateTime,
+                    database.GetLastDownloadedTime());
+                Assert.True(File.Exists(FileUtils.GetLocalDatabasePath()));
+                Assert.True(File.Exists(FileUtils.GetApiCachePath()));
+            }
+            finally
+            {
+                FileUtils.OverridePersistentFolder = originalPersistent;
+                FileUtils.OverrideSynthCustomContentDir = originalContent;
+            }
+        }
+
+        [Fact]
+        public async Task ApiCache_RecoversFromBackupWhenPrimaryIsCorrupt()
+        {
+            string cachePath = Path.Combine(_contentDirectory, "shared", "api-cache.db");
+            var cache = new ApiCache(_logger, cachePath);
+            cache.SetApiMapAvailability(42, isAvailable: false);
+            Assert.True(await cache.Save());
+            Assert.True(await cache.Save(force: true));
+
+            await File.WriteAllTextAsync(cachePath, "{ this is not valid json");
+
+            var loaded = new ApiCache(_logger, cachePath);
+            Assert.True(await loaded.LoadExisting());
+            Assert.True(loaded.IsApiMapConfirmedMissing(42));
         }
 
         [Fact]

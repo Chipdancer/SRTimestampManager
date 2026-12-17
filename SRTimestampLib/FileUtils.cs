@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -81,6 +82,8 @@ namespace SRTimestampLib
 
         public static string OverrideSynthCustomContentDir = "";
 
+        public static string OverridePersistentFolder = "";
+
         public static string SynthCustomContentDir
         {
             get
@@ -146,6 +149,12 @@ namespace SRTimestampLib
 #if UNITY_2021_3_OR_NEWER
             return UnityEngine.Application.persistentDataPath;
 #else
+            if (!string.IsNullOrWhiteSpace(OverridePersistentFolder))
+            {
+                Directory.CreateDirectory(OverridePersistentFolder);
+                return OverridePersistentFolder;
+            }
+
             var localAppData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
             var persistentDir = Path.Combine(localAppData, "SRTimestampFileGenerator");
 
@@ -154,6 +163,30 @@ namespace SRTimestampLib
 
             return persistentDir;
 #endif
+        }
+
+        /// <summary>
+        /// Shared cache for API responses that apply to every Synth Riders installation.
+        /// </summary>
+        public static string GetApiCachePath() =>
+            Path.Combine(GetPersistentFolder(), "SRQD_api_cache.db");
+
+        /// <summary>
+        /// Local map database for the selected Synth Riders content directory. The hash
+        /// keeps two installations from sharing installed-map state.
+        /// </summary>
+        public static string GetLocalDatabasePath()
+        {
+            string contentDirectory = Path.GetFullPath(SynthCustomContentDir);
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(contentDirectory));
+            string libraryKey = Convert.ToHexString(hash)
+                .Substring(0, 16)
+                .ToLowerInvariant();
+            return Path.Combine(
+                GetPersistentFolder(),
+                "libraries",
+                libraryKey,
+                "SRQD_local.db");
         }
 
         /// <summary>

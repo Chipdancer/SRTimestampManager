@@ -37,6 +37,11 @@ reason.
 it through the legacy command classes. `LocalDatabase` serializes access and saves through
 a temporary file plus backup; do not bypass either layer when adding a command.
 
+Installed-map state is per installation: `<persistent>/libraries/<content-dir-hash>/SRQD_local.db`.
+API availability, cached markers, and the last download cutoff are shared in
+`<persistent>/SRQD_api_cache.db`. The old `<persistent>/SRQD_local.db` is migrated on first
+load; keep the migration path working when changing either format.
+
 ## The pipeline
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request: lint,
