@@ -1033,6 +1033,7 @@ Remaining P2 work:
 
 ### D54 — Test layers and the coverage map
 
+- Every change that adds or modifies behavior updates or adds tests in the same change.
 - Every code path gets the applicable test layers: unit, functional, mocked network,
   integration, and packaging.
 - `docs/testing.md` is the canonical source-by-source coverage map. Update it when a code

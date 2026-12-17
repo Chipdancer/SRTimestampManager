@@ -16,6 +16,8 @@ a new code path is not complete until its row in this map has the applicable tes
 
 Rules:
 
+- Every change that adds or modifies behavior must add or update tests in the same change.
+  A production edit without test coverage is incomplete.
 - Unit tests use real objects and temporary files. Do not mock application code.
 - HTTP code is exercised through `TestHttpServer`, not through a mocked `HttpClient`.
 - Functional tests call the same entry points users call.

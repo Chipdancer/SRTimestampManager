@@ -58,8 +58,10 @@ and Linux; a path or process check that only works on one platform is a bug.
 
 `tests/SRTimestampLib.Tests` uses xUnit and covers timestamp parsing, console output
 coloring, file helpers, the offline timestamp mappings, and the local database. Tests use
-real files in a temporary directory and real objects; there are no mocks. Add a test for a
-bug fix, and keep the suite green.
+real files in a temporary directory and real objects; there are no mocks. Every change
+that adds or modifies behavior must add or update tests in the same change. Add a test for
+a bug fix, add functional and mocked-network tests when the changed path needs them, and
+keep the suite green.
 
 ## Code style
 

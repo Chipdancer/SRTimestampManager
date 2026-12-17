@@ -77,8 +77,10 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
 
 ## Tests
 
-`tests/SRTimestampLib.Tests` is part of the solution. Tests use real files in temporary
-directories and real objects, not mocks. `FileUtils.OverrideSynthCustomContentDir` is
+`tests/SRTimestampLib.Tests` is part of the solution. Every code change that adds or
+changes behavior must add or update tests in the same change; a production edit without
+test coverage is incomplete. Tests use real files in temporary directories and real
+objects, not mocks. `FileUtils.OverrideSynthCustomContentDir` is
 static, so test classes run one at a time
 (`[assembly: Parallelization(Mode = ParallelMode.None)]`).
 
