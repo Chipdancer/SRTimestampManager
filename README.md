@@ -137,6 +137,11 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
+## Version 1.6.2
+
+- Fixed fallback download accounting: a fallback source that succeeds with no new maps now clears a primary listing failure, while primary download failures are still reported and retried.
+- Pinned the macOS test job to macOS 15 so CI no longer waits on the new `macos-latest` image until the runner queue cancels it.
+
 ## Version 1.6.1
 
 - Fixed the interactive progress renderer crashing with `Value cannot be null. (Parameter 'str')` when a log line arrived before both progress lines were set, which aborted Z and Synplicity listing.
@@ -199,8 +204,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, and [docs/release.md
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.6.1
-git push origin v1.6.1
+git tag v1.6.2
+git push origin v1.6.2
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -214,7 +219,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.6.1
+pwsh ./scripts/Publish-Release.ps1 -Version 1.6.2
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_1.zip`, and contains the primary `srm` executable plus all four legacy platform-named executables: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus all four legacy platform-named executables: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
