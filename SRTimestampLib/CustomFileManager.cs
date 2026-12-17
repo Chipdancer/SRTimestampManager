@@ -108,6 +108,7 @@ namespace SRTimestampLib
                     map.automapper |= existing.automapper;
                 }
                 _apiMapMetadata[map.id] = map;
+                db.RecordVoteObservation(map, ContentType.Map, DateTime.UtcNow);
             }
         }
 

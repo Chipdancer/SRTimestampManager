@@ -72,6 +72,35 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_RecordsVoteHistoryInTheSharedCache()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":5,"version":2,"hash":"stage-hash","published":true,"upvote_count":12,"downvote_count":3,"vote_diff":9,"download_count":44,"rating":"0.75","filename_original":"stage-five.stage","download_url":"/api/models/stages/5/download"}]
+                """);
+            server.Enqueue(200, "stage payload");
+            var database = new LocalDatabase(_logger);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            VoteIdentity identity = Assert.Single(database.GetVoteIdentitiesCopy("stage:5"));
+            Assert.Equal(2, identity.SiteVersion);
+            VoteHistoryBucket bucket = Assert.Single(database.GetVoteHistoryCopy("stage:5"));
+            Assert.Equal(12, bucket.UpvoteCount);
+            Assert.Equal(3, bucket.DownvoteCount);
+            Assert.Equal(44, bucket.DownloadCount);
+        }
+
+        [Fact]
         public async Task DownloadAsync_AllIncludesUnpublishedItems()
         {
             using var server = new TestHttpServer();

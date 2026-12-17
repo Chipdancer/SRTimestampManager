@@ -53,6 +53,18 @@ namespace SRTimestampLib
         public bool SetApiMapAvailability(int id, bool isAvailable) =>
             _apiCache.SetApiMapAvailability(id, isAvailable);
 
+        public bool RecordVoteObservation(
+            ContentItem item,
+            ContentType type,
+            DateTime observedAtUtc) =>
+            _apiCache.RecordVoteObservation(item, type, observedAtUtc);
+
+        public List<VoteIdentity> GetVoteIdentitiesCopy(string contentKey) =>
+            _apiCache.GetVoteIdentitiesCopy(contentKey);
+
+        public List<VoteHistoryBucket> GetVoteHistoryCopy(string contentKey) =>
+            _apiCache.GetVoteHistoryCopy(contentKey);
+
         public bool SetSongMarkersForFileName(
             string fileName,
             IEnumerable<string> markers) =>

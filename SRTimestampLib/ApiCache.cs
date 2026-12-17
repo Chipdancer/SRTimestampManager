@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SRTimestampLib.Models;
 
 #nullable enable
 
@@ -55,6 +56,12 @@ namespace SRTimestampLib
         [JsonProperty]
         public long LastFetchTimestampSec { get; private set; }
 
+        [JsonProperty]
+        private List<VoteIdentity> voteIdentities = new();
+
+        [JsonProperty]
+        private List<VoteHistoryBucket> voteHistory = new();
+
         public ApiCache(ISRLogHandler logger, string? path = null)
         {
             _logger = logger;
@@ -88,6 +95,122 @@ namespace SRTimestampLib
             lock (_sync)
             {
                 return id > 0 && confirmedAvailableApiMapIds.Contains(id);
+            }
+        }
+
+        public bool RecordVoteObservation(
+            ContentItem item,
+            ContentType type,
+            DateTime observedAtUtc)
+        {
+            if (item.id <= 0)
+            {
+                return false;
+            }
+
+            observedAtUtc = DateTime.SpecifyKind(observedAtUtc, DateTimeKind.Utc);
+            string contentKey = DownloadPolicy.FormatContentKey(type, item.id);
+            string voteIdentityId = VoteIdentityKey.Create(
+                contentKey,
+                item.version,
+                item.hash,
+                item.updated_at);
+            DateTime bucketStartUtc = VoteIdentityKey.GetBucketStartUtc(observedAtUtc);
+
+            lock (_sync)
+            {
+                VoteIdentity? identity = voteIdentities.FirstOrDefault(entry =>
+                    entry.VoteIdentityId == voteIdentityId);
+                if (identity == null)
+                {
+                    identity = new VoteIdentity
+                    {
+                        VoteIdentityId = voteIdentityId,
+                        ContentKey = contentKey,
+                        ContentType = type,
+                        SiteId = item.id,
+                        SiteVersion = item.version,
+                        SiteHash = item.hash,
+                        SiteUpdatedAtUtc = item.updated_at,
+                        FirstSeenAtUtc = observedAtUtc,
+                    };
+                    voteIdentities.Add(identity);
+                }
+
+                identity.LastSeenAtUtc = observedAtUtc;
+                foreach (VoteIdentity other in voteIdentities.Where(entry =>
+                    entry.ContentKey == contentKey && entry != identity && entry.IsCurrent))
+                {
+                    other.IsCurrent = false;
+                }
+                identity.IsCurrent = true;
+
+                VoteHistoryBucket? bucket = voteHistory.FirstOrDefault(entry =>
+                    entry.ContentKey == contentKey &&
+                    entry.VoteIdentityId == voteIdentityId &&
+                    entry.BucketStartUtc == bucketStartUtc);
+                if (bucket == null)
+                {
+                    bucket = new VoteHistoryBucket
+                    {
+                        ContentKey = contentKey,
+                        VoteIdentityId = voteIdentityId,
+                        BucketStartUtc = bucketStartUtc,
+                        PreviousCheckedAtUtc = observedAtUtc,
+                        ObservedAtUtc = observedAtUtc,
+                        LastObservedAtUtc = observedAtUtc,
+                    };
+                    voteHistory.Add(bucket);
+                }
+                else
+                {
+                    bucket.PreviousCheckedAtUtc = bucket.LastObservedAtUtc;
+                }
+
+                bucket.UpvoteCount = item.upvote_count;
+                bucket.DownvoteCount = item.downvote_count;
+                bucket.VoteDiff = item.vote_diff;
+                bucket.DownloadCount = item.download_count;
+                bucket.Rating = double.TryParse(
+                    item.rating,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out double rating)
+                    ? rating
+                    : null;
+                bucket.Score = item.score;
+                bucket.LastObservedAtUtc = observedAtUtc;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public List<VoteIdentity> GetVoteIdentitiesCopy(string contentKey)
+        {
+            lock (_sync)
+            {
+                return voteIdentities
+                    .Where(entry => string.Equals(
+                        entry.ContentKey,
+                        contentKey,
+                        StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(entry => entry.IsCurrent)
+                    .ThenByDescending(entry => entry.LastSeenAtUtc)
+                    .ToList();
+            }
+        }
+
+        public List<VoteHistoryBucket> GetVoteHistoryCopy(string contentKey)
+        {
+            lock (_sync)
+            {
+                return voteHistory
+                    .Where(entry => string.Equals(
+                        entry.ContentKey,
+                        contentKey,
+                        StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(entry => entry.BucketStartUtc)
+                    .ToList();
             }
         }
 
@@ -284,6 +407,8 @@ namespace SRTimestampLib
                 loaded.songMarkersByFileName ?? new Dictionary<string, List<string>>(),
                 StringComparer.OrdinalIgnoreCase);
             LastFetchTimestampSec = loaded.LastFetchTimestampSec;
+            voteIdentities = new(loaded.voteIdentities ?? new List<VoteIdentity>());
+            voteHistory = new(loaded.voteHistory ?? new List<VoteHistoryBucket>());
         }
 
         private bool TryMigrateLegacyCache()

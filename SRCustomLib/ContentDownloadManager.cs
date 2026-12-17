@@ -41,17 +41,20 @@ namespace SRCustomLib
         private readonly ISRLogHandler _logger;
         private readonly DownloadPolicy? _downloadPolicy;
         private readonly DownloadPolicyOptions _policyOptions;
+        private readonly LocalDatabase? _database;
 
         public ContentDownloadManager(
             ISRLogHandler logger,
             ContentApiSource? contentApiSource = null,
             DownloadPolicy? downloadPolicy = null,
-            DownloadPolicyOptions? policyOptions = null)
+            DownloadPolicyOptions? policyOptions = null,
+            LocalDatabase? database = null)
         {
             _logger = logger;
             _contentApiSource = contentApiSource ?? new ContentApiSource();
             _downloadPolicy = downloadPolicy;
             _policyOptions = policyOptions ?? new DownloadPolicyOptions();
+            _database = database;
         }
 
         public async Task<ContentDownloadResult> DownloadAsync(
@@ -94,6 +97,7 @@ namespace SRCustomLib
             foreach (ContentItem item in eligible)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                _database?.RecordVoteObservation(item, type, DateTime.UtcNow);
                 if (_downloadPolicy != null)
                 {
                     PolicyDecision decision = _downloadPolicy.Evaluate(item, type, _policyOptions);

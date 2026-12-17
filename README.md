@@ -81,6 +81,15 @@ Skipped by policy: map 999: uploader blocked (user 4958)
 
 `--all-beatmaps`, `--all`, `--all-stages`, `--all-avatars`, and `--all-playlists` are brute-force modes. They download blocked content but report what would have failed. For one normal run, `--allow-uploader <id>` or `--allow-content <type>:<id>` overrides a specific block, while `--override-policy --reason "text"` bypasses policy. Overrides do not disable integrity, path, platform, or partial-file safety checks.
 
+### Vote history reports
+
+```text
+srm report map:342
+srm report stage 17
+```
+
+Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `SRQD_api_cache.db`, bucketed by UTC day and kept separate per site version. Map reports also list the local files attached to the map ID.
+
 Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
 ### Download selection

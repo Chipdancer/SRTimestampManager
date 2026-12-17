@@ -117,16 +117,23 @@ internal static class ContentCommand
 
         using var cancellation = ConsoleCancellationScope.Create();
         DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
+        var database = new LocalDatabase(logger);
+        await database.LoadExisting();
         var manager = new ContentDownloadManager(
             logger,
             downloadPolicy: new DownloadPolicy(policyStore.Settings),
-            policyOptions: policyOptions);
+            policyOptions: policyOptions,
+            database: database);
         ContentDownloadResult result = await manager.DownloadAsync(
             contentType,
             includeUnpublished,
             dryRun,
             cancellation.Token,
             bypassPolicy: bypassPolicy);
+        if (!dryRun)
+        {
+            await database.Save();
+        }
 
         if (dryRun)
         {

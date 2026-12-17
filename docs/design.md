@@ -215,6 +215,11 @@ Votes belong to the site content version, not to a particular local file. Histor
 attached to `content_key` for long-term trends and to `vote_identity_id` for exact-version
 analysis.
 
+Implemented in the shared API cache as daily UTC buckets. `srm report <content-key>` shows
+the current version, its buckets, and, for maps, the local files attached to the content
+ID. Map metadata is recorded when the API metadata cache is populated; stage, avatar, and
+playlist metadata is recorded during content downloads.
+
 ### D09 — Files attached to a vote identity
 
 ```text
@@ -405,8 +410,8 @@ srm download --override-policy --reason "..."
 ```
 
 Overrides are recorded with the decision so a later report can explain why content was
-allowed. `srm policy show` currently reports the configured blocks and thresholds; vote
-and mapper history reports are part of the remaining vote/mapper cache work.
+allowed. `srm policy show` reports the configured blocks and thresholds; `srm report`
+shows cached vote history. Star/hot mapper rules remain part of the mapper cache work.
 
 ## 4. Paths and storage
 
@@ -1102,5 +1107,7 @@ Product behavior:
 
 Version 1.8.0 is built, tagged, and published with five archives plus
 `SHA256SUMS.txt`. It includes stage, avatar, and playlist downloads, the local download
-policy and `srm policy` commands, and the marker/status fixes. The next implementation
-package is the vote and mapper cache with bucketed history and its reports.
+policy and `srm policy` commands, and the marker/status fixes. The post-1.8.0 work adds
+daily vote history buckets and `srm report` for maps and content. The next implementation
+package is the mapper cache with bucketed history, star/hot mapper policy rules, and the
+unified timestamp model.

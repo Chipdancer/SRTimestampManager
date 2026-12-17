@@ -146,6 +146,51 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task Srm_ReportShowsCachedContentAndRejectsBadKeys()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "--help" }));
+            Assert.Contains("srm report", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "report", "bad" }));
+            Assert.Contains("map:342", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342" }));
+            Assert.Contains("map:342", capture.Out);
+            Assert.Contains("no cached vote history", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "stage", "17" }));
+            Assert.Contains("stage:17", capture.Out);
+
+            var database = new LocalDatabase(new TestLogger());
+            database.RecordVoteObservation(
+                new SRTimestampLib.Models.MapItem
+                {
+                    id = 342,
+                    version = 328,
+                    hash = "hash-342",
+                    upvote_count = 40,
+                    downvote_count = 10,
+                    vote_diff = 30,
+                    download_count = 500,
+                    rating = "0.8",
+                },
+                SRTimestampLib.Models.ContentType.Map,
+                new DateTime(2026, 12, 14, 12, 0, 0, DateTimeKind.Utc));
+            Assert.True(await database.Save(force: true));
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342" }));
+            Assert.Contains("site version: 328", capture.Out);
+            Assert.Contains("votes: 40 up / 10 down", capture.Out);
+            Assert.Contains("buckets:", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_PolicyAndDownloadOverridesRejectBadArgumentsWithoutNetwork()
         {
             using var capture = new ConsoleCapture();
