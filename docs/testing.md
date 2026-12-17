@@ -55,6 +55,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, exhaustion, cancellation, permanent failures, streaming, size cap, truncated body |
 | `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`; every endpoint, paged/bare-array rules, malformed/empty responses, query construction |
+| `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published filtering, dry run, response filenames, safe extensions, partial-file cleanup |
 | `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`; pages, lookups, ID walks, downloads, duplicate conflicts, unpublished sync, draft cleanup |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; cache hit and Z-to-Syn fallback |
@@ -70,6 +71,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument normalization and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, directory-first order |
+| `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, stage/avatar/playlist downloads, dry run |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
 | `SRDownloadAll` summary flow | ⚠️ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary. A full summary with real maps is still a gap. |
 | `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
@@ -106,10 +108,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 62.3% lines (3651/5859), 53.3% branches (1842/3458)
+Overall: 62.9% lines (3851/6120), 54.2% branches (1960/3616)
 ```
 
-The CI floor is **60% lines / 51% branches**. Raise the floor when coverage rises; do not
+The CI floor is **60% lines / 51% branches** (latest local run: 238 tests). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates

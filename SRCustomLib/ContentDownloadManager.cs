@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+
+// Avoid annoying warnings in Unity
+#nullable enable
+
+namespace SRCustomLib
+{
+    public readonly record struct ContentDownloadResult(
+        bool Success,
+        int Found,
+        int Downloaded,
+        int Failed,
+        int Skipped,
+        int Planned);
+
+    /// <summary>
+    /// Downloads stages, avatars, and playlists from their bare-array API collections.
+    /// Maps stay on the map download path because they use a paged envelope and policy.
+    /// </summary>
+    public sealed class ContentDownloadManager
+    {
+        private static readonly IReadOnlyDictionary<ContentType, string[]> AllowedExtensions =
+            new Dictionary<ContentType, string[]>
+            {
+                [ContentType.Stage] = new[] { ".stage", ".stagequest", ".spinstagequest", ".stagedroid" },
+                [ContentType.Avatar] = new[] { ".vrm", ".avatar", ".avtr" },
+                [ContentType.Playlist] = new[] { ".playlist" },
+            };
+
+        private static readonly char[] InvalidFileNameChars = "<>:\"/\\|?*".ToCharArray();
+
+        private readonly ContentApiSource _contentApiSource;
+        private readonly ISRLogHandler _logger;
+
+        public ContentDownloadManager(ISRLogHandler logger, ContentApiSource? contentApiSource = null)
+        {
+            _logger = logger;
+            _contentApiSource = contentApiSource ?? new ContentApiSource();
+        }
+
+        public async Task<ContentDownloadResult> DownloadAsync(
+            ContentType type,
+            bool includeUnpublished,
+            bool dryRun,
+            CancellationToken cancellationToken,
+            int timeoutSec = 60)
+        {
+            if (type == ContentType.Map)
+            {
+                throw new ArgumentException("Maps use the map download path", nameof(type));
+            }
+
+            List<ContentItem>? items = await _contentApiSource.GetItemsAsync<ContentItem>(
+                type,
+                _logger,
+                cancellationToken,
+                timeoutSec);
+            if (items == null)
+            {
+                return new ContentDownloadResult(false, 0, 0, 1, 0, 0);
+            }
+
+            var eligible = items
+                .Where(item => item.id > 0 && (includeUnpublished || item.published))
+                .ToList();
+            int skipped = items.Count(item => item.id > 0 && !includeUnpublished && !item.published);
+            string targetDirectory = GetTargetDirectory(type);
+            if (!dryRun)
+            {
+                Directory.CreateDirectory(targetDirectory);
+            }
+
+            int downloaded = 0;
+            int failed = 0;
+            int planned = 0;
+            foreach (ContentItem item in eligible)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Uri? downloadUri = GetDownloadUri(type, item);
+                if (downloadUri == null)
+                {
+                    _logger.ErrorLog($"No download URL for {type} {item.id}");
+                    failed++;
+                    continue;
+                }
+
+                if (dryRun)
+                {
+                    _logger.DebugLog($"Dry run: would download {type} {item.id} to {targetDirectory}");
+                    planned++;
+                    continue;
+                }
+
+                string tempPath = Path.Combine(
+                    targetDirectory,
+                    $".{type.ToString().ToLowerInvariant()}-{item.id}-{Guid.NewGuid():N}.partial");
+                try
+                {
+                    var result = await HttpUtils.Instance.DownloadToFileAsync(
+                        downloadUri,
+                        tempPath,
+                        timeoutSec,
+                        _logger,
+                        cancellationToken);
+                    if (!result.Success || !File.Exists(tempPath))
+                    {
+                        _logger.ErrorLog($"Failed to download {type} {item.id} from {downloadUri}");
+                        failed++;
+                        continue;
+                    }
+
+                    string? fileName = GetSafeContentFileName(
+                        type,
+                        result.FileName ?? item.filename_original ?? item.filename,
+                        item.id);
+                    if (fileName == null)
+                    {
+                        _logger.ErrorLog($"Refusing unsafe or unsupported {type} filename for {item.id}");
+                        failed++;
+                        continue;
+                    }
+
+                    string finalPath = Path.GetFullPath(Path.Combine(targetDirectory, fileName));
+                    if (!FileUtils.IsPathInside(targetDirectory, finalPath))
+                    {
+                        _logger.ErrorLog($"Refusing {type} download outside {targetDirectory}: {fileName}");
+                        failed++;
+                        continue;
+                    }
+
+                    if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
+                    {
+                        _logger.ErrorLog($"Failed to move {type} {item.id} into {finalPath}");
+                        failed++;
+                        continue;
+                    }
+                    downloaded++;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    _logger.ErrorLog($"Failed to save {type} {item.id}: {e.Message}");
+                    failed++;
+                }
+                finally
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        FileUtils.DeleteFile(tempPath, _logger);
+                    }
+                }
+            }
+
+            return new ContentDownloadResult(
+                failed == 0,
+                eligible.Count,
+                downloaded,
+                failed,
+                skipped,
+                planned);
+        }
+
+        public static string GetTargetDirectory(ContentType type) => type switch
+        {
+            ContentType.Stage => FileUtils.CustomStagesPath,
+            ContentType.Avatar => FileUtils.CustomAvatarsPath,
+            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
+        };
+
+        public static string? GetSafeContentFileName(ContentType type, string? fileName, int id)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
+            {
+                return $"{type.ToString().ToLowerInvariant()}-{id}{DefaultExtension(type)}";
+            }
+
+            string? safeName = CleanFileName(fileName);
+            return safeName != null && IsAllowedExtension(type, safeName) ? safeName : null;
+        }
+
+        private static bool IsAllowedExtension(ContentType type, string fileName) =>
+            AllowedExtensions.TryGetValue(type, out string[]? extensions) &&
+            extensions.Any(extension =>
+                fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
+
+        private static string DefaultExtension(ContentType type) => type switch
+        {
+            ContentType.Stage => ".stage",
+            ContentType.Avatar => ".vrm",
+            ContentType.Playlist => ".playlist",
+            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
+        };
+
+        private static string? CleanFileName(string fileName)
+        {
+            try
+            {
+                string raw = fileName.Trim();
+                if (Uri.TryCreate(raw, UriKind.Absolute, out Uri? uri))
+                {
+                    raw = uri.AbsolutePath;
+                }
+
+                raw = Uri.UnescapeDataString(raw).Replace('\\', '/');
+                string name = Path.GetFileName(raw);
+                if (string.IsNullOrWhiteSpace(name) ||
+                    string.Equals(name, ".", StringComparison.Ordinal) ||
+                    string.Equals(name, "..", StringComparison.Ordinal) ||
+                    name.IndexOfAny(InvalidFileNameChars) >= 0 ||
+                    name.Any(char.IsControl))
+                {
+                    return null;
+                }
+                return name;
+            }
+            catch (UriFormatException)
+            {
+                return null;
+            }
+        }
+
+        private Uri? GetDownloadUri(ContentType type, ContentItem item)
+        {
+            string? downloadUrl = item.download_url;
+            if (string.IsNullOrWhiteSpace(downloadUrl) && item.id > 0)
+            {
+                downloadUrl = $"{_contentApiSource.GetCollectionUrl(type)}/{item.id}/download";
+            }
+            if (string.IsNullOrWhiteSpace(downloadUrl))
+            {
+                return null;
+            }
+
+            if (Uri.TryCreate(downloadUrl, UriKind.Absolute, out Uri? absolute) &&
+                (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps))
+            {
+                return absolute;
+            }
+
+            return new Uri(_contentApiSource.BaseUrl + "/" + downloadUrl.TrimStart('/'));
+        }
+    }
+}

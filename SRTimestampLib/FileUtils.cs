@@ -133,6 +133,13 @@ namespace SRTimestampLib
         public static string CustomSongsPath => Path.Join(SynthCustomContentDir, "CustomSongs");
         public static string CustomStagesPath => Path.Join(SynthCustomContentDir, "CustomStages");
         public static string CustomPlaylistsPath => Path.Join(SynthCustomContentDir, "CustomPlaylists");
+
+        public static string CustomAvatarsPath =>
+            !Directory.Exists(Path.Join(SynthCustomContentDir, "CustomAvatars")) &&
+            Directory.Exists(Path.Join(SynthCustomContentDir, "Avatars"))
+                ? Path.Join(SynthCustomContentDir, "Avatars")
+                : Path.Join(SynthCustomContentDir, "CustomAvatars");
+
         public static string SynthDBPath => Path.GetFullPath(Path.Join(SynthCustomContentDir, "SynthDB"));
 
         public static string TempPath

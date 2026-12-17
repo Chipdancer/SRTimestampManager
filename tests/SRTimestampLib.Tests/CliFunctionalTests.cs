@@ -75,6 +75,37 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Download selection", capture.Out);
         }
 
+
+        [Fact]
+        public async Task Srm_ContentDownloadHelpAndInvalidArgumentsReturnWithoutNetwork()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--type", "stage", "--help" }));
+            Assert.Contains("srm download", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type", "map" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type", "stage", "--unknown" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(
+                new[] { "download", "--type", "stage", Path.Combine(_directory, "missing") }));
+            Assert.Contains("doesn't exist", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "download", "--type", "stage", "--help" }));
+            Assert.Contains("srm download", capture.Out);
+        }
+
         [Fact]
         public async Task SRDownloadAll_HelpAndInvalidArgumentsReturnWithoutNetwork()
         {

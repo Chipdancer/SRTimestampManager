@@ -32,6 +32,10 @@ internal static class Program
         {
             case "download":
             case "download-all":
+                if (ContentCommand.IsContentRequest(commandArgs))
+                {
+                    return await ContentCommand.RunAsync(commandArgs);
+                }
                 await SRDownloadAll.SRDownloadAll.RunAsync(commandArgs);
                 return 0;
             case "fix":
@@ -110,7 +114,7 @@ internal static class Program
         Console.WriteLine("       srm --version");
         Console.WriteLine();
         Console.WriteLine("Commands");
-        Console.WriteLine("  download [options]   Download and reconcile custom beatmaps (legacy: SRDownloadAll).");
+        Console.WriteLine("  download [options]   Download beatmaps, stages, avatars, or playlists (legacy: SRDownloadAll).");
         Console.WriteLine("  fix [directory]      Apply saved timestamp corrections (legacy: SRTimestampFixer).");
         Console.WriteLine("  gen                  Generate sr_timestamp_mapping.json (legacy: SRTimestampFileGen).");
         Console.WriteLine("  fake-times [dir]     Assign ordered timestamps from beatmap IDs (legacy: SRTimestampFixerFakeTimes).");

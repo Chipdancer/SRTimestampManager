@@ -1,0 +1,260 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using SRCustomLib;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    [Collection("FileUtils")]
+    [Trait("Category", "Network")]
+    public sealed class ContentDownloadManagerTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _persistentDirectory;
+        private readonly string _contentRoot;
+        private readonly string _originalContentDirectory = FileUtils.OverrideSynthCustomContentDir;
+        private readonly string _originalPersistentDirectory = FileUtils.OverridePersistentFolder;
+        private readonly TestLogger _logger = new();
+
+        public ContentDownloadManagerTests()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "srtimestamp-content-" + Guid.NewGuid().ToString("N"));
+            _persistentDirectory = Path.Combine(_directory, "persistent");
+            _contentRoot = Path.Combine(_directory, "SynthRidersUC");
+            Directory.CreateDirectory(Path.Combine(_contentRoot, "CustomSongs"));
+            Directory.CreateDirectory(_persistentDirectory);
+            FileUtils.OverrideSynthCustomContentDir = _contentRoot;
+            FileUtils.OverridePersistentFolder = _persistentDirectory;
+        }
+
+        public void Dispose()
+        {
+            FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
+            FileUtils.OverridePersistentFolder = _originalPersistentDirectory;
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        [Fact]
+        public async Task DownloadAsync_StageDownloadsPublishedItemsAndSkipsUnpublished()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [
+                  {"id":1,"published":true,"filename_original":"stage-one.stage","download_url":"/api/models/stages/1/download"},
+                  {"id":2,"published":false,"filename_original":"stage-two.stage","download_url":"/api/models/stages/2/download"}
+                ]
+                """);
+            server.Enqueue(200, "stage payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Found);
+            Assert.Equal(1, result.Downloaded);
+            Assert.Equal(1, result.Skipped);
+            Assert.Equal("stage payload", await File.ReadAllTextAsync(
+                Path.Combine(FileUtils.CustomStagesPath, "stage-one.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_AllIncludesUnpublishedItems()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":3,"published":false,"filename_original":"stage-three.stage","download_url":"/api/models/stages/3/download"}]
+                """);
+            server.Enqueue(200, "payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: true,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Found);
+            Assert.Equal(1, result.Downloaded);
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "stage-three.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_AvatarUsesTheLegacyFolderWhenItExists()
+        {
+            Directory.CreateDirectory(Path.Combine(_contentRoot, "Avatars"));
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":4,"published":true,"filename_original":"avatar.vrm","download_url":"/api/models/avatars/4/download"}]
+                """);
+            server.Enqueue(200, "vrm");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Avatar,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(_contentRoot, "Avatars", "avatar.vrm")));
+            Assert.False(Directory.Exists(Path.Combine(_contentRoot, "CustomAvatars")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_PlaylistUsesThePlaylistFolder()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":5,"published":true,"filename_original":"mix.playlist","download_url":"/api/playlists/5/download"}]
+                """);
+            server.Enqueue(200, "{}");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Playlist,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomPlaylistsPath, "mix.playlist")));
+        }
+
+
+        [Fact]
+        public async Task DownloadAsync_UsesTheResponseFilenameForStages()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":8,"published":true,"filename_original":null,"download_url":"/api/models/stages/8/download"}]
+                """);
+            server.EnqueueWithFileName(200, "stage", "epic%20twilight.stage");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "epic twilight.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_DryRunPlansWithoutWritingOrDownloading()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":6,"published":true,"filename_original":"dry.stage","download_url":"/api/models/stages/6/download"}]
+                """);
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: true,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Planned);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, server.RequestCount);
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "dry.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_RejectsUnsupportedFilenames()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":7,"published":true,"filename_original":"payload.exe","download_url":"/api/models/stages/7/download"}]
+                """);
+            server.Enqueue(200, "bad");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.False(result.Success);
+            Assert.Equal(1, result.Failed);
+            Assert.Empty(Directory.Exists(FileUtils.CustomStagesPath)
+                ? Directory.GetFiles(FileUtils.CustomStagesPath)
+                : Array.Empty<string>());
+        }
+
+        [Fact]
+        public async Task DownloadAsync_ReturnsFailureWhenTheListingFails()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.False(result.Success);
+            Assert.Equal(1, result.Failed);
+        }
+
+        [Fact]
+        public async Task DownloadAsync_RejectsMaps()
+        {
+            var manager = new ContentDownloadManager(_logger);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => manager.DownloadAsync(
+                ContentType.Map,
+                includeUnpublished: false,
+                dryRun: true,
+                CancellationToken.None));
+        }
+
+        [Theory]
+        [InlineData(ContentType.Stage, "../escape.stage", "escape.stage")]
+        [InlineData(ContentType.Stage, "folder\\map.stage", "map.stage")]
+        [InlineData(ContentType.Stage, "epic%20twilight.stage", "epic twilight.stage")]
+        [InlineData(ContentType.Stage, "evil.exe", null)]
+        [InlineData(ContentType.Avatar, "avatar.vrm", "avatar.vrm")]
+        [InlineData(ContentType.Playlist, "mix.playlist", "mix.playlist")]
+        [InlineData(ContentType.Playlist, "mix.stage", null)]
+        public void GetSafeContentFileName_KeepsOnlySupportedBasenames(
+            ContentType type,
+            string fileName,
+            string? expected)
+        {
+            Assert.Equal(expected, ContentDownloadManager.GetSafeContentFileName(type, fileName, 9));
+        }
+
+        [Fact]
+        public void GetSafeContentFileName_UsesTheTypeDefaultWhenTheNameIsMissing()
+        {
+            Assert.Equal("stage-9.stage", ContentDownloadManager.GetSafeContentFileName(ContentType.Stage, null, 9));
+            Assert.Equal("avatar-9.vrm", ContentDownloadManager.GetSafeContentFileName(ContentType.Avatar, "", 9));
+            Assert.Equal("playlist-9.playlist", ContentDownloadManager.GetSafeContentFileName(ContentType.Playlist, null, 9));
+        }
+
+        private ContentDownloadManager CreateManager(TestHttpServer server) =>
+            new(_logger, new ContentApiSource(server.BaseUrl));
+    }
+}

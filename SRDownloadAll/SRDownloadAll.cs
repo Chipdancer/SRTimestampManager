@@ -443,7 +443,7 @@ public class SRDownloadAll
 
     private static void PrintHelp()
     {
-        ConsoleOutput.WriteLine("SRDownloadAll - download available custom beatmaps.", ConsoleColor.Cyan);
+        ConsoleOutput.WriteLine("SRDownloadAll - download available custom content.", ConsoleColor.Cyan);
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
         WriteHelpLine("  SRDownloadAll [SynthRidersUC-directory] [options]");
@@ -466,6 +466,13 @@ public class SRDownloadAll
         WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts skips DRAFT- files.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
+        Console.WriteLine();
+
+        ConsoleOutput.WriteLine("Content downloads", ConsoleColor.Cyan);
+        WriteHelpLine("--type <stage|avatar|playlist> [--all] [--dry-run] [--verbose]");
+        WriteHelpLine("  Download stages, avatars, or playlists from their bare-array API collections.");
+        WriteHelpLine("  --all (or --all-stages, --all-avatars, --all-playlists) includes unpublished items.");
+        WriteHelpLine("  Content goes to CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Other options", ConsoleColor.Cyan);

@@ -5,7 +5,7 @@ Standalone utilities for downloading Synth Riders custom beatmaps, repairing son
 The primary entry point is `srm`:
 
 ```text
-srm download [options]     # download and reconcile custom beatmaps
+srm download [options]     # download beatmaps, stages, avatars, or playlists
 srm fix [directory]        # apply saved timestamp corrections
 srm gen                    # generate sr_timestamp_mapping.json
 srm fake-times [directory] # assign ordered timestamps from beatmap IDs
@@ -47,7 +47,17 @@ srm download [SynthRidersUC-directory] [options]
 SRDownloadAll [SynthRidersUC-directory] [options]   # legacy alias
 ```
 
-By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
+By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Use `--type stage`, `--type avatar`, or `--type playlist` to download other Synthriderz content.
+
+### Content downloads
+
+```text
+srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
+```
+
+Content downloads use the bare-array Synthriderz collections (`/api/models/stages`, `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless `--all` (or the matching `--all-stages`, `--all-avatars`, or `--all-playlists`) is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars` folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved into place only after the download completes. A response filename is reduced to a safe basename, and unsupported extensions are rejected.
+
+Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
 ### Download selection
 
@@ -89,6 +99,8 @@ Downloaded files are reconciled against installed content to avoid repeatedly do
 | `--update-existing-timestamps` | Check all installed maps; otherwise, only new maps are checked. |
 | `--archive-duplicate-drafts` | For `--all-beatmaps`, explicitly archive drafts that match a published map. This is the default behavior. |
 | `--delete-duplicate-drafts` | For `--all-beatmaps`, delete matching drafts after reporting them. |
+| `--type <stage\|avatar\|playlist>` | Download a non-map content type instead of beatmaps. |
+| `--all`, `--all-stages`, `--all-avatars`, `--all-playlists` | With `--type`, include unpublished items. |
 | `--verbose` | Show detailed processing, request, database, and summary diagnostics. |
 | `--help`, `-h`, `/?` | Show command usage and options. |
 
@@ -105,6 +117,8 @@ srm download 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm download --last-3months
 srm download --all-beatmaps --start-id 5000 --end-id 6000 --ignore-drafts
 srm download --summary --dry-run --verbose
+srm download --type stage --dry-run
+srm download --type playlist --all
 ```
 
 ## Fix (`srm fix` / `SRTimestampFixer`)

@@ -1021,7 +1021,6 @@ Quest and Desktop applications.
 
 Remaining P1 product work:
 
-- stages, avatars, and playlists downloads;
 - uploader block list;
 - vote and mapper cache with bucketed history;
 - vote, mapper, and block-list reports;
@@ -1045,6 +1044,32 @@ Remaining P2 work:
 - A path with no deterministic test is listed as a manual gate. It is not called complete
   until it has a harness or an explicit manual gate.
 
+
+### D55 — Stage, avatar, and playlist downloads
+
+Content downloads use the same `download` verb as beatmaps:
+
+```text
+srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
+```
+
+The type comes from `ContentApiSource`, so stages, avatars, and playlists use their
+bare-array endpoints. Maps stay on the paged map path and keep their policy rules.
+
+- Published items are downloaded by default. `--all`, `--all-stages`, `--all-avatars`,
+  and `--all-playlists` include unpublished items.
+- Files go to `CustomStages`, `CustomAvatars` (or legacy `Avatars`), and
+  `CustomPlaylists`.
+- A response filename or item filename is reduced to a safe basename. Only known
+  extensions are accepted: `.stage`, `.stagequest`, `.spinstagequest`, `.stagedroid` for
+  stages; `.vrm`, `.avatar`, `.avtr` for avatars; `.playlist` for playlists.
+- Downloads use a partial temporary name. A file moves into place only after the
+  transfer completes.
+- Content downloads are not registered in the map library yet. Vote identities and
+  local-file records remain a later P1 package.
+- `download` is the single download verb. A `content` namespace is reserved for future
+  content management commands such as `srm content recheck`, not for downloads.
+
 ### Open test gates
 
 Quest/Android:
@@ -1066,6 +1091,7 @@ Product behavior:
 
 ## 15. Current release state
 
-Version 1.6.3 is built, tagged, and published with five archives plus
-`SHA256SUMS.txt`. The next implementation package is stages, avatars, and playlists
-downloads, using the corrected endpoints and bare-array handling in this document.
+Version 1.7.0 is built, tagged, and published with five archives plus
+`SHA256SUMS.txt`. The post-1.7.0 P1 work adds stage, avatar, and playlist downloads on the
+corrected bare-array endpoints. The next implementation package is the uploader block list
+and content policy reporting.
