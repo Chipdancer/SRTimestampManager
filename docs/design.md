@@ -1100,7 +1100,7 @@ Product behavior:
 
 ## 15. Current release state
 
-Version 1.7.0 is built, tagged, and published with five archives plus
-`SHA256SUMS.txt`. The post-1.7.0 P1 work adds stage, avatar, and playlist downloads on the
-corrected bare-array endpoints. The next implementation package is the uploader block list
-and content policy reporting.
+Version 1.8.0 is built, tagged, and published with five archives plus
+`SHA256SUMS.txt`. It includes stage, avatar, and playlist downloads, the local download
+policy and `srm policy` commands, and the marker/status fixes. The next implementation
+package is the vote and mapper cache with bucketed history and its reports.

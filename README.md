@@ -184,6 +184,12 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
+## Version 1.8.0
+
+- Added a local download policy with type-scoped uploader blocks, content blocks, configurable vote/rating/download thresholds, `srm policy` management, per-run overrides, and brute-force would-fail reporting.
+- Preserved confirmed Beat Saber Convert and Automapper flags across sparse fallback API responses so SynthDB markers and summary counts stay correct.
+- Replaced repeated database-save lines with progress status, reported metadata prefetch progress, and removed the duplicate API cache load at startup.
+
 ## Version 1.7.0
 
 - Added functional tests for every CLI entry point and the repository fallback flow, using real temporary libraries and a local HTTP server.
@@ -266,8 +272,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.7.0
-git push origin v1.7.0
+git tag v1.8.0
+git push origin v1.8.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -281,7 +287,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.7.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.8.0
 ```
 
 Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus all four legacy platform-named executables: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
