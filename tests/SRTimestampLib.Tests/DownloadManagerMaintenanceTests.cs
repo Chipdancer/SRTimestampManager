@@ -1,0 +1,232 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using SQLite;
+using SRCustomLib;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    [Collection("FileUtils")]
+    [Trait("Category", "Functional")]
+    public sealed class DownloadManagerMaintenanceTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _persistentDirectory;
+        private readonly string _synthRoot;
+        private readonly string _songsDirectory;
+        private readonly string _originalContentDirectory = FileUtils.OverrideSynthCustomContentDir;
+        private readonly string _originalPersistentDirectory = FileUtils.OverridePersistentFolder;
+        private readonly TestLogger _logger = new();
+
+        public DownloadManagerMaintenanceTests()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "srtimestamp-maintenance-" + Guid.NewGuid().ToString("N"));
+            _persistentDirectory = Path.Combine(_directory, "persistent");
+            _synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            _songsDirectory = Path.Combine(_synthRoot, "CustomSongs");
+            Directory.CreateDirectory(_songsDirectory);
+            Directory.CreateDirectory(_persistentDirectory);
+            FileUtils.OverrideSynthCustomContentDir = _synthRoot;
+            FileUtils.OverridePersistentFolder = _persistentDirectory;
+        }
+
+        public void Dispose()
+        {
+            FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
+            FileUtils.OverridePersistentFolder = _originalPersistentDirectory;
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        [Fact]
+        public async Task RemoveDownloadedDraftDuplicates_ArchivesThenDeletes()
+        {
+            string archivedDraft = CreateMap("DRAFT-10-v1-song.synth", 10, "hash-10");
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(
+                new MapZMetadata(10, "hash-10", archivedDraft),
+                _logger);
+
+            int archived = await manager.RemoveDownloadedDraftDuplicates(
+                new[] { Duplicate(10, "hash-10", "DRAFT-10-v1-song.synth") },
+                archiveInsteadOfDeleting: true);
+
+            Assert.Equal(1, archived);
+            Assert.False(File.Exists(archivedDraft));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_DRAFTS", "DRAFT-10-v1-song.synth")));
+
+            string deletedDraft = CreateMap("DRAFT-11-v1-other.synth", 11, "hash-11");
+            manager.customFileManager.db.TryAddMap(
+                new MapZMetadata(11, "hash-11", deletedDraft),
+                _logger);
+
+            int deleted = await manager.RemoveDownloadedDraftDuplicates(
+                new[] { Duplicate(11, "hash-11", "DRAFT-11-v1-other.synth") },
+                archiveInsteadOfDeleting: false);
+
+            Assert.Equal(1, deleted);
+            Assert.False(File.Exists(deletedDraft));
+        }
+
+        [Fact]
+        public async Task RemoveDownloadedDraftDuplicates_DryRunAndMissingHashDoNothing()
+        {
+            string draft = CreateMap("DRAFT-12-v1-song.synth", 12, "hash-12");
+            var manager = CreateManager();
+            manager.customFileManager.DryRun = true;
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(12, "hash-12", draft), _logger);
+
+            int dryRun = await manager.RemoveDownloadedDraftDuplicates(
+                new[] { Duplicate(12, "hash-12", "DRAFT-12-v1-song.synth") },
+                archiveInsteadOfDeleting: true);
+            int missing = await manager.RemoveDownloadedDraftDuplicates(
+                new[] { Duplicate(99, "missing", "DRAFT-99-v1-missing.synth") },
+                archiveInsteadOfDeleting: true);
+
+            Assert.Equal(0, dryRun);
+            Assert.Equal(0, missing);
+            Assert.True(File.Exists(draft));
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("would move to OLD_DRAFTS"));
+        }
+
+        [Fact]
+        public async Task SyncUnpublishedCopies_CopiesAndRemovesPublishedCopies()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+            var unpublished = new MapItem
+            {
+                id = 42,
+                hash = "hash-42",
+                filename = "42-song.synth",
+                published = false
+            };
+
+            await manager.SyncUnpublishedCopies(new[] { unpublished });
+
+            string copyPath = Path.Combine(_songsDirectory, "UNPUBLISHED", "42-song.synth");
+            Assert.True(File.Exists(copyPath));
+
+            unpublished.published = true;
+            await manager.SyncUnpublishedCopies(new[] { unpublished });
+
+            Assert.False(File.Exists(copyPath));
+        }
+
+        [Fact]
+        public async Task SyncUnpublishedCopies_DryRunPreviewsWithoutCopying()
+        {
+            string mapPath = CreateMap("43-song.synth", 43, "hash-43");
+            var manager = CreateManager();
+            manager.customFileManager.DryRun = true;
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(43, "hash-43", mapPath), _logger);
+
+            await manager.SyncUnpublishedCopies(new[]
+            {
+                new MapItem
+                {
+                    id = 43,
+                    hash = "hash-43",
+                    filename = "43-song.synth",
+                    published = false
+                }
+            });
+
+            Assert.False(File.Exists(Path.Combine(_songsDirectory, "UNPUBLISHED", "43-song.synth")));
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("would copy or update unpublished map"));
+        }
+
+        [Fact]
+        public async Task RefreshCachedUnpublishedMapStatuses_RechecksOnlyUncachedIds()
+        {
+            string mapPath = CreateMap("44-song.synth", 44, "hash-44");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, "{\"id\":44,\"published\":true,\"hash\":\"hash-44\",\"filename\":\"44-song.synth\"}");
+            var manager = CreateManager(server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(44, "hash-44", mapPath), _logger);
+            manager.customFileManager.db.SetApiMapStatus(
+                mapPath,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false);
+
+            await manager.RefreshCachedUnpublishedMapStatuses(CancellationToken.None);
+
+            Assert.Equal(1, server.RequestCount);
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("Rechecked publication status"));
+        }
+
+        [Fact]
+        public async Task ResolveDuplicateHashConflicts_ArchivesTheUnavailableCopy()
+        {
+            string firstPath = CreateMap("one.synth", 1, "same-hash");
+            string secondPath = CreateMap("two.synth", 2, "same-hash");
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            server.Enqueue(200, "{\"id\":2,\"published\":true,\"hash\":\"same-hash\",\"filename\":\"two.synth\"}");
+            var manager = CreateManager(server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "same-hash", firstPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(2, "same-hash", secondPath), _logger);
+
+            await manager.ResolveDuplicateHashConflicts(CancellationToken.None);
+
+            Assert.False(File.Exists(firstPath));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS", "one.synth")));
+            Assert.True(File.Exists(secondPath));
+            Assert.Equal(2, manager.customFileManager.db.GetFromHash("same-hash")!.id);
+            Assert.Equal(2, server.RequestCount);
+        }
+
+        private DownloadManagerZ CreateManager(string? mapPageUrl = null) =>
+            new TestDownloadManager(_logger, new CustomFileManager(_logger), mapPageUrl);
+
+        private string CreateMap(string fileName, int id, string hash)
+        {
+            string path = Path.Combine(_songsDirectory, fileName);
+            using var archive = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+            var metadata = archive.CreateEntry("synthriderz.meta.json");
+            using (var writer = new StreamWriter(metadata.Open()))
+            {
+                writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+            }
+
+            var beatmap = archive.CreateEntry("beatmap.meta.json");
+            using (var writer = new StreamWriter(beatmap.Open()))
+            {
+                writer.Write("{\"Name\":\"Song\"}");
+            }
+
+            return path;
+        }
+
+        private static (MapItem Draft, MapItem Published) Duplicate(int id, string hash, string fileName) =>
+            (new MapItem { id = id, hash = hash, filename = fileName },
+             new MapItem { id = id + 100, hash = "published-hash", filename = "published.synth" });
+
+        private sealed class TestDownloadManager : DownloadManagerZ
+        {
+            private readonly string? _mapPageUrl;
+
+            public TestDownloadManager(
+                ISRLogHandler logger,
+                CustomFileManager customFileManager,
+                string? mapPageUrl)
+                : base(logger, customFileManager)
+            {
+                _mapPageUrl = mapPageUrl;
+            }
+
+            public override string MapPageUrl => _mapPageUrl ?? base.MapPageUrl;
+        }
+    }
+}

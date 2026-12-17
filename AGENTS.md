@@ -26,7 +26,7 @@ dotnet format analyzers SRTimestampManager.sln --verify-no-changes
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
 dotnet test SRTimestampManager.sln -c Release --coverage --coverage-output coverage.cobertura.xml --coverage-output-format cobertura --results-directory coverage
-python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 52 --min-branch 43
+python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 60 --min-branch 51
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 ```
 

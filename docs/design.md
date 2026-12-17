@@ -926,7 +926,8 @@ All HTTP goes through `HttpUtils`:
 
 - Coverage is collected with the Microsoft.Testing.Platform coverage extension.
 - A Cobertura report is uploaded by CI.
-- The coverage floor is enforced by `scripts/coverage_summary.py`.
+- The coverage floor is enforced by `scripts/coverage_summary.py`; the current floor is
+  60% lines and 51% branches.
 - Raising coverage is part of adding new capabilities; do not lower the floor without a
   documented reason.
 

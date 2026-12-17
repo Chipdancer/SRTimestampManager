@@ -120,6 +120,60 @@ namespace SRTimestampLib.Tests
             Assert.Equal("first", restored!.Value);
         }
 
+
+        [Fact]
+        public async Task JsonStateFile_ReadWithBackupReturnsNullWhenNoBackupExists()
+        {
+            string path = Path.Combine(_directory, "missing-state.json");
+
+            TestState? recovered = await JsonStateFile.ReadWithBackupAsync<TestState>(
+                path,
+                _logger,
+                restorePrimary: true);
+
+            Assert.Null(recovered);
+            Assert.False(File.Exists(path));
+        }
+
+        [Fact]
+        public async Task JsonStateFile_ReadWithBackupDoesNotRestoreWhenDisabled()
+        {
+            string path = Path.Combine(_directory, "state-no-restore.json");
+            Assert.True(await JsonStateFile.WriteJsonAsync(
+                JsonConvert.SerializeObject(new TestState { Value = "first" }),
+                path,
+                _logger));
+            Assert.True(await JsonStateFile.WriteJsonAsync(
+                JsonConvert.SerializeObject(new TestState { Value = "second" }),
+                path,
+                _logger));
+            await File.WriteAllTextAsync(path, "{not json");
+
+            TestState? recovered = await JsonStateFile.ReadWithBackupAsync<TestState>(
+                path,
+                _logger,
+                restorePrimary: false);
+
+            Assert.Equal("first", recovered!.Value);
+            Assert.Equal("{not json", await File.ReadAllTextAsync(path));
+        }
+
+        [Fact]
+        public async Task JsonStateFile_ReadWithBackupReturnsNullWhenBothCopiesAreInvalid()
+        {
+            string path = Path.Combine(_directory, "state-both-invalid.json");
+            Assert.True(await JsonStateFile.WriteJsonAsync("{}", path, _logger));
+            await File.WriteAllTextAsync(path, "{not json");
+            await File.WriteAllTextAsync(path + ".bak", "{also not json");
+
+            TestState? recovered = await JsonStateFile.ReadWithBackupAsync<TestState>(
+                path,
+                _logger,
+                restorePrimary: true);
+
+            Assert.Null(recovered);
+        }
+
         [Fact]
         public async Task JsonStateFile_ReturnsFalseWhenTheParentIsAFile()
         {

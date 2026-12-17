@@ -38,7 +38,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `SRLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests` |
-| `JsonStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, backup recovery, invalid parent |
+| `JsonStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, backup recovery, restore opt-out, invalid parent |
 | `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`; shared cache, corrupt-primary recovery |
 | `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`; indexes, archive cache, migration, concurrency |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
@@ -46,16 +46,16 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`; map/stage/playlist discovery, skip rules, metadata cache |
 | `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback |
-| `CustomFileManager` SynthDB and markers | ⚠️ | ✅ | ➖ | ✅ | Timestamp and marker tests exist; the largest remaining line-coverage gap is the full song-name/marker matrix |
+| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; automapper/unpublished markers, dry run, missing SynthDB, DRAFT IDs |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
 ### SRCustomLib
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, permanent failures, streaming, size cap, truncated body |
+| `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, exhaustion, cancellation, permanent failures, streaming, size cap, truncated body |
 | `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`; every endpoint, paged/bare-array rules, malformed/empty responses, query construction |
-| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `MapRepoFunctionalTests`; pages, lookups, ID walks, downloads, retries |
+| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`; pages, lookups, ID walks, downloads, duplicate conflicts, unpublished sync, draft cleanup |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; cache hit and Z-to-Syn fallback |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
@@ -106,10 +106,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 52.7% lines (3089/5859), 43.5% branches (1503/3456)
+Overall: 62.3% lines (3651/5859), 53.3% branches (1842/3458)
 ```
 
-The CI floor is **52% lines / 43% branches**. Raise the floor when coverage rises; do not
+The CI floor is **60% lines / 51% branches**. Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates

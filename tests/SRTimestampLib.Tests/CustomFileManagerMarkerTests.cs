@@ -1,0 +1,204 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using SQLite;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    [Collection("FileUtils")]
+    [Trait("Category", "Functional")]
+    public sealed class CustomFileManagerMarkerTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _persistentDirectory;
+        private readonly string _synthRoot;
+        private readonly string _songsDirectory;
+        private readonly string _originalContentDirectory = FileUtils.OverrideSynthCustomContentDir;
+        private readonly string _originalPersistentDirectory = FileUtils.OverridePersistentFolder;
+        private readonly TestLogger _logger = new();
+
+        public CustomFileManagerMarkerTests()
+        {
+            _directory = Path.Combine(Path.GetTempPath(), "srtimestamp-markers-" + Guid.NewGuid().ToString("N"));
+            _persistentDirectory = Path.Combine(_directory, "persistent");
+            _synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            _songsDirectory = Path.Combine(_synthRoot, "CustomSongs");
+            Directory.CreateDirectory(_songsDirectory);
+            Directory.CreateDirectory(_persistentDirectory);
+            FileUtils.OverrideSynthCustomContentDir = _synthRoot;
+            FileUtils.OverridePersistentFolder = _persistentDirectory;
+        }
+
+        public void Dispose()
+        {
+            FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
+            FileUtils.OverridePersistentFolder = _originalPersistentDirectory;
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_AddsAutomapperMarker()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "Song",
+                        published = true,
+                        automapper = true
+                    }
+                });
+
+            Assert.Equal("Song (Automapper)", ReadSongName());
+            Assert.Contains(
+                "(Automapper)",
+                manager.db.GetSongMarkersForFileName("42-song.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_AddsUnpublishedMarkerWhenUpdatingAllMaps()
+        {
+            string mapPath = CreateMap("44-song.synth", 44, "hash-44");
+            CreateSynthDb("44-song.synth", "hash-44", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(44, "hash-44", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 44,
+                        hash = "hash-44",
+                        filename = "44-song.synth",
+                        title = "Song",
+                        published = false
+                    }
+                },
+                updateAllMaps: true);
+
+            Assert.Equal("Song (UNPUBLISHED 44)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_DryRunDoesNotWrite()
+        {
+            string mapPath = CreateMap("45-song.synth", 45, "hash-45");
+            CreateSynthDb("45-song.synth", "hash-45", "Song");
+            var manager = new CustomFileManager(_logger)
+            {
+                DryRun = true
+            };
+            manager.db.TryAddMap(new MapZMetadata(45, "hash-45", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 45,
+                        hash = "hash-45",
+                        filename = "45-song.synth",
+                        title = "Song",
+                        published = true,
+                        automapper = true
+                    }
+                });
+
+            Assert.Equal("Song", ReadSongName());
+            Assert.False(File.Exists(FileUtils.SynthDBPath + ".srm.bak"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_MissingSynthDbLogsAndReturns()
+        {
+            string mapPath = CreateMap("46-song.synth", 46, "hash-46");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(46, "hash-46", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[] { new MapItem { id = 46, hash = "hash-46", filename = "46-song.synth" } });
+
+            Assert.Contains(_logger.ErrorMessages, message => message.Contains("SynthDB not found"));
+        }
+
+        [Fact]
+        public void GetDraftTrackMapIds_ReadsOnlyDraftRows()
+        {
+            CreateSynthDb("DRAFT-77-v1-song.synth", "hash-77", "Draft");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "INSERT INTO TracksCache (id, file_name, leaderboard_hash, song_name) VALUES (?, ?, ?, ?)",
+                    2,
+                    "88-published.synth",
+                    "hash-88",
+                    "Published");
+            }
+
+            var manager = new CustomFileManager(_logger);
+
+            Assert.Equal(new[] { 77 }, manager.GetDraftTrackMapIds().OrderBy(id => id));
+        }
+
+        private string CreateMap(string fileName, int id, string hash)
+        {
+            string path = Path.Combine(_songsDirectory, fileName);
+            using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+            var metadata = archive.CreateEntry("synthriderz.meta.json");
+            using (var writer = new StreamWriter(metadata.Open()))
+            {
+                writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+            }
+
+            var beatmap = archive.CreateEntry("beatmap.meta.json");
+            using (var writer = new StreamWriter(beatmap.Open()))
+            {
+                writer.Write("{\"Name\":\"Song\"}");
+            }
+
+            return path;
+        }
+
+        private static void CreateSynthDb(string fileName, string hash, string songName)
+        {
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath);
+            connection.Execute(
+                "CREATE TABLE TracksCache (" +
+                "id INTEGER PRIMARY KEY, file_name TEXT, leaderboard_hash TEXT, song_name TEXT)");
+            connection.Execute(
+                "INSERT INTO TracksCache (id, file_name, leaderboard_hash, song_name) VALUES (?, ?, ?, ?)",
+                1,
+                fileName,
+                hash,
+                songName);
+        }
+
+        private static string ReadSongName()
+        {
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            return connection.ExecuteScalar<string>("SELECT song_name FROM TracksCache WHERE id = 1");
+        }
+    }
+}

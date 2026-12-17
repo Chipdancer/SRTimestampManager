@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using SRCustomLib;
 using Xunit;
@@ -184,6 +185,111 @@ namespace SRTimestampLib.Tests
             {
                 File.Delete(path);
             }
+        }
+
+
+        [Fact]
+        public async Task GetStringAsync_ReturnsNullAfterExhaustingTransientRetries()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(500, "boom");
+            server.Enqueue(502, "bad gateway");
+            server.Enqueue(503, "busy");
+
+            var result = await HttpUtils.Instance.GetStringAsync(new Uri(server.BaseUrl), 5, _logger);
+
+            Assert.Null(result);
+            Assert.Equal(3, server.RequestCount);
+            Assert.Contains(_logger.ErrorMessages, message => message.Contains("503"));
+        }
+
+        [Fact]
+        public async Task GetStringAsync_CancelledBeforeRequestReturnsNull()
+        {
+            using var server = new TestHttpServer();
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+
+            var result = await HttpUtils.Instance.GetStringAsync(
+                new Uri(server.BaseUrl),
+                5,
+                _logger,
+                cancellation.Token);
+
+            Assert.Null(result);
+            Assert.Equal(0, server.RequestCount);
+        }
+
+        [Fact]
+        public async Task GetBytesAsync_PermanentFailureReturnsNull()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+
+            var result = await HttpUtils.Instance.GetBytesAsync(new Uri(server.BaseUrl), 5, _logger);
+
+            Assert.Null(result);
+            Assert.Equal(1, server.RequestCount);
+        }
+
+        [Fact]
+        public async Task GetAsync_ReturnsPermanentStatusWithoutRetry()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+
+            using var response = await HttpUtils.Instance.GetAsync(new Uri(server.BaseUrl), 5, _logger);
+
+            Assert.NotNull(response);
+            Assert.Equal(HttpStatusCode.NotFound, response!.StatusCode);
+            Assert.Equal(1, server.RequestCount);
+        }
+
+        [Fact]
+        public async Task DownloadToFileAsync_ExhaustsTransientRetriesWithoutWritingAFile()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(500, "boom");
+            server.Enqueue(502, "bad gateway");
+            server.Enqueue(503, "busy");
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+
+            try
+            {
+                var result = await HttpUtils.Instance.DownloadToFileAsync(
+                    new Uri(server.BaseUrl),
+                    path,
+                    5,
+                    _logger);
+
+                Assert.False(result.Success);
+                Assert.False(File.Exists(path));
+                Assert.Equal(3, server.RequestCount);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task DownloadToFileAsync_CancelledBeforeRequestReturnsFailure()
+        {
+            using var server = new TestHttpServer();
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            string path = Path.Combine(Path.GetTempPath(), "srtimestamp-download-" + Guid.NewGuid().ToString("N"));
+
+            var result = await HttpUtils.Instance.DownloadToFileAsync(
+                new Uri(server.BaseUrl),
+                path,
+                5,
+                _logger,
+                cancellation.Token);
+
+            Assert.False(result.Success);
+            Assert.False(File.Exists(path));
+            Assert.Equal(0, server.RequestCount);
         }
 
         [Fact]
