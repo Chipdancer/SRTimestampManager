@@ -66,6 +66,85 @@ live in `docs/testing.md`.
 | D52 | GUI framework is Avalonia-first with a fallback plan | Proposed |
 | D53 | GUI/Quest/Desktop application builds are deferred | Deferred |
 | D54 | Every code path has documented test layers | Fixed |
+| D55 | Stage, avatar, and playlist downloads share the download verb | Fixed |
+| D56 | Timestamp capability is re-probed after a failed write | Fixed |
+| D57 | Empty filters and short API pages do not truncate work | Fixed |
+| D58 | Unity HTTP paths mirror desktop behavior | Fixed |
+| D59 | Persistent state falls back to a writable directory | Fixed |
+
+## Implementation status
+
+This is the implementation view of the decisions above. `Fixed` in the decision index
+means the decision is agreed; it does not mean the code is complete. Status values:
+
+- **Implemented** — code, tests, and documentation are present for the desktop product.
+- **Partial** — the desktop path exists, but a designed sub-behavior or platform adapter
+  is missing.
+- **Outstanding** — designed but not implemented.
+- **Deferred** — intentionally postponed with the GUI/Quest work.
+- **Proposed** — a direction is chosen but implementation has not started.
+
+| Decision | Capability | Status | Evidence / remaining work |
+| --- | --- | --- | --- |
+| D01 | Product name and `srm` CLI | Implemented | `srm/Program.cs`, `CliFunctionalTests` |
+| D02 | Legacy executable aliases | Implemented | Five packaged executables, `docs/release.md` |
+| D03 | One shared core | Implemented desktop; Quest adapter deferred | `SRTimestampLib`, `SRCustomLib`, `srm`; Quest adapter not started |
+| D04 | Five self-contained archives | Implemented | `scripts/Publish-Release.ps1`, package CI |
+| D05 | Version only in `Directory.Build.props` | Implemented | Build and release scripts read it |
+| D06 | Separate content and file identities | Implemented for maps; content local records outstanding | `MapZMetadata`, `ContentItem`; content files are not registered in the library |
+| D07 | Vote identity is site version of content | Implemented | `ApiCache.RecordVoteObservation`, `VoteHistoryTests` |
+| D08 | Local bucketed vote history | Implemented | `VoteHistoryBucket`, `srm report` |
+| D09 | One vote identity with many local hashes | Implemented for maps | Local map rows keyed by site ID and hash |
+| D10 | Mapper cache and history | Implemented | `MapperCacheSync`, `srm report mapper`, `MapperHistoryTests` |
+| D11 | Type-scoped uploader block list | Implemented | `DownloadPolicyStore`, `srm policy` |
+| D12 | Explicit policy reasons | Implemented | `PolicyReasonCodes`, policy tests |
+| D13 | Brute-force bypasses policy, not safety | Implemented | `--all` and override paths keep path/stream checks |
+| D14 | Removed-item tombstones and recheck | Partial | Confirmed-missing IDs are cached, but there is no `removed_at`, `do_not_check`, or `srm content recheck` |
+| D15 | Partial downloads are never registered | Implemented | Partial temp files and install tests |
+| D16 | Draft is a collapsed status | Partial | Drafts are inferred from `DRAFT-` filenames; no status enum or `is_draft` model field |
+| D17 | Quest sideloaded APK | Deferred | Quest work is deferred by D53 |
+| D18 | Quest modern-only content model | Deferred | Quest work is deferred by D53 |
+| D19 | Quest direct shared storage with consent | Deferred | Quest work is deferred by D53 |
+| D20 | Quest 2D panel and foreground service | Deferred | Quest work is deferred by D53 |
+| D21 | Quest service owns the queue | Deferred | Quest work is deferred by D53 |
+| D22 | Quest live mode never writes SynthDB | Deferred | Quest work is deferred by D53 |
+| D23 | Deferred SynthDB queue and reconciliation | Deferred | Quest work is deferred by D53 |
+| D24 | Quest native notifications | Deferred | Quest work is deferred by D53 |
+| D25 | Quest auto-launch and auto-download | Deferred | Quest work is deferred by D53 |
+| D26 | Unknown game state means no auto-launch | Deferred | Quest work is deferred by D53 |
+| D27 | Steam Frame uses the Android APK | Deferred | Validation is part of the Quest work |
+| D28 | Separate GameInstallRoot, ContentRoot, ManagerRoot | Implemented desktop; Quest adapter deferred | `ContentRootProbe`, `FileUtils`; Quest resolver not started |
+| D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/legacy layout selection |
+| D30 | Distinct modern and legacy avatar directories | Implemented | `FileUtils.CustomAvatarsPath` |
+| D31 | ManagerRoot under the content root | Outstanding | Desktop still uses the legacy persistent folder; migration is deferred |
+| D32 | Manager databases use `.sqlite` | Partial | Existing `SRQD_local.db` and `SRQD_api_cache.db` names remain; migration is outstanding |
+| D33 | Timestamp capability belongs to the root | Implemented | `ContentRootProbe`, `ContentRootState`, D56 |
+| D34 | Per-file timestamp state | Implemented | `TimestampState`, timestamp tests |
+| D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `SRDownloadAll` updates only newly added files unless `--update-existing-timestamps` |
+| D36 | In-game content refresh is required | Outstanding manual gate | The game behavior is documented; no automatic in-game refresh is possible |
+| D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SynthDB guard |
+| D38 | Desktop API cache and library DB are separate | Implemented | `ApiCache`, per-library `LocalDatabase` |
+| D39 | Content API shapes are per type | Implemented | `ContentApiSource`, paged and bare-array tests |
+| D40 | Map fallback Z -> Synplicity -> torrent | Implemented | `MapRepo`, fallback tests, D57 |
+| D41 | Conservative duplicate-hash handling | Implemented | `ResolveDuplicateHashConflicts` tests |
+| D42 | Shared retries, timeouts, and caps | Implemented | `HttpUtils`, retry and size-cap tests, D58 |
+| D43 | Path-contained, streamed, cleaned-up downloads | Implemented | `HttpUtils`, `FileUtils`, security tests |
+| D44 | Real objects and local HTTP server | Implemented | Test harness and test-layer rules |
+| D45 | Network mock coverage in CI and CodeQL | Implemented | `.github/workflows/ci.yml`, `codeql.yml` |
+| D46 | Measured and gated coverage | Implemented | `scripts/coverage_summary.py`, CI coverage job |
+| D47 | One packaging implementation | Implemented | `scripts/Publish-Release.ps1` |
+| D48 | CI builds packages; tags publish | Implemented | `ci.yml`, `release.yml` |
+| D49 | Verified release assets | Implemented | `scripts/verify_release.py` |
+| D50 | Formatting, analyzers, warnings-as-errors | Implemented | `dotnet format`, analyzer build, pre-commit hook |
+| D51 | Security scanning and dependency review | Implemented | CodeQL, NuGet audit, dependency review |
+| D52 | Avalonia-first GUI | Proposed | No GUI project yet |
+| D53 | GUI/Quest/Desktop application builds deferred | Deferred | Work stops before the GUI and Quest applications |
+| D54 | Documented test layers for every path | Implemented | `docs/testing.md` |
+| D55 | Stage, avatar, and playlist downloads | Partial | Downloads work; content files are not registered in the library |
+| D56 | Re-probe timestamp capability after failure | Implemented | `LocalDatabase.InvalidateContentRootState`, probe tests |
+| D57 | Empty filters and short pages do not truncate work | Implemented | `MapRepo.NormalizeDifficulties`, mapper paging tests |
+| D58 | Unity HTTP paths mirror desktop | Implemented by inspection | Removed a duplicate `UnityWebRequest.Get`; Unity code is not compiled in desktop CI |
+| D59 | Writable persistent-state fallback | Implemented | `FileUtils.GetPersistentFolder` falls back to the temp directory |
 
 ## 1. Product and CLI
 
@@ -536,6 +615,17 @@ Use a directory, not a single prefixed file such as
 `SynthRidersUC/SynthRiderzManager-library.sqldb`. Multiple databases, sidecars, backups,
 pending changes, task state, logs, and migration data need a home.
 
+The desktop product still uses the legacy persistent folder. Moving it under
+`ManagerRoot` requires a migration that preserves existing data, so that move remains
+outstanding.
+
+### D59 — Writable persistent-state fallback
+
+When the OS reports no local application-data folder, persistent state must not fall back
+to a relative path in the current working directory. Use a writable temporary directory
+instead. This keeps state out of the repository and avoids scattering files when the CLI
+runs from a service or a test harness.
+
 ### D32 — Database names
 
 Use `.sqlite`, not `.sqldb`.
@@ -578,6 +668,14 @@ user requests a capability check, or a timestamp write unexpectedly fails.
 Implemented as `ContentRootState` on the local database. `ContentRootProbe` performs the
 timestamp and atomic-rename probes once per root and stores the result; timestamp writes
 are skipped when the root reports `unsupported`.
+
+### D56 — Re-probe after an unexpected timestamp failure
+
+A cached capability is not permanent. If a timestamp write fails while the root was
+reported as supported, invalidate the stored `ContentRootState`. The next timestamp pass
+probes the root again instead of retrying a stale capability forever. This covers a root
+that becomes read-only, is remounted, or moves to different storage.
+
 
 ### D34 — Per-file timestamp state
 
@@ -859,6 +957,15 @@ the primary fails or reports failed downloads.
 failures from the difference. An empty successful fallback may clear a listing failure but
 must not hide primary download failures.
 
+### D57 — Empty filters and short API pages
+
+An empty difficulty selection means "no difficulty filter", not "match nothing". The
+torrent fallback normalizes null and empty selections before filtering.
+
+Paged API reads must not stop only because a page is shorter than the requested page size.
+Use the server's total or page count when it is present, and stop only on an empty page or
+the final reported page.
+
 ### D41 — Duplicate hashes
 
 - One confirmed unavailable: archive that file to `OLD_VERSIONS`.
@@ -917,6 +1024,13 @@ All HTTP goes through `HttpUtils`:
 - per-request cancellation tokens govern timeouts;
 - no unbounded wait.
 
+### D58 — Unity HTTP parity
+
+The Unity conditional HTTP implementation must mirror the desktop retry, timeout, and
+streaming behavior. It is not compiled by the desktop solution, so changes to shared HTTP
+code are reviewed against both branches. A duplicate request construction in the Unity
+branch was removed during the 1.9.0 review.
+
 ### D43 — Download safety
 
 - Stream downloads to disk.
@@ -954,7 +1068,7 @@ All HTTP goes through `HttpUtils`:
 - Coverage is collected with the Microsoft.Testing.Platform coverage extension.
 - A Cobertura report is uploaded by CI.
 - The coverage floor is enforced by `scripts/coverage_summary.py`; the current floor is
-  64% lines and 55% branches.
+  68% lines and 60% branches.
 - Raising coverage is part of adding new capabilities; do not lower the floor without a
   documented reason.
 
@@ -1048,11 +1162,15 @@ Quest and Desktop applications.
 
 Remaining P1 product work:
 
-- none.
+- Removed-item tombstones and `srm content recheck` (D14).
+- Explicit draft/status fields instead of filename inference (D16).
+- Local records for downloaded stage, avatar, and playlist files (D55).
 
 Remaining P2 work:
 
+- Move desktop state under `ManagerRoot` and migrate to `.sqlite` names (D31, D32).
 - GUI and Quest storage adapters.
+- Quest live mode, deferred SynthDB queue, notifications, and auto-launch (D22-D26).
 
 ### D54 — Test layers and the coverage map
 
@@ -1114,9 +1232,15 @@ Product behavior:
 
 ## 15. Current release state
 
-Version 1.8.0 is built, tagged, and published with five archives plus
+Version 1.9.0 is built, tagged, and published with five archives plus
 `SHA256SUMS.txt`. It includes stage, avatar, and playlist downloads, the local download
-policy and `srm policy` commands, and the marker/status fixes. The post-1.8.0 work adds
-daily vote history buckets, `srm report` for maps and content, the mapper cache and
-`srm report mapper`, star/hot mapper policy rules, schema versions and migrations, and
-per-file timestamp state with content-root capability probes.
+policy and `srm policy` commands, daily vote history buckets, `srm report` for maps and
+content, the mapper cache and `srm report mapper`, star/hot mapper policy rules, schema
+versions and migrations, per-file timestamp state with content-root capability probes,
+timestamp-capability refresh after a failed write, empty-filter and short-page fixes, the
+Unity HTTP parity fix, and a writable persistent-state fallback.
+
+The implementation status table above is the source of truth for what remains. The largest
+outstanding product gaps are removed-item tombstones and recheck, explicit draft/status
+fields, and local records for non-map content. Quest, live mode, and the GUI remain
+deferred.

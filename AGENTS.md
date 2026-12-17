@@ -26,7 +26,7 @@ dotnet format analyzers SRTimestampManager.sln --verify-no-changes
 dotnet build SRTimestampManager.sln -c Release -warnaserror
 dotnet test SRTimestampManager.sln -c Release
 dotnet test SRTimestampManager.sln -c Release --coverage --coverage-output coverage.cobertura.xml --coverage-output-format cobertura --results-directory coverage
-python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 64 --min-branch 55
+python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 68 --min-branch 60
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 ```
 
@@ -57,7 +57,7 @@ test, and a full five-archive package build. It publishes nothing.
 `.github/workflows/release.yml` runs on a `v*` tag or a manual dispatch naming an existing
 tag. It re-runs the checks, builds the archives, writes `SHA256SUMS.txt` and
 `release-notes.md`, and creates or updates the GitHub release. The tag is made by hand:
-`git tag v1.8.0 && git push origin v1.8.0`.
+`git tag v1.9.0 && git push origin v1.9.0`.
 
 `scripts/Publish-Release.ps1` is the only packaging implementation. `-BuildOnly` stops
 after the archives; `-NoPush` publishes an existing tag without pushing Git (what CI

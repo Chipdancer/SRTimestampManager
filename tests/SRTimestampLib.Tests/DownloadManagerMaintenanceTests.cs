@@ -187,8 +187,82 @@ namespace SRTimestampLib.Tests
             Assert.Equal(2, server.RequestCount);
         }
 
-        private DownloadManagerZ CreateManager(string? mapPageUrl = null) =>
-            new TestDownloadManager(_logger, new CustomFileManager(_logger), mapPageUrl);
+        [Fact]
+        public async Task ArchiveSupersededInstalledVersions_MovesOldVersionsAndKeepsCurrent()
+        {
+            string oldPath = CreateMap("1-v1-song.synth", 1, "old-hash");
+            string currentPath = CreateMap("1-v2-song.synth", 1, "new-hash");
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "old-hash", oldPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "new-hash", currentPath), _logger);
+
+            await manager.ArchiveSupersededInstalledVersions(new[]
+            {
+                new MapItem { id = 1, hash = "new-hash", filename = "1-v2-song.synth", published = true },
+            });
+
+            Assert.False(File.Exists(oldPath));
+            Assert.True(File.Exists(currentPath));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS", "1-v1-song.synth")));
+            Assert.Null(manager.customFileManager.db.GetFromPath(oldPath));
+            Assert.NotNull(manager.customFileManager.db.GetFromPath(currentPath));
+        }
+
+        [Fact]
+        public async Task RemoveIdenticalArchivedVersions_DeletesOnlyByteIdenticalCopies()
+        {
+            string activePath = CreateMap("42-song.synth", 42, "hash-42");
+            string archiveDirectory = Path.Combine(_songsDirectory, "OLD_VERSIONS");
+            Directory.CreateDirectory(archiveDirectory);
+            string identicalPath = Path.Combine(archiveDirectory, "42-song.synth");
+            File.Copy(activePath, identicalPath);
+            string differentPath = Path.Combine(archiveDirectory, "other.synth");
+            await File.WriteAllTextAsync(differentPath, "not the same map");
+
+            var manager = CreateManager();
+            manager.RemoveIdenticalArchivedVersions();
+
+            Assert.False(File.Exists(identicalPath));
+            Assert.True(File.Exists(differentPath));
+            Assert.True(File.Exists(activePath));
+        }
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_CachesConfirmedMissingIds()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            var manager = CreateManager(downloadUrl: server.BaseUrl + "download");
+
+            DownloadResult first = await manager.DownloadBeatmapsByIdWalk(
+                1,
+                1,
+                1,
+                CancellationToken.None);
+
+            Assert.True(first.Success);
+            Assert.Equal(1, server.RequestCount);
+
+            var secondManager = CreateManager(downloadUrl: server.BaseUrl + "download");
+            DownloadResult second = await secondManager.DownloadBeatmapsByIdWalk(
+                1,
+                1,
+                1,
+                CancellationToken.None);
+
+            Assert.True(second.Success);
+            Assert.Equal(1, server.RequestCount);
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("Cached:1"));
+        }
+
+        private DownloadManagerZ CreateManager(
+            string? mapPageUrl = null,
+            string? downloadUrl = null) =>
+            new TestDownloadManager(
+                _logger,
+                new CustomFileManager(_logger),
+                mapPageUrl,
+                downloadUrl);
 
         private string CreateMap(string fileName, int id, string hash)
         {
@@ -216,17 +290,22 @@ namespace SRTimestampLib.Tests
         private sealed class TestDownloadManager : DownloadManagerZ
         {
             private readonly string? _mapPageUrl;
+            private readonly string? _downloadUrl;
 
             public TestDownloadManager(
                 ISRLogHandler logger,
                 CustomFileManager customFileManager,
-                string? mapPageUrl)
+                string? mapPageUrl,
+                string? downloadUrl)
                 : base(logger, customFileManager)
             {
                 _mapPageUrl = mapPageUrl;
+                _downloadUrl = downloadUrl;
             }
 
             public override string MapPageUrl => _mapPageUrl ?? base.MapPageUrl;
+
+            public override string GetDownloadUrl(int id) => _downloadUrl ?? base.GetDownloadUrl(id);
         }
     }
 }

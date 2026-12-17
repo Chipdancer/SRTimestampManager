@@ -37,7 +37,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests` |
 | `SRLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
-| `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests` |
+| `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 hex output and missing-file handling |
 | `JsonStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, backup recovery, restore opt-out, invalid parent |
 | `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
 | `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence |
@@ -47,8 +47,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
 | `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, overrides, reasons, schema migration, round trip and corrupt-file fallback |
 | `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback, per-file timestamp state, unsupported-root SynthDB-only behavior |
-| `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, schema migration |
-| `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, daily history, shared-cache persistence |
+| `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
+| `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
 | `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; automapper/unpublished markers, confirmed type flags survive sparse API responses, dry run, missing SynthDB, DRAFT IDs |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
@@ -57,13 +57,13 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, exhaustion, cancellation, permanent failures, streaming, size cap, truncated body |
-| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`; every endpoint, paged/bare-array rules, malformed/empty responses, query construction |
+| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`; every endpoint, paged/bare-array rules, mapper paging validation, malformed/empty responses, query construction |
 | `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published filtering, policy skips and brute-force reporting, vote history recording, dry run, response filenames, safe extensions, partial-file cleanup |
-| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks, downloads, duplicate conflicts, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
+| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with confirmed-missing cache reuse, downloads, superseded-version archiving, identical-archive cleanup, duplicate conflicts, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
-| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`; merge rules and Z-to-Syn fallback |
+| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`; merge rules, empty-difficulty normalization, and Z-to-Syn fallback |
 | `MapRepo` torrent fallback | ⚠️ | ⚠️ | ➖ | ➖ | Path sanitization is unit-tested. Live tracker/torrent transfer remains a manual network gate. |
 | `CustomMapRepoTorrent` | ✅ | ⚠️ | ➖ | ➖ | `TorrentPathTests`, `TorrentCleanupTests`; destination sanitization, SHA-256 verification helper, empty-file cleanup. Live tracker/torrent transfer remains a manual network gate. |
 | `DownloadResult`, `DownloadRange` | ✅ | ➖ | ➖ | ➖ | `DownloadRangeTests`, `MapRepoResultTests` |
@@ -76,7 +76,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm` argument normalization and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, directory-first order |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, stage/avatar/playlist downloads, dry run, policy skips |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
-| `srm report` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, mapper refresh and snapshot output |
+| `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
 | `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary and a real local map through `ArchiveSummary.Print` |
 | `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
@@ -113,10 +113,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 66.5% lines (5013/7543), 57.4% branches (2569/4477)
+Overall: 69.4% lines (5249/7565), 61.4% branches (2757/4487)
 ```
 
-The CI floor is **64% lines / 55% branches** (latest local run: 299 tests). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 312 tests). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -127,7 +127,9 @@ These are not deterministic CI tests:
 - OS-specific game-running detection beyond the current process-name test.
 - SynthDB behavior while the real game is running.
 - GUI and Quest application paths; those applications are deferred.
-- Unity-conditional code; it is not compiled by the desktop solution.
+- Unity-conditional code; it is not compiled by the desktop solution. The 1.9.0 review
+  fixed a duplicate request construction there, but a Unity build is still required to
+  compile it.
 
 Manual gates performed locally on 2026-12-17:
 

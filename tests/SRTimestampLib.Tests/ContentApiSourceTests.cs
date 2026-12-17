@@ -58,6 +58,30 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task GetMapperPageAsync_RejectsInvalidPagingArguments()
+        {
+            var source = new ContentApiSource("https://example.test/");
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                () => source.GetMapperPageAsync(0, 1, _logger, CancellationToken.None));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                () => source.GetMapperPageAsync(1, 0, _logger, CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task GetMapperPageAsync_ReturnsNullForMalformedJson()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, "{");
+            var source = new ContentApiSource(server.BaseUrl);
+
+            var page = await source.GetMapperPageAsync(50, 1, _logger, CancellationToken.None);
+
+            Assert.Null(page);
+            Assert.Single(_logger.ErrorMessages);
+        }
+
+        [Fact]
         public async Task GetItemsAsync_ReadsTheBareArrayCollections()
         {
             using var server = new TestHttpServer();

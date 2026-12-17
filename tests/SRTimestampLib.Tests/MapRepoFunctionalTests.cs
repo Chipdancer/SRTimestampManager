@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
@@ -44,6 +45,20 @@ namespace SRTimestampLib.Tests
             catch (IOException)
             {
             }
+        }
+
+        [Fact]
+        public void NormalizeDifficulties_TreatsAnEmptySelectionAsNoFilter()
+        {
+            Assert.Null(MapRepo.NormalizeDifficulties(null));
+            Assert.Null(MapRepo.NormalizeDifficulties(new List<string>()));
+
+            HashSet<string>? difficulties = MapRepo.NormalizeDifficulties(
+                new List<string> { "Expert", "Hard" });
+
+            Assert.NotNull(difficulties);
+            Assert.Contains("Expert", difficulties);
+            Assert.Contains("Hard", difficulties);
         }
 
         [Fact]

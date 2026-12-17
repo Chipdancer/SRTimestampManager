@@ -175,6 +175,18 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ComputeSha256HexAsync_ReturnsLowercaseHexAndHandlesMissingFiles()
+        {
+            var path = PathFor("hash-me.txt");
+            await File.WriteAllTextAsync(path, "abc");
+
+            Assert.Equal(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                await FileUtils.ComputeSha256HexAsync(path));
+            Assert.Null(await FileUtils.ComputeSha256HexAsync(PathFor("missing.txt")));
+        }
+
+        [Fact]
         public async Task DeleteFile_RemovesTheFile()
         {
             var path = PathFor("delete-me.txt");

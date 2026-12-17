@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Threading.Tasks;
+using SRCustomLib;
 using SRDownloadAll;
 using SRTimestampFileGenerator;
 using SRTimestampFixer;
@@ -145,6 +146,148 @@ namespace SRTimestampLib.Tests
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "policy", "unblock", "content", "map:342" }));
             Assert.Contains("Unblocked map:342", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_PolicySetUpdatesThresholdsAndMapperRequirements()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "set",
+                "--min-upvotes", "10",
+                "--min-vote-diff", "5",
+                "--min-downloads", "100",
+                "--min-rating", "0.5",
+                "--max-downvote-ratio", "25",
+                "--require-star-mapper",
+                "--require-hot-mapper",
+            }));
+            Assert.Contains("Policy thresholds updated.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
+            Assert.Contains("minimum upvotes: 10", capture.Out);
+            Assert.Contains("minimum vote difference: 5", capture.Out);
+            Assert.Contains("minimum downloads: 100", capture.Out);
+            Assert.Contains("minimum rating (0-1): 0.5", capture.Out);
+            Assert.Contains("maximum downvote ratio (%): 25", capture.Out);
+            Assert.Contains("require star mapper: yes", capture.Out);
+            Assert.Contains("require hot mapper:  yes", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "set",
+                "--min-upvotes", "none",
+                "--clear-mapper-requirements",
+            }));
+            Assert.Contains("Policy thresholds updated.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
+            Assert.Contains("minimum upvotes: disabled", capture.Out);
+            Assert.Contains("require star mapper: no", capture.Out);
+            Assert.Contains("require hot mapper:  no", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "set", "--min-upvotes", "none" }));
+            Assert.Contains("No policy change.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "set", "--min-rating", "nope" }));
+            Assert.Contains("non-negative number", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "set", "--max-downvote-ratio", "101" }));
+            Assert.Contains("percentage from 0 to 100", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "set", "--unknown" }));
+            Assert.Contains("Invalid policy option", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "policy", "block", "uploader", "7", "--types", "maps,bogus",
+            }));
+            Assert.Contains("--types needs", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_MapperReportListsSelectorsAndRefreshesFromTheApi()
+        {
+            var database = new LocalDatabase(new TestLogger());
+            database.RecordMapperObservation(
+                new MapperItem
+                {
+                    id = 9,
+                    beatmap_count = 33,
+                    upvote_count = 969,
+                    downvote_count = 82,
+                    vote_diff = 887,
+                    download_count = 754756,
+                    rating = "0.96",
+                    score = "612.9",
+                    is_curated = true,
+                    is_hot = false,
+                    user = new User { id = 21, username = "KuritsaDBS" },
+                },
+                new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Utc));
+            Assert.True(await database.Save(force: true));
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper" }));
+            Assert.Contains("Cached mappers", capture.Out);
+            Assert.Contains("KuritsaDBS (user 21)", capture.Out);
+            Assert.Contains("flags star", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "KuritsaDBS" }));
+            Assert.Contains("mapper id:  9", capture.Out);
+            Assert.Contains("star:       yes", capture.Out);
+            Assert.Contains("hot:        no", capture.Out);
+            Assert.Contains("buckets:", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "21" }));
+            Assert.Contains("KuritsaDBS (user 21)", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "nobody" }));
+            Assert.Contains("No cached mapper history for nobody.", capture.Out);
+
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":1,"total":1,"page":1,"pagecount":1,"data":[
+                  {"id":11,"beatmap_count":11,"is_hot":true,"user":{"id":62,"username":"fractal"}}
+                ]}
+                """);
+            capture.Clear();
+            Assert.Equal(0, await ReportCommand.RunAsync(
+                new[] { "mapper", "--refresh" },
+                new ContentApiSource(server.BaseUrl)));
+            Assert.Contains("Refreshed 1 mapper record(s).", capture.Out);
+            Assert.Contains(server.RequestUrls, url =>
+                url.Contains("/api/beatmappers?limit=100&page=1", StringComparison.Ordinal));
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "fractal" }));
+            Assert.Contains("hot:        yes", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_MapperReportRefreshFailureReturnsAnError()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(500, "unavailable");
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(1, await ReportCommand.RunAsync(
+                new[] { "mapper", "--refresh" },
+                new ContentApiSource(server.BaseUrl)));
+            Assert.Contains("Failed to refresh the mapper cache.", capture.Error);
         }
 
         [Fact]

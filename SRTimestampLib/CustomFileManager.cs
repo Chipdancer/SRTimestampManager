@@ -1344,6 +1344,13 @@ namespace SRTimestampLib
                                     map.FilePath,
                                     timestamp.Value,
                                     logger);
+                                if (!fileTimestampApplied)
+                                {
+                                    // The root may have become read-only or changed filesystem.
+                                    // Re-probe on the next timestamp pass instead of trusting the
+                                    // cached capability forever.
+                                    db.InvalidateContentRootState();
+                                }
                                 if (useArchiveFallback &&
                                     TryGetFileFingerprint(
                                         map.FilePath,

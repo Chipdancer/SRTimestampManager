@@ -114,6 +114,52 @@ namespace SRTimestampLib.Tests
                 url.Contains("/api/beatmappers?limit=2&page=1", StringComparison.Ordinal));
         }
 
+        [Fact]
+        public async Task MapperCacheSync_UsesTotalWhenTheApiReturnsAShortPage()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":2,"total":2,"page":1,"pagecount":2,"data":[
+                  {"id":9,"beatmap_count":33,"user":{"id":21,"username":"KuritsaDBS"}}
+                ]}
+                """);
+            server.Enqueue(200, """
+                {"count":2,"total":2,"page":2,"pagecount":2,"data":[
+                  {"id":11,"beatmap_count":11,"user":{"id":62,"username":"fractal"}}
+                ]}
+                """);
+            var database = new LocalDatabase(_logger, _databasePath);
+
+            int recorded = await MapperCacheSync.RefreshAsync(
+                _logger,
+                database,
+                new ContentApiSource(server.BaseUrl),
+                pageSize: 2,
+                CancellationToken.None);
+
+            Assert.Equal(2, recorded);
+            Assert.Equal(2, database.GetMapperSnapshotsCopy().Count);
+            Assert.Equal(2, server.RequestCount);
+        }
+
+        [Fact]
+        public async Task MapperCacheSync_ReturnsFailureWhenAPageCannotBeRead()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(500, "unavailable");
+            var database = new LocalDatabase(_logger, _databasePath);
+
+            int recorded = await MapperCacheSync.RefreshAsync(
+                _logger,
+                database,
+                new ContentApiSource(server.BaseUrl),
+                pageSize: 2,
+                CancellationToken.None);
+
+            Assert.Equal(-1, recorded);
+            Assert.Empty(database.GetMapperSnapshotsCopy());
+        }
+
         private static MapperItem CreateMapper(int beatmaps = 33, string rating = "0.96") =>
             new()
             {

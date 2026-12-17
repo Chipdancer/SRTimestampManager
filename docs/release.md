@@ -63,8 +63,8 @@ archive and `SHA256SUMS.txt`, and replace the notes.
 ### From GitHub
 
 ```sh
-git tag v1.8.0
-git push origin v1.8.0
+git tag v1.9.0
+git push origin v1.9.0
 ```
 
 `.github/workflows/release.yml` then verifies formatting and tests, builds the archives,
@@ -77,7 +77,7 @@ section has no bullets, the commit subjects since the previous tag are used.
 ### From a local machine
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.8.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.9.0
 ```
 
 The script requires a clean worktree that includes `origin/main`, the .NET SDK, and an
@@ -89,7 +89,7 @@ the same version.
 ### From CI without pushing
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.8.0 -NoPush -OutputDirectory dist/release
+pwsh ./scripts/Publish-Release.ps1 -Version 1.9.0 -NoPush -OutputDirectory dist/release
 ```
 
 `-NoPush` requires the tag to exist and uses `GH_TOKEN` (or an authenticated `gh`) to

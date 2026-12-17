@@ -555,6 +555,18 @@ namespace SRTimestampLib
             return state;
         }
 
+        public void InvalidateContentRootState()
+        {
+            lock (_sync)
+            {
+                if (ContentRoot != null)
+                {
+                    ContentRoot = null;
+                    MarkDirty();
+                }
+            }
+        }
+
         public async Task<bool> LoadExisting(
             bool logMessages = true,
             bool loadApiCache = true)

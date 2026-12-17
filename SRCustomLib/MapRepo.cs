@@ -108,9 +108,7 @@ namespace SRCustomLib
                 }
 
                 _logger.DebugLog("Attempting to download from torrent...");
-                var diffSet = difficultySelections == null
-                    ? null
-                    : new HashSet<string>(difficultySelections);
+                HashSet<string>? diffSet = NormalizeDifficulties(difficultySelections);
                 var downloadedMaps = await _repoTorrent!.DownloadMaps(
                     diffSet,
                     cutoffTimeUtc,
@@ -124,6 +122,11 @@ namespace SRCustomLib
 
             return result;
         }
+
+        internal static HashSet<string>? NormalizeDifficulties(List<string>? difficultySelections) =>
+            difficultySelections == null || difficultySelections.Count == 0
+                ? null
+                : new HashSet<string>(difficultySelections);
 
         /// <summary>
         /// Merges a fallback source's result into the result so far. Sources list

@@ -55,9 +55,10 @@ namespace SRCustomLib
                     total > 0
                         ? $"Mappers: {Math.Min(recorded, total)}/{total}"
                         : $"Mappers: {recorded}");
-                if (pageData.data.Count == 0 ||
-                    pageData.data.Count < pageSize ||
-                    (total > 0 && recorded >= total))
+                bool lastPage = pageData.data.Count == 0 ||
+                    (total > 0 && recorded >= total) ||
+                    (pageData.pagecount > 0 && page >= pageData.pagecount);
+                if (lastPage)
                 {
                     break;
                 }

@@ -162,7 +162,15 @@ namespace SRTimestampLib
                 return OverridePersistentFolder;
             }
 
-            var localAppData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            string localAppData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                // Headless Linux services can report an empty special folder. A relative
+                // path would scatter state into the current working directory.
+                localAppData = Path.GetTempPath();
+            }
+
             var persistentDir = Path.Combine(localAppData, "SRTimestampFileGenerator");
 
             // Ensure it exists!

@@ -6,7 +6,9 @@ namespace SynthRiderzManager;
 
 internal static class ReportCommand
 {
-    internal static async Task<int> RunAsync(string[] args)
+    internal static Task<int> RunAsync(string[] args) => RunAsync(args, mapperSource: null);
+
+    internal static async Task<int> RunAsync(string[] args, ContentApiSource? mapperSource)
     {
         if (args.Length == 0 || args.Any(IsHelpOption))
         {
@@ -16,7 +18,7 @@ internal static class ReportCommand
 
         if (args[0].Equals("mapper", StringComparison.OrdinalIgnoreCase))
         {
-            return await RunMapperReportAsync(args.Skip(1).ToArray());
+            return await RunMapperReportAsync(args.Skip(1).ToArray(), mapperSource);
         }
 
         string rawKey = args.Length >= 2 && !args[0].Contains(':')
@@ -83,7 +85,9 @@ internal static class ReportCommand
         return 0;
     }
 
-    private static async Task<int> RunMapperReportAsync(string[] args)
+    private static async Task<int> RunMapperReportAsync(
+        string[] args,
+        ContentApiSource? mapperSource)
     {
         if (args.Any(IsHelpOption))
         {
@@ -104,7 +108,10 @@ internal static class ReportCommand
             !arg.StartsWith("-", StringComparison.Ordinal));
         if (refresh)
         {
-            int refreshed = await MapperCacheSync.RefreshAsync(logger, database);
+            int refreshed = await MapperCacheSync.RefreshAsync(
+                logger,
+                database,
+                mapperSource);
             if (refreshed < 0)
             {
                 Console.Error.WriteLine("Failed to refresh the mapper cache.");

@@ -49,6 +49,25 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task LocalDatabase_InvalidateContentRootStateForcesANewProbe()
+        {
+            string databasePath = Path.Combine(_directory, "SRQD_local.db");
+            string contentRoot = Path.Combine(_directory, "SynthRidersUC");
+            Directory.CreateDirectory(Path.Combine(contentRoot, "CustomAvatars"));
+            var database = new LocalDatabase(_logger, databasePath);
+
+            ContentRootState first = database.EnsureContentRootState(contentRoot);
+            database.InvalidateContentRootState();
+            Assert.Null(database.ContentRoot);
+
+            ContentRootState second = database.EnsureContentRootState(contentRoot);
+
+            Assert.NotSame(first, second);
+            Assert.Equal(first.RootPath, second.RootPath);
+            Assert.Equal(first.TimestampCapability, second.TimestampCapability);
+        }
+
+        [Fact]
         public async Task LocalDatabase_EnsureContentRootStatePersistsTheProbe()
         {
             string databasePath = Path.Combine(_directory, "SRQD_local.db");
