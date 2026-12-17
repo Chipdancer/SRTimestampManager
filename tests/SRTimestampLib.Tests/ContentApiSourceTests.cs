@@ -1,0 +1,75 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using SRCustomLib;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    public sealed class ContentApiSourceTests
+    {
+        private readonly TestLogger _logger = new();
+
+        [Theory]
+        [InlineData(ContentType.Map, "beatmaps")]
+        [InlineData(ContentType.Stage, "stages")]
+        [InlineData(ContentType.Avatar, "avatars")]
+        [InlineData(ContentType.Playlist, "playlists")]
+        public void CollectionAndItemUrls_UseTheContentEndpoint(ContentType type, string segment)
+        {
+            var source = new ContentApiSource("https://example.test/");
+
+            Assert.Equal($"https://example.test/api/{segment}", source.GetCollectionUrl(type));
+            Assert.Equal($"https://example.test/api/{segment}/7", source.GetItemUri(type, 7).ToString());
+        }
+
+        [Fact]
+        public void GetEndpointSegment_RejectsUnknownContentTypes()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => ContentApiSource.GetEndpointSegment((ContentType)999));
+        }
+
+        [Fact]
+        public async Task GetPageAsync_DeserializesSharedContentFields()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(
+                200,
+                "{\"count\":1,\"total\":1,\"page\":1,\"pagecount\":1,\"data\":[" +
+                "{\"id\":7,\"hash\":\"hash-7\",\"filename\":\"seven.synth\"," +
+                "\"published_at\":\"2024-01-01T00:00:00Z\",\"title\":\"Seven\",\"mapper\":\"Mapper\"}]}");
+            var source = new ContentApiSource(server.BaseUrl);
+
+            var page = await source.GetPageAsync<MapItem>(
+                ContentType.Map,
+                50,
+                1,
+                "id,DESC",
+                new JObject(new JProperty("published", true)),
+                _logger,
+                CancellationToken.None);
+
+            Assert.NotNull(page);
+            var map = Assert.Single(page!.data);
+            Assert.Equal(7, map.id);
+            Assert.Equal("hash-7", map.hash);
+            Assert.Equal("seven.synth", map.filename);
+            Assert.Equal("Seven", map.title);
+            Assert.Equal(new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), map.GetPublishedAtUtc());
+        }
+
+        [Fact]
+        public void ContentPage_ReplacesNullDataWithEmptyList()
+        {
+            var page = JsonConvert.DeserializeObject<ContentPage<ContentItem>>("{\"data\":null}");
+
+            Assert.NotNull(page);
+            Assert.NotNull(page!.data);
+            Assert.Empty(page.data);
+        }
+    }
+}

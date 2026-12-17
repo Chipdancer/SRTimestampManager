@@ -33,6 +33,7 @@ namespace SRCustomLib
         private readonly ConcurrentDictionary<int, MapItem> _mapsByIdCache = new();
         private readonly ConcurrentDictionary<int, byte> _unavailableBeatmapIds = new();
         private readonly ConcurrentDictionary<int, byte> _downloadedBeatmapIds = new();
+        private readonly ContentApiSource _contentApiSource = new();
 
         public DownloadManagerZ(ISRLogHandler logger, CustomFileManager customFileManager)
         {
@@ -45,7 +46,8 @@ namespace SRCustomLib
             return "https://synthriderz.com" + map.download_url;
         }
 
-        public virtual string MapPageUrl => "https://synthriderz.com/api/beatmaps";
+        public virtual string MapPageUrl =>
+            _contentApiSource.GetCollectionUrl(ContentType.Map);
 
         /// <summary>
         /// Gets the ID of the most recently published beatmap.

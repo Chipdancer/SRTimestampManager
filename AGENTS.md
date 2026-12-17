@@ -42,6 +42,10 @@ API availability, cached markers, and the last download cutoff are shared in
 `<persistent>/SRQD_api_cache.db`. The old `<persistent>/SRQD_local.db` is migrated on first
 load; keep the migration path working when changing either format.
 
+`ContentType` plus `ContentPage<T>` describe the shared Synthriderz content envelope, and
+`ContentApiSource` maps a type to `/api/<segment>` and reads a page. Add new content
+downloads through that source instead of hardcoding another endpoint.
+
 ## The pipeline
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request: lint,

@@ -1,18 +1,6 @@
-using System.Collections.Generic;
-using System.Runtime.Serialization;
-
 namespace SRTimestampLib.Models
 {
-    public class MapPage
+    public class MapPage : ContentPage<MapItem>
     {
-        public int count = -1;
-        public int total = -1;
-        public int page = -1;
-        public int pagecount = -1;
-        public List<MapItem> data = new List<MapItem>();
-
-        [OnDeserialized]
-        internal void EnsureDataIsNotNull(StreamingContext context) =>
-            data ??= new List<MapItem>();
     }
 }

@@ -18,6 +18,9 @@ namespace SRCustomLib
     /// </summary>
     public class DownloadManagerSyn : DownloadManagerZ
     {
+        private static readonly ContentApiSource SynApiSource =
+            new("https://api.synplicity.live");
+
         public DownloadManagerSyn(ISRLogHandler logger, CustomFileManager customFileManager) : base(logger, customFileManager) { }
 
         public override string GetDownloadUrl(MapItem map)
@@ -25,7 +28,8 @@ namespace SRCustomLib
             return "https://api.synplicity.live/" + map.download_url;
         }
 
-        public override string MapPageUrl => "https://api.synplicity.live/beatmaps";
+        public override string MapPageUrl =>
+            SynApiSource.GetCollectionUrl(ContentType.Map);
 
         /// <summary>
         /// Gets a single page of map metadata, with the given filters
