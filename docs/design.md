@@ -23,7 +23,7 @@ live in `docs/testing.md`.
 | D09 | A vote identity can own many local file hashes | Fixed |
 | D10 | Mapper cache uses bucketed history | Fixed |
 | D11 | Uploader block list is local and content-type scoped | Fixed |
-| D12 | Download policy decisions report explicit reasons | Partial |
+| D12 | Download policy decisions report explicit reasons | Fixed |
 | D13 | Brute-force modes bypass policy but not safety checks | Fixed |
 | D14 | “Removed” means the whole item is gone, not one version | Fixed |
 | D15 | Partial downloads are never registered as variants | Fixed |
@@ -365,9 +365,11 @@ Every skip or rejection reports an explicit reason. The exact thresholds are con
 not hardcoded product constants.
 
 Implemented: uploader blocks (scoped by content type), content blocks, downvote ratio,
-minimum upvotes, minimum vote difference, minimum downloads, and minimum rating. The
-settings and blocks live in `<persistent>/SRQD_policy.json` and are managed with
-`srm policy`. Star/hot mapper rules remain pending until the mapper cache is available.
+minimum upvotes, minimum vote difference, minimum downloads, minimum rating, and
+star/hot mapper rules. The settings and blocks live in
+`<persistent>/SRQD_policy.json` and are managed with `srm policy`. Star/hot rules use
+the cached `/api/beatmappers` flags; a missing mapper entry reports `mapper_unknown`
+instead of silently allowing or rejecting the map.
 
 ### D13 — Brute force and overrides
 
@@ -411,7 +413,8 @@ srm download --override-policy --reason "..."
 
 Overrides are recorded with the decision so a later report can explain why content was
 allowed. `srm policy show` reports the configured blocks and thresholds; `srm report`
-shows cached vote history. Star/hot mapper rules remain part of the mapper cache work.
+shows cached vote history, and `srm report mapper` shows cached mapper history and
+star/hot flags.
 
 ## 4. Paths and storage
 
@@ -572,6 +575,10 @@ Probe once per root:
 Re-probe when the root path changes, the volume changes, the OS or device updates, the
 user requests a capability check, or a timestamp write unexpectedly fails.
 
+Implemented as `ContentRootState` on the local database. `ContentRootProbe` performs the
+timestamp and atomic-rename probes once per root and stores the result; timestamp writes
+are skipped when the root reports `unsupported`.
+
 ### D34 — Per-file timestamp state
 
 Files record only their own timestamp values and state:
@@ -594,6 +601,10 @@ Behavior:
 - `unsupported`: do not attempt filesystem writes; rely on SynthDB; mark files
   `synthdb_only`.
 - `unknown`: probe before deciding; do not assume unsupported.
+
+Implemented as `TimestampState` on each `MapZMetadata` entry. The SynthDB update path
+records desired, filesystem, and SynthDB values and marks unsupported roots
+`synthdb_only`.
 
 ### D35 — Timestamp write policy
 
@@ -943,7 +954,7 @@ All HTTP goes through `HttpUtils`:
 - Coverage is collected with the Microsoft.Testing.Platform coverage extension.
 - A Cobertura report is uploaded by CI.
 - The coverage floor is enforced by `scripts/coverage_summary.py`; the current floor is
-  60% lines and 51% branches.
+  64% lines and 55% branches.
 - Raising coverage is part of adding new capabilities; do not lower the floor without a
   documented reason.
 
@@ -1037,9 +1048,7 @@ Quest and Desktop applications.
 
 Remaining P1 product work:
 
-- vote and mapper cache with bucketed history;
-- vote and mapper reports, plus star/hot mapper policy rules;
-- unified timestamp model, schema versions, and migrations.
+- none.
 
 Remaining P2 work:
 
@@ -1108,6 +1117,6 @@ Product behavior:
 Version 1.8.0 is built, tagged, and published with five archives plus
 `SHA256SUMS.txt`. It includes stage, avatar, and playlist downloads, the local download
 policy and `srm policy` commands, and the marker/status fixes. The post-1.8.0 work adds
-daily vote history buckets and `srm report` for maps and content. The next implementation
-package is the mapper cache with bucketed history, star/hot mapper policy rules, and the
-unified timestamp model.
+daily vote history buckets, `srm report` for maps and content, the mapper cache and
+`srm report mapper`, star/hot mapper policy rules, schema versions and migrations, and
+per-file timestamp state with content-root capability probes.

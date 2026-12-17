@@ -40,6 +40,8 @@ internal static class PolicyCommand
         WriteThreshold("minimum downloads", store.Settings.MinimumDownloadCount);
         WriteThreshold("minimum rating (0-1)", store.Settings.MinimumRating);
         WriteThreshold("maximum downvote ratio (%)", store.Settings.MaximumDownvoteRatioPercent);
+        Console.WriteLine($"  require star mapper: {(store.Settings.RequireStarMapper ? "yes" : "no")}");
+        Console.WriteLine($"  require hot mapper:  {(store.Settings.RequireHotMapper ? "yes" : "no")}");
         Console.WriteLine();
         Console.WriteLine("Blocked uploaders");
         if (store.Settings.BlockedUploaders.Count == 0)
@@ -208,6 +210,22 @@ internal static class PolicyCommand
                 }
                 changed |= store.Settings.MinimumRating != value;
                 store.Settings.MinimumRating = value;
+            }
+            else if (arg.Equals("--require-star-mapper", StringComparison.OrdinalIgnoreCase))
+            {
+                changed |= !store.Settings.RequireStarMapper;
+                store.Settings.RequireStarMapper = true;
+            }
+            else if (arg.Equals("--require-hot-mapper", StringComparison.OrdinalIgnoreCase))
+            {
+                changed |= !store.Settings.RequireHotMapper;
+                store.Settings.RequireHotMapper = true;
+            }
+            else if (arg.Equals("--clear-mapper-requirements", StringComparison.OrdinalIgnoreCase))
+            {
+                changed |= store.Settings.RequireStarMapper || store.Settings.RequireHotMapper;
+                store.Settings.RequireStarMapper = false;
+                store.Settings.RequireHotMapper = false;
             }
             else if (arg.Equals("--max-downvote-ratio", StringComparison.OrdinalIgnoreCase))
             {

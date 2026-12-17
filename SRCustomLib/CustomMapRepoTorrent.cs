@@ -162,11 +162,22 @@ namespace SRCustomLib
                             continue;
                         }
 
-                        // If we already have a local copy, don't download again (TODO check hash?)
-                        if (!string.IsNullOrEmpty(mapMetadata.DownloadedPath) && File.Exists(mapMetadata.DownloadedPath))
+                        if (!string.IsNullOrEmpty(mapMetadata.DownloadedPath) &&
+                            File.Exists(mapMetadata.DownloadedPath))
                         {
-                            alreadyDownloaded++;
-                            continue;
+                            if (string.IsNullOrWhiteSpace(mapMetadata.Hash) ||
+                                string.Equals(
+                                    await FileUtils.ComputeSha256HexAsync(
+                                        mapMetadata.DownloadedPath,
+                                        cancellationToken),
+                                    mapMetadata.Hash,
+                                    StringComparison.OrdinalIgnoreCase))
+                            {
+                                alreadyDownloaded++;
+                                continue;
+                            }
+                            _logger.DebugLog(
+                                $"Local copy of {fileName} does not match the cached hash; downloading again.");
                         }
 
                         // Check time. If there's no time, then assume it's newer than the site or cached list, so should be downloaded
@@ -399,7 +410,7 @@ namespace SRCustomLib
                 progressLogger.CompleteProgressLog();
             }
 
-            // TODO delete empty files?
+            filesDeleted += RemoveEmptyDownloadedFiles(downloadedMaps, _logger);
 
             _logger.DebugLog($"{filesMoved} files moved, {filesDeleted} deleted, {filesSkipped} skipped");
 
@@ -458,6 +469,27 @@ namespace SRCustomLib
             }
 
             return downloadedMaps;
+        }
+
+        internal static int RemoveEmptyDownloadedFiles(
+            List<MapZMetadata> downloadedMaps,
+            ISRLogHandler logger)
+        {
+            int deleted = 0;
+            for (int i = downloadedMaps.Count - 1; i >= 0; i--)
+            {
+                MapZMetadata map = downloadedMaps[i];
+                if (File.Exists(map.FilePath) && new FileInfo(map.FilePath).Length == 0)
+                {
+                    logger.ErrorLog($"Downloaded map is empty; deleting {map.FilePath}");
+                    if (FileUtils.DeleteFile(map.FilePath, logger))
+                    {
+                        deleted++;
+                    }
+                    downloadedMaps.RemoveAt(i);
+                }
+            }
+            return deleted;
         }
 
         /// <summary>

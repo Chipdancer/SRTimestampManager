@@ -108,9 +108,13 @@ namespace SRCustomLib
                 }
 
                 _logger.DebugLog("Attempting to download from torrent...");
-                // TODO get difficulty info to filter from torrent as well
-                var diffSet = difficultySelections == null ? new() : new HashSet<string>(difficultySelections);
-                var downloadedMaps = await _repoTorrent!.DownloadMaps(null, cutoffTimeUtc, cancellationToken);
+                var diffSet = difficultySelections == null
+                    ? null
+                    : new HashSet<string>(difficultySelections);
+                var downloadedMaps = await _repoTorrent!.DownloadMaps(
+                    diffSet,
+                    cutoffTimeUtc,
+                    cancellationToken);
 
                 int downloadedCount = downloadedMaps?.Count ?? 0;
                 result = CombineResults(

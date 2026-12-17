@@ -19,6 +19,7 @@ namespace SRTimestampLib.Models
         public long ArchiveTimestampLastWriteUtcTicks;
         public long ArchiveTimestampUtcTicks;
         public bool HasCachedArchiveTimestamp;
+        public TimestampState? Timestamp;
 
         public MapZMetadata(int id, string hash, string filePath)
         {

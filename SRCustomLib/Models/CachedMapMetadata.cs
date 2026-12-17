@@ -14,6 +14,7 @@ namespace SRCustomLib.Models
 #endif
     public partial class CachedMapMetadata
     {
+        public int SchemaVersion { get; set; }
         public Dictionary<string, MapMetadata> MetadataByFileName { get; set; } = new();
     }
 }

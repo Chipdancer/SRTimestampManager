@@ -27,11 +27,18 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<MapZMetadata> localMapMetadata = new();
 
+        [JsonProperty]
+        public int SchemaVersion { get; private set; }
+
+        [JsonProperty]
+        public ContentRootState? ContentRoot { get; set; }
+
         [JsonIgnore]
         private readonly ApiCache _apiCache;
 
         [JsonIgnore]
         public long LastFetchTimestampSec => _apiCache.LastFetchTimestampSec;
+        public int ApiCacheSchemaVersion => _apiCache.SchemaVersion;
 
         public List<MapZMetadata> GetLocalMapsCopy()
         {
@@ -64,6 +71,21 @@ namespace SRTimestampLib
 
         public List<VoteHistoryBucket> GetVoteHistoryCopy(string contentKey) =>
             _apiCache.GetVoteHistoryCopy(contentKey);
+
+        public bool RecordMapperObservation(MapperItem item, DateTime observedAtUtc) =>
+            _apiCache.RecordMapperObservation(item, observedAtUtc);
+
+        public List<MapperSnapshot> GetMapperSnapshotsCopy() =>
+            _apiCache.GetMapperSnapshotsCopy();
+
+        public MapperSnapshot? GetMapperSnapshotByUserId(int userId) =>
+            _apiCache.GetMapperSnapshotByUserId(userId);
+
+        public MapperSnapshot? GetMapperSnapshotByUsername(string? username) =>
+            _apiCache.GetMapperSnapshotByUsername(username);
+
+        public List<MapperSnapshot> GetMapperHistoryCopy(int userId) =>
+            _apiCache.GetMapperHistoryCopy(userId);
 
         public bool SetSongMarkersForFileName(
             string fileName,
@@ -512,6 +534,27 @@ namespace SRTimestampLib
             await LoadExisting(loadApiCache: false);
         }
 
+        public ContentRootState EnsureContentRootState(string? rootPath = null)
+        {
+            string fullPath = Path.GetFullPath(rootPath ?? FileUtils.SynthCustomContentDir);
+            lock (_sync)
+            {
+                if (ContentRoot != null &&
+                    string.Equals(ContentRoot.RootPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ContentRoot;
+                }
+            }
+
+            ContentRootState state = ContentRootProbe.Probe(fullPath, logger);
+            lock (_sync)
+            {
+                ContentRoot = state;
+                MarkDirty();
+            }
+            return state;
+        }
+
         public async Task<bool> LoadExisting(
             bool logMessages = true,
             bool loadApiCache = true)
@@ -561,6 +604,15 @@ namespace SRTimestampLib
         private void ApplyLoadedDatabase(LocalDatabase localDb)
         {
             localMapMetadata = localDb.localMapMetadata ?? new List<MapZMetadata>();
+            ContentRoot = localDb.ContentRoot;
+            int storedVersion = localDb.SchemaVersion;
+            SchemaVersion = StateSchema.Migrate(storedVersion);
+            if (StateSchema.NeedsMigration(storedVersion))
+            {
+                MarkDirty();
+                logger.DebugLog(
+                    $"Migrated local database schema {storedVersion} -> {SchemaVersion}.");
+            }
             RebuildLookups();
         }
 
@@ -644,6 +696,7 @@ namespace SRTimestampLib
                 string? json;
                 lock (_sync)
                 {
+                    SchemaVersion = StateSchema.Migrate(SchemaVersion);
                     localDirty = force || _isDirty;
                     dirtyVersion = _dirtyVersion;
                     mapCount = localMapMetadata.Count;

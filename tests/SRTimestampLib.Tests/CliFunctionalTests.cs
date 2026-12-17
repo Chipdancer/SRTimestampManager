@@ -1,11 +1,13 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Threading.Tasks;
 using SRDownloadAll;
 using SRTimestampFileGenerator;
 using SRTimestampFixer;
 using SRTimestampFixerFakeTimes;
 using SRTimestampLib;
+using SRTimestampLib.Models;
 using SynthRiderzManager;
 using Xunit;
 
@@ -166,6 +168,14 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "stage", "17" }));
             Assert.Contains("stage:17", capture.Out);
 
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "--help" }));
+            Assert.Contains("srm report mapper", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper" }));
+            Assert.Contains("No cached mapper history", capture.Out);
+
             var database = new LocalDatabase(new TestLogger());
             database.RecordVoteObservation(
                 new SRTimestampLib.Models.MapItem
@@ -308,6 +318,39 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task SRDownloadAll_SummaryHandlesARealLocalMap()
+        {
+            string mapPath = CreateSynthMap("song.synth", 342, "hash-342");
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(342, "hash-342", mapPath), new TestLogger());
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.ArchiveSummary.Print(
+                Path.GetDirectoryName(mapPath)!,
+                database,
+                dryRun: true,
+                verbose: false);
+
+            Assert.Contains("Current beatmaps: 1", capture.Out);
+            Assert.Contains("PUBLISHED: 0", capture.Out);
+        }
+
+        [Fact]
+        public async Task SRTimestampFileGenerator_WritesAMappingFromARealMap()
+        {
+            CreateSynthMap("song.synth", 342, "hash-342");
+            using var capture = new ConsoleCapture();
+            Directory.SetCurrentDirectory(_directory);
+
+            await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(Array.Empty<string>());
+
+            string mappingPath = Path.Combine(_directory, "sr_timestamp_mapping.json");
+            Assert.True(File.Exists(mappingPath));
+            Assert.Contains("hash-342", await File.ReadAllTextAsync(mappingPath));
+            Assert.DoesNotContain("Unhandled exception", capture.Error);
+        }
+
+        [Fact]
         public async Task SRTimestampFileGenerator_HelpAndArguments()
         {
             using var capture = new ConsoleCapture();
@@ -318,6 +361,23 @@ namespace SRTimestampLib.Tests
             capture.Clear();
             await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(new[] { "unexpected" });
             Assert.Contains("does not accept arguments", capture.Error);
+        }
+
+        private string CreateSynthMap(string fileName, int id, string hash)
+        {
+            string path = Path.Combine(_contentRoot, "CustomSongs", fileName);
+            using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+            ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+            using (var writer = new StreamWriter(metadata.Open()))
+            {
+                writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+            }
+            ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");
+            using (var writer = new StreamWriter(beatmap.Open()))
+            {
+                writer.Write("{}");
+            }
+            return path;
         }
 
         private sealed class ConsoleCapture : IDisposable

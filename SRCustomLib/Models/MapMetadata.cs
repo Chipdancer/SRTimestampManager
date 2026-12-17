@@ -34,6 +34,42 @@ namespace SRCustomLib.Models
         public long PublishedAtTimestampSec { get; set; }
         public List<string>? SupportedDifficulties { get; set; }
 
+        public static MapMetadata Merge(MapMetadata existing, MapMetadata incoming)
+        {
+            incoming.FileName = string.IsNullOrWhiteSpace(incoming.FileName)
+                ? existing.FileName
+                : incoming.FileName;
+            incoming.DownloadedPath = string.IsNullOrWhiteSpace(incoming.DownloadedPath)
+                ? existing.DownloadedPath
+                : incoming.DownloadedPath;
+            incoming.Hash = string.IsNullOrWhiteSpace(incoming.Hash)
+                ? existing.Hash
+                : incoming.Hash;
+            incoming.MapName = string.IsNullOrWhiteSpace(incoming.MapName)
+                ? existing.MapName
+                : incoming.MapName;
+            incoming.SongArtist = string.IsNullOrWhiteSpace(incoming.SongArtist)
+                ? existing.SongArtist
+                : incoming.SongArtist;
+            incoming.Duration = string.IsNullOrWhiteSpace(incoming.Duration)
+                ? existing.Duration
+                : incoming.Duration;
+            incoming.Mapper = string.IsNullOrWhiteSpace(incoming.Mapper)
+                ? existing.Mapper
+                : incoming.Mapper;
+            incoming.BeatSaberConvert |= existing.BeatSaberConvert;
+            incoming.Automapper |= existing.Automapper;
+            if (incoming.PublishedAtTimestampSec <= 0)
+            {
+                incoming.PublishedAtTimestampSec = existing.PublishedAtTimestampSec;
+            }
+            if (incoming.SupportedDifficulties == null || incoming.SupportedDifficulties.Count == 0)
+            {
+                incoming.SupportedDifficulties = existing.SupportedDifficulties;
+            }
+            return incoming;
+        }
+
         public static MapMetadata FromMapItem(MapItem mapItem)
         {
             DateTime publishedAtTime = mapItem.GetPublishedAtUtc() ?? DateTime.UnixEpoch;

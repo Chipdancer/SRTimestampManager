@@ -20,6 +20,9 @@ namespace SRTimestampLib
         public const string MinimumVoteDiff = "minimum_vote_diff";
         public const string MinimumDownloadCount = "minimum_download_count";
         public const string MinimumRating = "minimum_rating";
+        public const string MapperUnknown = "mapper_unknown";
+        public const string MapperNotStarred = "mapper_not_starred";
+        public const string MapperNotHot = "mapper_not_hot";
     }
 
     public sealed record PolicyReason(string Code, string Message);
@@ -52,11 +55,14 @@ namespace SRTimestampLib
 
     public sealed class DownloadPolicySettings
     {
+        public int SchemaVersion { get; set; }
         public int? MinimumUpvoteCount { get; set; }
         public int? MinimumVoteDiff { get; set; }
         public int? MinimumDownloadCount { get; set; }
         public double? MinimumRating { get; set; }
         public double? MaximumDownvoteRatioPercent { get; set; }
+        public bool RequireStarMapper { get; set; }
+        public bool RequireHotMapper { get; set; }
         public List<UploaderBlockEntry> BlockedUploaders { get; set; } = new();
         public List<ContentBlockEntry> BlockedContent { get; set; } = new();
 
@@ -171,7 +177,8 @@ namespace SRTimestampLib
         public PolicyDecision Evaluate(
             ContentItem item,
             ContentType type,
-            DownloadPolicyOptions? options = null)
+            DownloadPolicyOptions? options = null,
+            MapperSnapshot? mapper = null)
         {
             options ??= new DownloadPolicyOptions();
             var reasons = new List<PolicyReason>();
@@ -252,6 +259,33 @@ namespace SRTimestampLib
                         PolicyReasonCodes.MinimumRating,
                         $"below minimum rating ({rating.ToString("0.##", CultureInfo.InvariantCulture)} < " +
                         $"{minimumRating.ToString("0.##", CultureInfo.InvariantCulture)})"));
+                }
+            }
+
+            if (type == ContentType.Map &&
+                (_settings.RequireStarMapper || _settings.RequireHotMapper))
+            {
+                if (mapper == null)
+                {
+                    reasons.Add(new PolicyReason(
+                        PolicyReasonCodes.MapperUnknown,
+                        "mapper cache has no entry for this map"));
+                }
+                else
+                {
+                    string mapperName = mapper.Username ?? $"user {mapper.UserId}";
+                    if (_settings.RequireStarMapper && !mapper.IsCurated)
+                    {
+                        reasons.Add(new PolicyReason(
+                            PolicyReasonCodes.MapperNotStarred,
+                            $"mapper {mapperName} is not a star mapper"));
+                    }
+                    if (_settings.RequireHotMapper && !mapper.IsHot)
+                    {
+                        reasons.Add(new PolicyReason(
+                            PolicyReasonCodes.MapperNotHot,
+                            $"mapper {mapperName} is not a hot mapper"));
+                    }
                 }
             }
 

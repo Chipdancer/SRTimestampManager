@@ -126,6 +126,7 @@ internal static class Program
         Console.WriteLine("  fake-times [dir]     Assign ordered timestamps from beatmap IDs (legacy: SRTimestampFixerFakeTimes).");
         Console.WriteLine("  policy               Inspect or edit uploader/content blocks and download thresholds.");
         Console.WriteLine("  report <content-key> Show cached site versions, vote history, and local map files.");
+        Console.WriteLine("  report mapper        Refresh or show cached mapper history and star/hot flags.");
         Console.WriteLine();
         Console.WriteLine("Run 'srm <command> --help' for command-specific options.");
         Console.WriteLine("The legacy executables remain available with their original names and arguments.");

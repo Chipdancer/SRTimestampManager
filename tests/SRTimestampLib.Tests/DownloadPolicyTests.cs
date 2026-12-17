@@ -42,6 +42,67 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void StarMapperRequirementReportsTheMapperState()
+        {
+            var settings = new DownloadPolicySettings { RequireStarMapper = true };
+            var policy = new DownloadPolicy(settings);
+            MapItem map = CreateMap();
+            map.mapper = "KuritsaDBS";
+
+            PolicyDecision missing = policy.Evaluate(map, ContentType.Map);
+            Assert.False(missing.Allowed);
+            Assert.Contains(missing.Reasons, reason => reason.Code == PolicyReasonCodes.MapperUnknown);
+
+            PolicyDecision notStarred = policy.Evaluate(
+                map,
+                ContentType.Map,
+                mapper: new MapperSnapshot
+                {
+                    UserId = 21,
+                    Username = "KuritsaDBS",
+                    IsCurated = false,
+                });
+            Assert.False(notStarred.Allowed);
+            Assert.Contains(
+                notStarred.Reasons,
+                reason => reason.Code == PolicyReasonCodes.MapperNotStarred);
+
+            PolicyDecision starred = policy.Evaluate(
+                map,
+                ContentType.Map,
+                mapper: new MapperSnapshot
+                {
+                    UserId = 21,
+                    Username = "KuritsaDBS",
+                    IsCurated = true,
+                });
+            Assert.True(starred.Allowed);
+        }
+
+        [Fact]
+        public void HotMapperRequirementReportsTheMapperState()
+        {
+            var settings = new DownloadPolicySettings { RequireHotMapper = true };
+            var policy = new DownloadPolicy(settings);
+            MapItem map = CreateMap();
+
+            PolicyDecision decision = policy.Evaluate(
+                map,
+                ContentType.Map,
+                mapper: new MapperSnapshot
+                {
+                    UserId = 62,
+                    Username = "fractal",
+                    IsHot = false,
+                });
+
+            Assert.False(decision.Allowed);
+            Assert.Contains(
+                decision.Reasons,
+                reason => reason.Code == PolicyReasonCodes.MapperNotHot);
+        }
+
+        [Fact]
         public void ContentBlockReportsTheContentKey()
         {
             var settings = new DownloadPolicySettings();

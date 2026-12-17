@@ -55,13 +55,20 @@ namespace SRTimestampLib
             if (settings != null)
             {
                 settings.Normalize();
+                int storedVersion = settings.SchemaVersion;
+                settings.SchemaVersion = StateSchema.Migrate(storedVersion);
                 store.Settings = settings;
+                if (StateSchema.NeedsMigration(storedVersion))
+                {
+                    await store.SaveAsync();
+                }
             }
             return store;
         }
 
         public async Task<bool> SaveAsync()
         {
+            Settings.SchemaVersion = StateSchema.Migrate(Settings.SchemaVersion);
             Settings.Normalize();
             string json = JsonConvert.SerializeObject(
                 Settings,

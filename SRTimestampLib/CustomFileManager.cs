@@ -156,7 +156,8 @@ namespace SRTimestampLib
             PolicyDecision decision = DownloadPolicy.Evaluate(
                 map,
                 ContentType.Map,
-                bypassPolicy ? DownloadPolicyOptions.WithoutBypass() : DownloadPolicyOptions);
+                bypassPolicy ? DownloadPolicyOptions.WithoutBypass() : DownloadPolicyOptions,
+                GetMapperSnapshotForMap(db, map));
             if (bypassPolicy)
             {
                 if (decision.Reasons.Count > 0)
@@ -208,7 +209,8 @@ namespace SRTimestampLib
             PolicyDecision decision = DownloadPolicy.Evaluate(
                 map,
                 ContentType.Map,
-                DownloadPolicyOptions.WithoutBypass());
+                DownloadPolicyOptions.WithoutBypass(),
+                GetMapperSnapshotForMap(db, map));
             if (decision.Reasons.Count > 0)
             {
                 DownloadPolicy.LogReasons(
@@ -678,6 +680,16 @@ namespace SRTimestampLib
             return null;
         }
 
+        private static MapperSnapshot? GetMapperSnapshotForMap(LocalDatabase database, MapItem map)
+        {
+            if (map.user?.id > 0)
+            {
+                return database.GetMapperSnapshotByUserId(map.user.id);
+            }
+            return database.GetMapperSnapshotByUsername(
+                string.IsNullOrWhiteSpace(map.mapper) ? map.user?.username : map.mapper);
+        }
+
         private static async Task UpdateMapMetadata(
             string filePath,
             string metadataFileName,
@@ -1116,6 +1128,9 @@ namespace SRTimestampLib
                 return;
             }
 
+            ContentRootState rootState = db.EnsureContentRootState();
+            bool canWriteFilesystem =
+                rootState.TimestampCapability != TimestampCapabilities.Unsupported;
             var localMaps = db.GetLocalMapsCopy();
             if (requestedPaths != null)
             {
@@ -1216,6 +1231,7 @@ namespace SRTimestampLib
             int numFromArchives = 0;
             int numFromArchiveCache = 0;
             bool archiveCacheChanged = false;
+            bool timestampStateChanged = false;
             var progressLogger = logger as ISRProgressLogHandler;
             bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
 
@@ -1321,9 +1337,13 @@ namespace SRTimestampLib
                                 continue;
                             }
 
-                            if (timestamp.Value != lastWriteUtc)
+                            bool fileTimestampApplied = true;
+                            if (canWriteFilesystem && timestamp.Value != lastWriteUtc)
                             {
-                                FileUtils.TrySetDateModifiedUtc(map.FilePath, timestamp.Value, logger);
+                                fileTimestampApplied = FileUtils.TrySetDateModifiedUtc(
+                                    map.FilePath,
+                                    timestamp.Value,
+                                    logger);
                                 if (useArchiveFallback &&
                                     TryGetFileFingerprint(
                                         map.FilePath,
@@ -1343,6 +1363,35 @@ namespace SRTimestampLib
                             cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
                             cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
                             numProcessed += cmdUpdateByHash.ExecuteNonQuery();
+
+                            DateTime checkedAtUtc = DateTime.UtcNow;
+                            DateTime? filesystemTimestampUtc =
+                                FileUtils.TryGetDateModifiedUtc(
+                                    map.FilePath,
+                                    logger,
+                                    out DateTime currentFilesystemTimestamp)
+                                    ? currentFilesystemTimestamp
+                                    : null;
+                            bool filesystemMatches = filesystemTimestampUtc == timestamp.Value;
+                            map.Timestamp = new TimestampState
+                            {
+                                DesiredTimestampUtc = timestamp.Value,
+                                FilesystemTimestampUtc = filesystemTimestampUtc,
+                                FilesystemTimestampSetAtUtc = fileTimestampApplied && filesystemMatches
+                                    ? checkedAtUtc
+                                    : map.Timestamp?.FilesystemTimestampSetAtUtc,
+                                SynthDbTimestampUtc = timestamp.Value,
+                                SynthDbTimestampAppliedAtUtc = checkedAtUtc,
+                                LastTimestampCheckUtc = checkedAtUtc,
+                                State = !canWriteFilesystem
+                                    ? TimestampStates.SynthDbOnly
+                                    : !fileTimestampApplied
+                                        ? TimestampStates.Failed
+                                        : filesystemMatches
+                                            ? TimestampStates.Applied
+                                            : TimestampStates.SynthDbOnly,
+                            };
+                            timestampStateChanged = true;
 
                             if (scannedCount % 250 == 0)
                             {
@@ -1442,7 +1491,8 @@ namespace SRTimestampLib
                 }
             }
 
-            if ((staleMapsRemoved > 0 || archiveCacheChanged) && !await db.Save())
+            if ((staleMapsRemoved > 0 || archiveCacheChanged || timestampStateChanged) &&
+                !await db.Save())
             {
                 logger.ErrorLog("Failed to save local database after timestamp cache or missing-map updates");
             }

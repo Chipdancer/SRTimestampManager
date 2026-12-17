@@ -10,6 +10,7 @@ srm fix [directory]        # apply saved timestamp corrections
 srm gen                    # generate sr_timestamp_mapping.json
 srm fake-times [directory] # assign ordered timestamps from beatmap IDs
 srm policy [command]       # inspect or edit download policy
+srm report <content|mapper> # show cached vote or mapper history
 srm --version
 ```
 
@@ -68,9 +69,11 @@ srm policy block content <map|stage|avatar|playlist>:<id> [--reason <text>]
 srm policy unblock content <map|stage|avatar|playlist>:<id>
 srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
                 [--min-rating <0-1>] [--max-downvote-ratio <percent>]
+                [--require-star-mapper] [--require-hot-mapper]
+                [--clear-mapper-requirements]
 ```
 
-Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by content type, so blocking a mapper for maps does not block their stages or avatars. Content blocks identify one item by type and site ID. Thresholds are optional; `none` disables one. Rating uses the site's `0` to `1` value.
+Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by content type, so blocking a mapper for maps does not block their stages or avatars. Content blocks identify one item by type and site ID. Thresholds are optional; `none` disables one. Rating uses the site's `0` to `1` value. `--require-star-mapper` and `--require-hot-mapper` apply to maps and use the cached `/api/beatmappers` flags.
 
 Normal downloads skip blocked content and report every reason:
 
@@ -81,14 +84,18 @@ Skipped by policy: map 999: uploader blocked (user 4958)
 
 `--all-beatmaps`, `--all`, `--all-stages`, `--all-avatars`, and `--all-playlists` are brute-force modes. They download blocked content but report what would have failed. For one normal run, `--allow-uploader <id>` or `--allow-content <type>:<id>` overrides a specific block, while `--override-policy --reason "text"` bypasses policy. Overrides do not disable integrity, path, platform, or partial-file safety checks.
 
-### Vote history reports
+### Vote and mapper reports
 
 ```text
 srm report map:342
 srm report stage 17
+srm report mapper --refresh
+srm report mapper <username|user-id>
 ```
 
 Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `SRQD_api_cache.db`, bucketed by UTC day and kept separate per site version. Map reports also list the local files attached to the map ID.
+
+Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
 Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
 
@@ -192,6 +199,13 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
+
+## Unreleased
+
+- Added mapper history from `/api/beatmappers`, `srm report mapper`, and star/hot mapper policy rules.
+- Added schema versions and in-place migrations for the local database, API cache, policy file, and map metadata cache.
+- Recorded per-file timestamp state and probed each content root for timestamp and atomic-rename support.
+- Merged partial map metadata instead of replacing cached entries, filtered torrent downloads by difficulty, verified local torrent copies by SHA-256, and deleted empty downloaded maps.
 
 ## Version 1.8.0
 

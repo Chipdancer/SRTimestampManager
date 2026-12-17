@@ -75,6 +75,40 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void StarMapperRequirementUsesTheCachedMapperSnapshot()
+        {
+            var settings = new DownloadPolicySettings { RequireStarMapper = true };
+            var manager = new CustomFileManager(_logger)
+            {
+                DownloadPolicy = new DownloadPolicy(settings),
+            };
+            manager.db.RecordMapperObservation(
+                new MapperItem
+                {
+                    id = 3,
+                    is_curated = false,
+                    user = new User { id = 7, username = "uploader" },
+                },
+                DateTime.UtcNow);
+
+            Assert.Empty(manager.FilterOutExistingMaps(new List<MapItem> { CreateMap() }));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("not a star mapper"));
+
+            manager.db.RecordMapperObservation(
+                new MapperItem
+                {
+                    id = 3,
+                    is_curated = true,
+                    user = new User { id = 7, username = "uploader" },
+                },
+                DateTime.UtcNow);
+
+            Assert.Single(manager.FilterOutExistingMaps(new List<MapItem> { CreateMap() }));
+        }
+
+        [Fact]
         public void AllowUploaderOverridePermitsTheMap()
         {
             var settings = new DownloadPolicySettings();

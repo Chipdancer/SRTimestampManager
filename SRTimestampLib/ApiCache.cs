@@ -57,10 +57,16 @@ namespace SRTimestampLib
         public long LastFetchTimestampSec { get; private set; }
 
         [JsonProperty]
+        public int SchemaVersion { get; private set; }
+
+        [JsonProperty]
         private List<VoteIdentity> voteIdentities = new();
 
         [JsonProperty]
         private List<VoteHistoryBucket> voteHistory = new();
+
+        [JsonProperty]
+        private List<MapperSnapshot> mapperHistory = new();
 
         public ApiCache(ISRLogHandler logger, string? path = null)
         {
@@ -213,6 +219,127 @@ namespace SRTimestampLib
                     .ToList();
             }
         }
+
+        public bool RecordMapperObservation(MapperItem item, DateTime observedAtUtc)
+        {
+            int userId = item.user?.id ?? 0;
+            if (userId <= 0)
+            {
+                return false;
+            }
+
+            observedAtUtc = DateTime.SpecifyKind(observedAtUtc, DateTimeKind.Utc);
+            DateTime bucketStartUtc = VoteIdentityKey.GetBucketStartUtc(observedAtUtc);
+            lock (_sync)
+            {
+                MapperSnapshot? snapshot = mapperHistory.FirstOrDefault(entry =>
+                    entry.UserId == userId && entry.BucketStartUtc == bucketStartUtc);
+                if (snapshot == null)
+                {
+                    snapshot = new MapperSnapshot
+                    {
+                        UserId = userId,
+                        BucketStartUtc = bucketStartUtc,
+                        ObservedAtUtc = observedAtUtc,
+                    };
+                    mapperHistory.Add(snapshot);
+                }
+
+                snapshot.Username = item.user?.username;
+                snapshot.MapperId = item.id;
+                snapshot.BeatmapCount = item.beatmap_count;
+                snapshot.PlayCount = item.play_count;
+                snapshot.PlayCountDaily = item.play_count_daily;
+                snapshot.DownloadCount = item.download_count;
+                snapshot.UpvoteCount = item.upvote_count;
+                snapshot.DownvoteCount = item.downvote_count;
+                snapshot.VoteDiff = item.vote_diff;
+                snapshot.Rating = double.TryParse(
+                    item.rating,
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out double rating)
+                    ? rating
+                    : null;
+                snapshot.Score = item.score;
+                snapshot.IsCurated = item.is_curated;
+                snapshot.IsHot = item.is_hot;
+                snapshot.LastBeatmapAtUtc = ParseUtc(item.last_beatmap_at);
+                snapshot.CuratedQualifiedAtUtc = ParseUtc(item.curated_qualified_at);
+                snapshot.LastObservedAtUtc = observedAtUtc;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public List<MapperSnapshot> GetMapperSnapshotsCopy()
+        {
+            lock (_sync)
+            {
+                return mapperHistory
+                    .GroupBy(entry => entry.UserId)
+                    .Select(group => group
+                        .OrderByDescending(entry => entry.LastObservedAtUtc)
+                        .First())
+                    .OrderByDescending(entry => entry.IsCurated)
+                    .ThenByDescending(entry => entry.IsHot)
+                    .ThenBy(entry => entry.Username ?? "")
+                    .ToList();
+            }
+        }
+
+        public MapperSnapshot? GetMapperSnapshotByUserId(int userId)
+        {
+            if (userId <= 0)
+            {
+                return null;
+            }
+            lock (_sync)
+            {
+                return mapperHistory
+                    .Where(entry => entry.UserId == userId)
+                    .OrderByDescending(entry => entry.LastObservedAtUtc)
+                    .FirstOrDefault();
+            }
+        }
+
+        public MapperSnapshot? GetMapperSnapshotByUsername(string? username)
+        {
+            if (string.IsNullOrWhiteSpace(username))
+            {
+                return null;
+            }
+            lock (_sync)
+            {
+                return mapperHistory
+                    .Where(entry => string.Equals(
+                        entry.Username,
+                        username,
+                        StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(entry => entry.LastObservedAtUtc)
+                    .FirstOrDefault();
+            }
+        }
+
+        public List<MapperSnapshot> GetMapperHistoryCopy(int userId)
+        {
+            lock (_sync)
+            {
+                return mapperHistory
+                    .Where(entry => entry.UserId == userId)
+                    .OrderBy(entry => entry.BucketStartUtc)
+                    .ToList();
+            }
+        }
+
+        private static DateTime? ParseUtc(string? value) =>
+            DateTimeOffset.TryParse(
+                value,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal,
+                out DateTimeOffset parsed)
+                ? parsed.UtcDateTime
+                : null;
 
         public bool SetApiMapAvailability(int id, bool isAvailable)
         {
@@ -374,6 +501,7 @@ namespace SRTimestampLib
                     {
                         return true;
                     }
+                    SchemaVersion = StateSchema.Migrate(SchemaVersion);
                     dirtyVersion = _dirtyVersion;
                     json = JsonConvert.SerializeObject(this, Formatting.Indented);
                 }
@@ -407,8 +535,15 @@ namespace SRTimestampLib
                 loaded.songMarkersByFileName ?? new Dictionary<string, List<string>>(),
                 StringComparer.OrdinalIgnoreCase);
             LastFetchTimestampSec = loaded.LastFetchTimestampSec;
+            int storedVersion = loaded.SchemaVersion;
+            SchemaVersion = StateSchema.Migrate(storedVersion);
+            if (StateSchema.NeedsMigration(storedVersion))
+            {
+                MarkDirty();
+            }
             voteIdentities = new(loaded.voteIdentities ?? new List<VoteIdentity>());
             voteHistory = new(loaded.voteHistory ?? new List<VoteHistoryBucket>());
+            mapperHistory = new(loaded.mapperHistory ?? new List<MapperSnapshot>());
         }
 
         private bool TryMigrateLegacyCache()

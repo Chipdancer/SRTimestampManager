@@ -39,14 +39,16 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests` |
 | `JsonStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, backup recovery, restore opt-out, invalid parent |
-| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `VoteHistoryTests`; shared cache, single load on startup, vote identities and daily buckets, corrupt-primary recovery |
-| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `VoteHistoryTests`; indexes, archive cache, migration, concurrency, immutable map-type flags, vote history persistence |
+| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
+| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
 | `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
-| `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips and brute-force reporting, metadata cache |
-| `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, overrides, reasons, round trip and corrupt-file fallback |
-| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback |
+| `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
+| `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, overrides, reasons, schema migration, round trip and corrupt-file fallback |
+| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback, per-file timestamp state, unsupported-root SynthDB-only behavior |
+| `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, schema migration |
+| `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, daily history, shared-cache persistence |
 | `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; automapper/unpublished markers, confirmed type flags survive sparse API responses, dry run, missing SynthDB, DRAFT IDs |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
@@ -59,11 +61,11 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published filtering, policy skips and brute-force reporting, vote history recording, dry run, response filenames, safe extensions, partial-file cleanup |
 | `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks, downloads, duplicate conflicts, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
-| `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; cache hit and Z-to-Syn fallback |
+| `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
 | `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`; merge rules and Z-to-Syn fallback |
 | `MapRepo` torrent fallback | ⚠️ | ⚠️ | ➖ | ➖ | Path sanitization is unit-tested. Live tracker/torrent transfer remains a manual network gate. |
-| `CustomMapRepoTorrent` | ⚠️ | ⚠️ | ➖ | ➖ | `TorrentPathTests` covers destination sanitization. The MonoTorrent engine and tracker paths need a live/manual test. |
+| `CustomMapRepoTorrent` | ✅ | ⚠️ | ➖ | ➖ | `TorrentPathTests`, `TorrentCleanupTests`; destination sanitization, SHA-256 verification helper, empty-file cleanup. Live tracker/torrent transfer remains a manual network gate. |
 | `DownloadResult`, `DownloadRange` | ✅ | ➖ | ➖ | ➖ | `DownloadRangeTests`, `MapRepoResultTests` |
 | Content models | ✅ | ➖ | ➖ | ➖ | `ContentApiSourceTests`, `CoverageGapTests` |
 
@@ -73,13 +75,13 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument normalization and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, directory-first order |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold validation, persisted JSON |
-| `srm report` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`; help, content-key parsing, empty cache, identity and bucket output |
+| `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
+| `srm report` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, mapper refresh and snapshot output |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
-| `SRDownloadAll` summary flow | ⚠️ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary. A full summary with real maps is still a gap. |
+| `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary and a real local map through `ArchiveSummary.Print` |
 | `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
 | `SRTimestampFixer` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests` |
-| `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help and argument rejection. Generating a mapping from a real map is still a gap. |
+| `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, argument rejection, and generating a mapping from a real local map |
 | `SRTimestampFixerFakeTimes` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`; help, invalid arguments, empty library |
 
 ### Scripts and release tooling
@@ -90,7 +92,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `scripts/Publish-Release.ps1` | ➖ | ✅ | ➖ | ➖ | ✅ | Package CI and release workflow |
 | `scripts/coverage_summary.py` | ✅ | ✅ | ➖ | ➖ | ➖ | Coverage job; parse and threshold behavior |
 | `scripts/Test-BuildChanges.ps1` | ➖ | ✅ | ➖ | ➖ | ✅ | Local build gate; calls the same checks as CI |
-| `scripts/Install-GitHooks.ps1` | ➖ | ⚠️ | ➖ | ➖ | ➖ | Hook installation is a developer setup step; manual verification |
+| `scripts/Install-GitHooks.ps1` | ➖ | ⚠️ | ➖ | ➖ | ➖ | Hook installation is a developer setup step; verified manually on 2026-12-17 (`core.hooksPath=.githooks`, executable hook) |
 
 ## CI wiring
 
@@ -111,10 +113,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 62.9% lines (3851/6120), 54.2% branches (1960/3616)
+Overall: 66.5% lines (5013/7543), 57.4% branches (2569/4477)
 ```
 
-The CI floor is **60% lines / 51% branches** (latest local run: 238 tests). Raise the floor when coverage rises; do not
+The CI floor is **64% lines / 55% branches** (latest local run: 299 tests). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -122,11 +124,21 @@ lower it without a documented reason.
 These are not deterministic CI tests:
 
 - Live MonoTorrent tracker discovery and transfer.
-- Real Synthriderz API availability and rate limits.
 - OS-specific game-running detection beyond the current process-name test.
 - SynthDB behavior while the real game is running.
 - GUI and Quest application paths; those applications are deferred.
 - Unity-conditional code; it is not compiled by the desktop solution.
 
-When one of these becomes a shipped path, add a deterministic harness or a documented
-manual gate before calling it complete.
+Manual gates performed locally on 2026-12-17:
+
+- `srm report mapper --refresh` against the live Synthriderz API: 619 mapper records
+  fetched across the paged endpoint and written to the shared cache.
+- Full `srm download --summary --dry-run` against a real `.synth` file: identified the
+  map and reported `Current beatmaps: 1`.
+- `SRTimestampFileGen` against a real `.synth` file: wrote
+  `sr_timestamp_mapping.json` with the map hash.
+- `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
+  executable.
+
+When one of the remaining manual gates becomes a shipped path, add a deterministic
+harness or a documented manual gate before calling it complete.

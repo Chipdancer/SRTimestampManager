@@ -46,6 +46,8 @@ namespace SRCustomLib
         public Uri GetItemUri(ContentType type, int id) =>
             new($"{GetCollectionUrl(type)}/{id}");
 
+        public Uri GetMapperCollectionUri() => new($"{BaseUrl}/api/beatmappers");
+
         public static string GetEndpointSegment(ContentType type) =>
             EndpointSegments.TryGetValue(type, out var segment)
                 ? segment
@@ -84,6 +86,46 @@ namespace SRCustomLib
             catch (Exception e)
             {
                 logger.ErrorLog($"Failed to deserialize {type} items: {e.Message}");
+                return null;
+            }
+        }
+
+        public async Task<ContentPage<MapperItem>?> GetMapperPageAsync(
+            int pageSize,
+            int pageIndex,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            int timeoutSec = 3)
+        {
+            if (pageSize <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(pageSize));
+            }
+            if (pageIndex <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(pageIndex));
+            }
+
+            var requestUri = new Uri(
+                $"{GetMapperCollectionUri()}?limit={pageSize}&page={pageIndex}");
+            string? rawPage = await HttpUtils.Instance.GetStringAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken);
+            if (string.IsNullOrEmpty(rawPage))
+            {
+                logger.ErrorLog($"Failed to get mapper page {pageIndex} at {requestUri}");
+                return null;
+            }
+
+            try
+            {
+                return JsonConvert.DeserializeObject<ContentPage<MapperItem>>(rawPage);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to deserialize mapper page: {e.Message}");
                 return null;
             }
         }

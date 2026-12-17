@@ -35,6 +35,29 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task GetMapperPageAsync_UsesThePagedMapperEndpoint()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":1,"total":1,"page":1,"data":[{"id":9,"beatmap_count":33,"is_curated":true,"user":{"id":21,"username":"KuritsaDBS"}}]}
+                """);
+            var source = new ContentApiSource(server.BaseUrl);
+
+            var page = await source.GetMapperPageAsync(
+                50,
+                1,
+                _logger,
+                CancellationToken.None);
+
+            Assert.NotNull(page);
+            MapperItem mapper = Assert.Single(page!.data);
+            Assert.Equal(33, mapper.beatmap_count);
+            Assert.Equal(21, mapper.user!.id);
+            Assert.Contains(server.RequestUrls, url =>
+                url.Contains("/api/beatmappers?limit=50&page=1", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public async Task GetItemsAsync_ReadsTheBareArrayCollections()
         {
             using var server = new TestHttpServer();

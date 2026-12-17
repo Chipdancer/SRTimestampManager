@@ -218,13 +218,15 @@ namespace SRTimestampLib.Tests
                     "song.synth");
             }
 
+            MapZMetadata? mapMetadata = null;
             string originalOverride = FileUtils.OverrideSynthCustomContentDir;
             try
             {
                 FileUtils.OverrideSynthCustomContentDir = synthRoot;
 
                 var manager = new CustomFileManager(_logger);
-                manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+                mapMetadata = new MapZMetadata(42, "hash-42", mapPath);
+                manager.db.TryAddMap(mapMetadata, _logger);
                 await manager.UpdateSynthDBTimestamps(
                     apiMaps: null,
                     useArchiveFallback: true,
@@ -236,6 +238,11 @@ namespace SRTimestampLib.Tests
             }
 
             Assert.Equal(archiveTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+            Assert.NotNull(mapMetadata!.Timestamp);
+            Assert.Equal(TimestampStates.Applied, mapMetadata.Timestamp!.State);
+            Assert.Equal(archiveTime.UtcDateTime, mapMetadata.Timestamp.DesiredTimestampUtc);
+            Assert.Equal(archiveTime.UtcDateTime, mapMetadata.Timestamp.SynthDbTimestampUtc);
+            Assert.NotNull(mapMetadata.Timestamp.LastTimestampCheckUtc);
 
             using var verification = new SQLiteConnection(databasePath);
             int dateCreated = verification.ExecuteScalar<int>(
@@ -249,6 +256,79 @@ namespace SRTimestampLib.Tests
             Assert.Equal(1, backup.ExecuteScalar<int>(
                 "SELECT date_created IS NULL FROM TracksCache WHERE leaderboard_hash = ?",
                 "hash-42"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBTimestamps_SkipsFilesystemWhenTheRootDoesNotSupportIt()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+
+            string mapPath = Path.Combine(songsDirectory, "song.synth");
+            var archiveTime = new DateTimeOffset(2024, 5, 6, 7, 8, 8, TimeSpan.Zero);
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadataEntry.Open()))
+                {
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                }
+
+                var beatmapEntry = archive.CreateEntry("beatmap.meta.json");
+                beatmapEntry.LastWriteTime = archiveTime;
+                using (var writer = new StreamWriter(beatmapEntry.Open()))
+                {
+                    writer.Write("{}");
+                }
+            }
+
+            var originalTime = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(mapPath, originalTime);
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (leaderboard_hash, file_name, date_created) VALUES (?, ?, NULL)",
+                    "hash-42",
+                    "song.synth");
+            }
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            MapZMetadata? mapMetadata = null;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                manager.db.ContentRoot = new ContentRootState
+                {
+                    RootPath = synthRoot,
+                    TimestampCapability = TimestampCapabilities.Unsupported,
+                };
+                mapMetadata = new MapZMetadata(42, "hash-42", mapPath);
+                manager.db.TryAddMap(mapMetadata, _logger);
+
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    useArchiveFallback: true,
+                    filePathsToUpdate: new[] { mapPath });
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(originalTime, File.GetLastWriteTimeUtc(mapPath));
+            Assert.NotNull(mapMetadata!.Timestamp);
+            Assert.Equal(TimestampStates.SynthDbOnly, mapMetadata.Timestamp!.State);
+            using var verification = new SQLiteConnection(databasePath);
+            Assert.Equal(
+                (int)(archiveTime.UtcDateTime - DateTime.UnixEpoch).TotalSeconds,
+                verification.ExecuteScalar<int>(
+                    "SELECT date_created FROM TracksCache WHERE leaderboard_hash = ?",
+                    "hash-42"));
         }
 
         [Fact]

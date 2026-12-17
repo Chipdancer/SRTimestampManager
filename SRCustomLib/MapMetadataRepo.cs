@@ -66,30 +66,60 @@ namespace SRCustomLib
         /// <param name="overwriteExisting"></param>
         public void AddToCache(MapMetadata metadata, bool overwriteExisting = false)
         {
-            // TODO consider merging instead?
             var trimmedName = metadata.FileName?.Trim();
             if (string.IsNullOrWhiteSpace(trimmedName))
             {
                 return;
             }
 
-            if (overwriteExisting || !_cachedMapMetadata.MetadataByFileName.ContainsKey(trimmedName))
+            string? existingKey = FindCachedKey(trimmedName);
+            if (existingKey == null)
             {
                 _cachedMapMetadata.MetadataByFileName[trimmedName] = metadata;
                 _isDirty = true;
+                return;
             }
+
+            MapMetadata existing = _cachedMapMetadata.MetadataByFileName[existingKey];
+            MapMetadata merged = MapMetadata.Merge(existing, overwriteExisting ? metadata : existing);
+            if (!overwriteExisting)
+            {
+                merged = MapMetadata.Merge(metadata, merged);
+            }
+            _cachedMapMetadata.MetadataByFileName[existingKey] = merged;
+            _isDirty = true;
         }
+
+        private string? FindCachedKey(string fileName)
+        {
+            if (_cachedMapMetadata.MetadataByFileName.ContainsKey(fileName))
+            {
+                return fileName;
+            }
+            foreach (string key in _cachedMapMetadata.MetadataByFileName.Keys)
+            {
+                if (string.Equals(key, fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return key;
+                }
+            }
+            return null;
+        }
+
+        private MapMetadata? FindCached(string fileName) =>
+            FindCachedKey(fileName) is string key
+                ? _cachedMapMetadata.MetadataByFileName[key]
+                : null;
 
         /// <summary>
         /// Saves the current state of the cache so it can be loaded on a new run.
         /// </summary>
         public async Task PersistCache()
         {
-            // TODO better cache
-
             if (_isDirty)
             {
                 _isDirty = false;
+                _cachedMapMetadata.SchemaVersion = StateSchema.Migrate(_cachedMapMetadata.SchemaVersion);
                 _logger.DebugLog("Persisting map metadata...");
 
 #if UNITY_6000_2_OR_NEWER
@@ -115,6 +145,12 @@ namespace SRCustomLib
             _cachedMapMetadata = await FileUtils.ReadFileMemoryPack<CachedMapMetadata>(CachePath, _logger) ?? new();
 #endif
 
+            int storedVersion = _cachedMapMetadata.SchemaVersion;
+            _cachedMapMetadata.SchemaVersion = StateSchema.Migrate(storedVersion);
+            if (StateSchema.NeedsMigration(storedVersion))
+            {
+                _isDirty = true;
+            }
             _hasInitialized = true;
         }
 
@@ -127,7 +163,8 @@ namespace SRCustomLib
         public async Task<MapMetadata?> GetMetadataWithFallbacks(string fileName, TimeSpan timeout, CancellationToken cancellationToken)
         {
             // Check for PublishedAt being 0, in cases of local files having partial metadata
-            if (_cachedMapMetadata.MetadataByFileName.TryGetValue(fileName, out var cachedMetadata) && cachedMetadata.PublishedAtTimestampSec > 0)
+            MapMetadata? cachedMetadata = FindCached(fileName);
+            if (cachedMetadata != null && cachedMetadata.PublishedAtTimestampSec > 0)
             {
                 return cachedMetadata;
             }

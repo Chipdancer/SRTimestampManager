@@ -733,6 +733,23 @@ namespace SRTimestampLib
             }
         }
 
+        public static async Task<string?> ComputeSha256HexAsync(
+            string filePath,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                using var sha256 = SHA256.Create();
+                await using var stream = File.OpenRead(filePath);
+                byte[] digest = await sha256.ComputeHashAsync(stream, cancellationToken);
+                return Convert.ToHexString(digest).ToLowerInvariant();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         public static bool DeleteFile(string filePath, ISRLogHandler logger)
         {
             try
