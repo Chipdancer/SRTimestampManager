@@ -159,16 +159,16 @@ internal static class ReportCommand
             $"Beatmaps no longer available on the site: {report.Removed.Count}");
         WriteAvailabilityEntries(report.Removed, includeId: true);
         Console.WriteLine();
-        Console.WriteLine(
-            $"Beatmaps still on the site but unpublished: {report.Unpublished.Count}");
+        Console.WriteLine($"Unpublished beatmaps: {report.Unpublished.Count}");
         WriteAvailabilityEntries(report.Unpublished, includeId: true);
+        Console.WriteLine();
+        Console.WriteLine(
+            $"Unpublished draft beatmaps: {report.UnpublishedDrafts.Count}");
+        WriteAvailabilityEntries(report.UnpublishedDrafts, includeId: true);
         Console.WriteLine();
         Console.WriteLine(
             $"Draft beatmaps with a published version (archive): {report.DraftsWithPublishedVersion.Count}");
         WriteAvailabilityEntries(report.DraftsWithPublishedVersion, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine($"Draft beatmaps still on the site: {report.Drafts.Count}");
-        WriteAvailabilityEntries(report.Drafts, includeId: true);
         Console.WriteLine();
         Console.WriteLine($"Private drafts (no Z properties): {report.PrivateDrafts.Count}");
         WriteAvailabilityEntries(report.PrivateDrafts, includeId: false);
@@ -374,9 +374,9 @@ internal static class ReportCommand
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
         Console.WriteLine("  - maps no longer available on the site");
-        Console.WriteLine("  - maps still on the site but now unpublished");
+        Console.WriteLine("  - unpublished beatmaps");
+        Console.WriteLine("  - unpublished draft beatmaps");
         Console.WriteLine("  - drafts with a published version (archive)");
-        Console.WriteLine("  - drafts still on the site");
         Console.WriteLine("  - private drafts with no Z properties");
         Console.WriteLine("  - maps that were never available on the site");
         Console.WriteLine();

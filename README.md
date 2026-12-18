@@ -98,12 +98,13 @@ srm report mapper <username|user-id>
 Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC day and kept separate per site version. Reports list the local files attached to the content ID, including stage, avatar, and playlist records, and show a confirmed-removal tombstone when one exists.
 
 `srm report summary [SynthRidersUC-directory]` scans the current `CustomSongs` folder and
-prints separate lists for maps no longer available on the site, maps still on the site but
-now unpublished, drafts with a published version (archive candidates), drafts still on the
-site, private drafts with no Z properties, and local maps that were never available on the
-site. A draft with a site identifier, no published version, and no site availability is
-reported as removed. It uses cached availability and tombstones; it does not make network
-requests.
+prints separate lists for maps no longer available on the site, unpublished beatmaps,
+unpublished draft beatmaps, drafts with a published version (archive candidates), private
+drafts with no Z properties, and local maps that were never available on the site. A draft
+with a site identifier, no published version, and no site availability is reported as
+removed. Unpublished beatmaps are identified from cached publication status, even when the
+availability cache has no confirmed-available entry. It uses cached availability and
+tombstones; it does not make network requests.
 
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
@@ -209,6 +210,10 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
+
+## Unreleased
+
+- Separated unpublished beatmaps from unpublished draft beatmaps and fixed unpublished beatmap detection when the availability cache has no confirmed-available entry.
 
 ## Version 1.11.0
 

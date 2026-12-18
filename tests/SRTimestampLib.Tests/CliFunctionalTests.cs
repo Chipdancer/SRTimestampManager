@@ -629,6 +629,10 @@ namespace SRTimestampLib.Tests
                 "hash-17-published");
             string draftOnSite = CreateSynthMap("DRAFT-18-v1-draft.synth", 18, "hash-18");
             string unpublished = CreateSynthMap("15-unpublished.synth", 15, "hash-15");
+            string unpublishedWithoutAvailability = CreateSynthMap(
+                "19-unpublished-no-availability.synth",
+                19,
+                "hash-19");
             string removedWithoutMetadata = CreateSynthMap(
                 "16-removed.synth",
                 16,
@@ -676,6 +680,14 @@ namespace SRTimestampLib.Tests
                 beatSaberConvert: false,
                 automapper: false);
             database.SetApiMapAvailability(15, true);
+            database.TryAddMap(
+                new MapZMetadata(19, "hash-19", unpublishedWithoutAvailability),
+                logger);
+            database.SetApiMapStatus(
+                unpublishedWithoutAvailability,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false);
             database.TryAddMap(new MapZMetadata(16, "hash-16", removedWithoutMetadata), logger);
             database.SetApiMapStatus(
                 removedWithoutMetadata,
@@ -693,15 +705,17 @@ namespace SRTimestampLib.Tests
             Assert.Contains("ID 14:", capture.Out);
             Assert.Contains("ID 16:", capture.Out);
             Assert.Contains(removedWithoutMetadata, capture.Out);
-            Assert.Contains("Beatmaps still on the site but unpublished: 1", capture.Out);
+            Assert.Contains("Unpublished beatmaps: 2", capture.Out);
             Assert.Contains("ID 15:", capture.Out);
             Assert.Contains(unpublished, capture.Out);
+            Assert.Contains("ID 19:", capture.Out);
+            Assert.Contains(unpublishedWithoutAvailability, capture.Out);
             Assert.Contains(
                 "Draft beatmaps with a published version (archive): 1",
                 capture.Out);
             Assert.Contains("ID 17:", capture.Out);
             Assert.Contains(draftWithPublishedVersion, capture.Out);
-            Assert.Contains("Draft beatmaps still on the site: 1", capture.Out);
+            Assert.Contains("Unpublished draft beatmaps: 1", capture.Out);
             Assert.Contains("ID 18:", capture.Out);
             Assert.Contains(draftOnSite, capture.Out);
             Assert.Contains("Private drafts (no Z properties): 1", capture.Out);

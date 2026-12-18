@@ -19,9 +19,9 @@ namespace SRTimestampLib
     }
 
     /// <summary>
-    /// Scans the current CustomSongs folder and separates removed maps, unpublished maps,
-    /// drafts that should be archived, drafts still on the site, private drafts, and maps
-    /// that never had a site presence.
+    /// Scans the current CustomSongs folder and separates removed maps, unpublished
+    /// beatmaps, unpublished drafts, drafts that should be archived, private drafts, and
+    /// maps that never had a site presence.
     /// </summary>
     public sealed class MapAvailabilityReport
     {
@@ -32,7 +32,7 @@ namespace SRTimestampLib
         public List<MapAvailabilityEntry> Removed { get; } = new();
         public List<MapAvailabilityEntry> Unpublished { get; } = new();
         public List<MapAvailabilityEntry> DraftsWithPublishedVersion { get; } = new();
-        public List<MapAvailabilityEntry> Drafts { get; } = new();
+        public List<MapAvailabilityEntry> UnpublishedDrafts { get; } = new();
         public List<MapAvailabilityEntry> PrivateDrafts { get; } = new();
         public List<MapAvailabilityEntry> NeverOnSite { get; } = new();
 
@@ -96,7 +96,7 @@ namespace SRTimestampLib
                     }
                     else if (isOnSite)
                     {
-                        report.Drafts.Add(CreateEntry(siteId, fullPath));
+                        report.UnpublishedDrafts.Add(CreateEntry(siteId, fullPath));
                     }
                     else if (siteId.HasValue)
                     {
@@ -104,16 +104,16 @@ namespace SRTimestampLib
                     }
                     else
                     {
-                        report.Drafts.Add(CreateEntry(siteId, fullPath));
+                        report.UnpublishedDrafts.Add(CreateEntry(siteId, fullPath));
                     }
                 }
                 else if (isMissing && hasSiteHistory)
                 {
                     report.Removed.Add(CreateEntry(siteId, fullPath));
                 }
-                else if (isAvailable &&
-                         cached?.HasApiStatus == true &&
-                         !cached.Published)
+                else if (cached?.HasApiStatus == true &&
+                         !cached.Published &&
+                         !isMissing)
                 {
                     report.Unpublished.Add(CreateEntry(siteId, fullPath));
                 }

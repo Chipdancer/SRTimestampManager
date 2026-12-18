@@ -1233,12 +1233,12 @@ categories separately:
   missing, and the map has site history (Z metadata, cached API status, confirmed
   availability, or a tombstone). A draft with a site identifier, no published version, and
   no site availability also belongs here.
-- Maps still on the site but unpublished: cached availability confirms the ID, and cached
-  publication status says it is not published.
+- Unpublished beatmaps: cached publication status says the map is not published and the
+  map is not known missing. A confirmed-available cache entry is not required.
+- Unpublished draft beatmaps: drafts that have Z properties and cached site availability
+  but no published version.
 - Drafts with a published version: a draft that has a published local version, or whose
   cached status says it was published. These are archive candidates.
-- Drafts still on the site: drafts that have Z properties and cached site availability but
-  no published version.
 - Private drafts: draft filenames with no Z metadata, site identifier, or cached status.
 - Maps never available on the site: no Z metadata, cached site status, confirmed
   availability, or tombstone.
