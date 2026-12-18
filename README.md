@@ -210,8 +210,9 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
-## Unreleased
+## Version 1.11.0
 
+- Expanded `srm` help with grouped commands, examples, `srm help <command>`, state-file locations, and exit codes.
 - Split `srm report summary` into removed, unpublished, archive-candidate drafts, on-site drafts, private drafts, and never-on-site maps.
 - Added `(Removed)` and `(Removed Draft #### v#)` SynthDB song-name markers for maps that are no longer available from SynthRiderz.
 
