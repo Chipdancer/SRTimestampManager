@@ -59,7 +59,7 @@ namespace SRTimestampLib
             @"^(?:DRAFT-)?(?<id>\d+)-",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex SongMarkerRegex = new(
-            @"\s*\((?:DRAFT|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT)\b[^)]*\)",
+            @"\s*\((?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT)\b[^)]*\)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public bool _logVerbose = false;
@@ -1949,6 +1949,18 @@ namespace SRTimestampLib
                             bool wasPublished = apiMap?.published == true ||
                                 localMap?.WasEverPublished == true ||
                                 localMap?.Published == true;
+                            bool hasPublishedVersion = localMap?.Published == true ||
+                                localMap?.WasEverPublished == true ||
+                                (mapId > 0 &&
+                                 db.GetLocalMapsByIdCopy(mapId).Any(map =>
+                                     map.Published && !IsDraftMapFileName(map.FilePath)));
+                            bool isOnSite = db.IsApiMapConfirmedAvailable(mapId) ||
+                                (localMap?.HasApiStatus == true && !isMissing);
+                            bool isRemovedDraft = updateAllMaps &&
+                                isDraft &&
+                                mapId > 0 &&
+                                !isOnSite &&
+                                !hasPublishedVersion;
                             bool isRemoved = updateAllMaps &&
                                 !isDraft &&
                                 isMissing &&
@@ -1957,12 +1969,12 @@ namespace SRTimestampLib
                                  db.IsContentRemoved(ContentType.Map, mapId));
                             bool isUnpublished = updateAllMaps &&
                                 !isRemoved &&
-                                ((isDraft && isMissing) ||
-                                 isApiUnpublished ||
-                                 (!isDraft &&
-                                  (!db.IsApiMapConfirmedAvailable(mapId) &&
-                                   !hasCachedPublicationStatus &&
-                                   isCachedUnpublished)));
+                                !isRemovedDraft &&
+                                !isDraft &&
+                                (isApiUnpublished ||
+                                 (!db.IsApiMapConfirmedAvailable(mapId) &&
+                                  !hasCachedPublicationStatus &&
+                                  isCachedUnpublished));
                             bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
                             bool isAutomapper = apiMap?.automapper == true || localMap?.Automapper == true;
                             bool isBeatSaberConvert =
@@ -1973,15 +1985,21 @@ namespace SRTimestampLib
                             {
                                 markerTokens.Add("Removed");
                             }
+                            if (isRemovedDraft)
+                            {
+                                markerTokens.Add("Removed");
+                                markerTokens.Add("Draft");
+                            }
                             if (isUnpublished)
                             {
                                 markerTokens.Add("UNPUBLISHED");
                             }
-                            if (isDraft)
+                            if (isDraft && !isRemovedDraft)
                             {
                                 markerTokens.Add("DRAFT");
                             }
-                            if ((isRemoved || isUnpublished || isDraft) && mapId > 0)
+                            if ((isRemoved || isRemovedDraft || isUnpublished || isDraft) &&
+                                mapId > 0)
                             {
                                 markerTokens.Add(mapId.ToString());
                             }

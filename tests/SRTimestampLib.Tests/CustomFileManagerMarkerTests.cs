@@ -160,7 +160,7 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
-        public async Task UpdateSynthDBMapSongNames_DoesNotMarkMissingDraftAsRemoved()
+        public async Task UpdateSynthDBMapSongNames_AddsRemovedDraftMarkerForMissingDraft()
         {
             string mapPath = CreateMap("DRAFT-49-v1-song.synth", 49, "hash-49");
             CreateSynthDb("DRAFT-49-v1-song.synth", "hash-49", "Song");
@@ -178,7 +178,64 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (UNPUBLISHED DRAFT 49 v1)", ReadSongName());
+            Assert.Equal("Song (Removed Draft 49 v1)", ReadSongName());
+            Assert.Contains(
+                "(Removed Draft 49 v1)",
+                manager.db.GetSongMarkersForFileName("DRAFT-49-v1-song.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_LeavesAvailableDraftAsDraft()
+        {
+            string mapPath = CreateMap("DRAFT-50-v1-song.synth", 50, "hash-50");
+            CreateSynthDb("DRAFT-50-v1-song.synth", "hash-50", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(50, "hash-50", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false,
+                isDraft: true);
+            manager.db.SetApiMapAvailability(50, isAvailable: true);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song (DRAFT 50 v1)", ReadSongName());
+            Assert.DoesNotContain("Removed", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_DoesNotRemoveDraftWithPublishedVersion()
+        {
+            string draftPath = CreateMap("DRAFT-51-v1-song.synth", 51, "hash-51");
+            string publishedPath = CreateMap("51-published.synth", 51, "hash-51-published");
+            CreateSynthDb("DRAFT-51-v1-song.synth", "hash-51", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(51, "hash-51", draftPath), _logger);
+            manager.db.TryAddMap(
+                new MapZMetadata(51, "hash-51-published", publishedPath),
+                _logger);
+            manager.db.SetApiMapStatus(
+                draftPath,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false,
+                isDraft: true);
+            manager.db.SetApiMapStatus(
+                publishedPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            manager.db.SetApiMapAvailability(51, isAvailable: false);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song (DRAFT 51 v1)", ReadSongName());
             Assert.DoesNotContain("Removed", ReadSongName());
         }
 

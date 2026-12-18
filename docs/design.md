@@ -1246,7 +1246,7 @@ categories separately:
 The report uses cached availability and tombstones; it does not make network requests.
 Archived folders are not scanned. A file that cannot be read as a beatmap archive is
 skipped rather than guessed. SynthDB song names use `(Removed)` for maps that were once
-published and are now confirmed missing.
+published and are now confirmed missing. Removed drafts use `(Removed Draft 12308 v3)`.
 
 ### Open test gates
 
