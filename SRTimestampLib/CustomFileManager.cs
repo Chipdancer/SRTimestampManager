@@ -1930,7 +1930,8 @@ namespace SRTimestampLib
                                     : (mapId > 0 && localMapsById.TryGetValue(mapId, out var fileIdMap)
                                         ? fileIdMap
                                         : null));
-                            bool isDraft = updateAllMaps && IsDraftMapFileName(fileName);
+                            bool isDraft = updateAllMaps &&
+                                (IsDraftMapFileName(fileName) || localMap?.IsDraft == true);
                             bool isCachedUnpublished = fileMetadata?.IsUnpublished == true ||
                                 (filePath != null &&
                                  string.Equals(
@@ -1941,20 +1942,37 @@ namespace SRTimestampLib
                             bool hasCachedPublicationStatus = apiMap != null || localMap?.HasApiStatus == true;
                             bool isApiUnpublished = hasCachedPublicationStatus &&
                                 !(apiMap?.published ?? localMap!.Published);
-                            bool isUnpublished = updateAllMaps &&
+                            bool isMissing = mapId > 0 &&
                                 (confirmedMissingIds.Contains(mapId) ||
                                  db.IsApiMapConfirmedMissing(mapId) ||
+                                 db.IsContentRemoved(ContentType.Map, mapId));
+                            bool wasPublished = apiMap?.published == true ||
+                                localMap?.WasEverPublished == true ||
+                                localMap?.Published == true;
+                            bool isRemoved = updateAllMaps &&
+                                !isDraft &&
+                                isMissing &&
+                                (wasPublished ||
+                                 localMap?.HasApiStatus == true ||
+                                 db.IsContentRemoved(ContentType.Map, mapId));
+                            bool isUnpublished = updateAllMaps &&
+                                !isRemoved &&
+                                ((isDraft && isMissing) ||
+                                 isApiUnpublished ||
                                  (!isDraft &&
-                                  (isApiUnpublished ||
-                                   (!db.IsApiMapConfirmedAvailable(mapId) &&
-                                    !hasCachedPublicationStatus &&
-                                    isCachedUnpublished))));
+                                  (!db.IsApiMapConfirmedAvailable(mapId) &&
+                                   !hasCachedPublicationStatus &&
+                                   isCachedUnpublished)));
                             bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
                             bool isAutomapper = apiMap?.automapper == true || localMap?.Automapper == true;
                             bool isBeatSaberConvert =
                                 apiMap?.beat_saber_convert == true || localMap?.BeatSaberConvert == true;
 
                             var markerTokens = new List<string>();
+                            if (isRemoved)
+                            {
+                                markerTokens.Add("Removed");
+                            }
                             if (isUnpublished)
                             {
                                 markerTokens.Add("UNPUBLISHED");
@@ -1963,7 +1981,7 @@ namespace SRTimestampLib
                             {
                                 markerTokens.Add("DRAFT");
                             }
-                            if ((isUnpublished || isDraft) && mapId > 0)
+                            if ((isRemoved || isUnpublished || isDraft) && mapId > 0)
                             {
                                 markerTokens.Add(mapId.ToString());
                             }

@@ -19,9 +19,9 @@ namespace SRTimestampLib
     }
 
     /// <summary>
-    /// Scans the current CustomSongs folder and separates maps that still carry Z site
-    /// metadata but are now missing from the site from local maps that never had site
-    /// metadata or site status.
+    /// Scans the current CustomSongs folder and separates drafts, maps that are no longer
+    /// on the site, maps that are still there but unpublished, and maps that never had a
+    /// site presence.
     /// </summary>
     public sealed class MapAvailabilityReport
     {
@@ -29,7 +29,9 @@ namespace SRTimestampLib
         private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
 
         public int ScannedFiles { get; private set; }
-        public List<MapAvailabilityEntry> ZRemoved { get; } = new();
+        public List<MapAvailabilityEntry> Removed { get; } = new();
+        public List<MapAvailabilityEntry> Unpublished { get; } = new();
+        public List<MapAvailabilityEntry> Drafts { get; } = new();
         public List<MapAvailabilityEntry> NeverOnSite { get; } = new();
 
         public static MapAvailabilityReport Scan(
@@ -62,31 +64,50 @@ namespace SRTimestampLib
                 }
                 int? siteId = metadataId ?? GetIdFromFileName(fullPath);
                 MapZMetadata? cached = FindCachedMap(database, fullPath, siteId, hash);
-                bool wasOnSite = cached?.HasApiStatus == true ||
-                    (siteId.HasValue && database.IsApiMapConfirmedAvailable(siteId.Value));
-                bool isRemoved = siteId.HasValue &&
+                bool isDraft = IsDraftFileName(fullPath) || cached?.IsDraft == true;
+                bool isMissing = siteId.HasValue &&
                     (database.IsApiMapConfirmedMissing(siteId.Value) ||
                      database.IsContentRemoved(ContentType.Map, siteId.Value));
+                bool isAvailable = siteId.HasValue &&
+                    database.IsApiMapConfirmedAvailable(siteId.Value);
+                bool wasPublished = cached?.WasEverPublished == true || cached?.Published == true;
+                bool hasSiteHistory = hasZMetadata ||
+                    cached?.HasApiStatus == true ||
+                    isAvailable ||
+                    wasPublished ||
+                    (siteId.HasValue && database.IsContentRemoved(ContentType.Map, siteId.Value));
 
-                if (hasZMetadata && isRemoved)
+                if (isDraft)
                 {
-                    report.ZRemoved.Add(new MapAvailabilityEntry
-                    {
-                        SiteId = siteId,
-                        FilePath = fullPath,
-                    });
+                    report.Drafts.Add(CreateEntry(siteId, fullPath));
                 }
-                else if (!hasZMetadata && !wasOnSite)
+                else if (isMissing && hasSiteHistory)
                 {
-                    report.NeverOnSite.Add(new MapAvailabilityEntry
-                    {
-                        SiteId = siteId,
-                        FilePath = fullPath,
-                    });
+                    report.Removed.Add(CreateEntry(siteId, fullPath));
+                }
+                else if (isAvailable &&
+                         cached?.HasApiStatus == true &&
+                         !cached.Published)
+                {
+                    report.Unpublished.Add(CreateEntry(siteId, fullPath));
+                }
+                else if (!hasSiteHistory)
+                {
+                    report.NeverOnSite.Add(CreateEntry(siteId, fullPath));
                 }
             }
             return report;
         }
+
+        private static MapAvailabilityEntry CreateEntry(int? siteId, string filePath) =>
+            new()
+            {
+                SiteId = siteId,
+                FilePath = filePath,
+            };
+
+        private static bool IsDraftFileName(string filePath) =>
+            Path.GetFileName(filePath).StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase);
 
         private static MapZMetadata? FindCachedMap(
             LocalDatabase database,

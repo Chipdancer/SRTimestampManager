@@ -13,6 +13,8 @@ namespace SRTimestampLib.Models
         public string FilePath = "";
         public bool HasApiStatus;
         public bool Published;
+        /// <summary>True once the site reported this map as published, even after it is removed.</summary>
+        public bool WasEverPublished;
         public bool IsDraft;
         public bool BeatSaberConvert;
         public bool Automapper;

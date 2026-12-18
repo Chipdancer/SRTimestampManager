@@ -136,6 +136,53 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_AddsRemovedMarkerForRemovedPublishedMap()
+        {
+            string mapPath = CreateMap("48-song.synth", 48, "hash-48");
+            CreateSynthDb("48-song.synth", "hash-48", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(48, "hash-48", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            manager.db.SetApiMapAvailability(48, isAvailable: false);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song (Removed 48)", ReadSongName());
+            Assert.Contains(
+                "(Removed 48)",
+                manager.db.GetSongMarkersForFileName("48-song.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_DoesNotMarkMissingDraftAsRemoved()
+        {
+            string mapPath = CreateMap("DRAFT-49-v1-song.synth", 49, "hash-49");
+            CreateSynthDb("DRAFT-49-v1-song.synth", "hash-49", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(49, "hash-49", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false,
+                isDraft: true);
+            manager.db.SetApiMapAvailability(49, isAvailable: false);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song (UNPUBLISHED DRAFT 49 v1)", ReadSongName());
+            Assert.DoesNotContain("Removed", ReadSongName());
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_DryRunDoesNotWrite()
         {
             string mapPath = CreateMap("45-song.synth", 45, "hash-45");

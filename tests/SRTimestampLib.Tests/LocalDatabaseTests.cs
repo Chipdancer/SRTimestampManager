@@ -101,6 +101,34 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task SetApiMapStatus_RemembersThatAMapWasPublished()
+        {
+            var database = CreatePersistentDatabase();
+            database.TryAddMap(new MapZMetadata(7, "hash-7", MapPath("seven.synth")), _logger);
+            database.SetApiMapStatus(
+                MapPath("seven.synth"),
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapStatus(
+                MapPath("seven.synth"),
+                published: false,
+                beatSaberConvert: false,
+                automapper: false);
+
+            MapZMetadata map = database.GetFromPath(MapPath("seven.synth"))!;
+            Assert.False(map.Published);
+            Assert.True(map.WasEverPublished);
+
+            Assert.True(await database.Save());
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            map = loaded.GetFromPath(MapPath("seven.synth"))!;
+            Assert.False(map.Published);
+            Assert.True(map.WasEverPublished);
+        }
+
+        [Fact]
         public void SetApiMapStatus_PreservesConfirmedTypeFlags()
         {
             var database = new LocalDatabase(_logger);

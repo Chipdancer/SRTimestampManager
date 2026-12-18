@@ -602,7 +602,7 @@ namespace SRTimestampLib.Tests
 
 
         [Fact]
-        public async Task Srm_ReportSummarySeparatesRemovedZFromNeverOnSite()
+        public async Task Srm_ReportSummarySeparatesDraftsRemovedUnpublishedAndNeverOnSite()
         {
             string removedZ = CreateSynthMap("10-removed.synth", 10, "hash-10");
             string availableZ = CreateSynthMap("11-available.synth", 11, "hash-11");
@@ -613,23 +613,68 @@ namespace SRTimestampLib.Tests
                 12,
                 "hash-12",
                 withMetadata: false);
+            string draft = CreateSynthMap("DRAFT-14-v1-draft.synth", 14, "hash-14");
+            string draftWithoutId = CreateSynthMap(
+                "DRAFT-XXXX-v1-local.synth",
+                0,
+                "",
+                withMetadata: false);
+            string unpublished = CreateSynthMap("15-unpublished.synth", 15, "hash-15");
+            string removedWithoutMetadata = CreateSynthMap(
+                "16-removed.synth",
+                16,
+                "hash-16",
+                withMetadata: false);
 
             var logger = new TestLogger();
             var database = new LocalDatabase(logger);
             database.TryAddMap(new MapZMetadata(10, "hash-10", removedZ), logger);
+            database.SetApiMapStatus(removedZ, published: true, beatSaberConvert: false, automapper: false);
             database.SetApiMapAvailability(10, false);
             database.TryAddMap(new MapZMetadata(11, "hash-11", availableZ), logger);
+            database.SetApiMapStatus(availableZ, published: true, beatSaberConvert: false, automapper: false);
             database.SetApiMapAvailability(11, true);
             database.TryAddMap(new MapZMetadata(13, "hash-13", unknownZ), logger);
             database.TryAddMap(new MapZMetadata(12, "hash-12", nonZWasOnSite), logger);
             database.SetApiMapAvailability(12, true);
+            database.TryAddMap(new MapZMetadata(14, "hash-14", draft), logger);
+            database.SetApiMapStatus(
+                draft,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false,
+                isDraft: true);
+            database.SetApiMapAvailability(14, false);
+            database.TryAddMap(new MapZMetadata(15, "hash-15", unpublished), logger);
+            database.SetApiMapStatus(
+                unpublished,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapAvailability(15, true);
+            database.TryAddMap(new MapZMetadata(16, "hash-16", removedWithoutMetadata), logger);
+            database.SetApiMapStatus(
+                removedWithoutMetadata,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapAvailability(16, false);
             Assert.True(await database.Save());
 
             using var capture = new ConsoleCapture();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary" }));
 
-            Assert.Contains("Z beatmaps no longer available on the site: 1", capture.Out);
+            Assert.Contains("Beatmaps no longer available on the site: 2", capture.Out);
             Assert.Contains("ID 10:", capture.Out);
+            Assert.Contains("ID 16:", capture.Out);
+            Assert.Contains(removedWithoutMetadata, capture.Out);
+            Assert.Contains("Beatmaps still on the site but unpublished: 1", capture.Out);
+            Assert.Contains("ID 15:", capture.Out);
+            Assert.Contains(unpublished, capture.Out);
+            Assert.Contains("Draft beatmaps: 2", capture.Out);
+            Assert.Contains("ID 14:", capture.Out);
+            Assert.Contains(draft, capture.Out);
+            Assert.Contains(draftWithoutId, capture.Out);
             Assert.Contains("Beatmaps never available on the site (not Z): 1", capture.Out);
             Assert.Contains(nonZ, capture.Out);
             Assert.DoesNotContain("11-available", capture.Out);

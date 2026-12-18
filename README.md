@@ -98,9 +98,9 @@ srm report mapper <username|user-id>
 Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC day and kept separate per site version. Reports list the local files attached to the content ID, including stage, avatar, and playlist records, and show a confirmed-removal tombstone when one exists.
 
 `srm report summary [SynthRidersUC-directory]` scans the current `CustomSongs` folder and
-prints two separate lists: Z beatmaps that are confirmed missing from the site, and local
-beatmaps with no Z metadata that were never available on the site. It uses cached
-availability and tombstones; it does not make network requests.
+prints four separate lists: maps no longer available on the site, maps still on the site
+but now unpublished, drafts, and local maps that were never available on the site. It uses
+cached availability and tombstones; it does not make network requests.
 
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
@@ -158,7 +158,7 @@ In `--summary`, the highest filename version in `CustomSongs` is marked `Current
 
 SynthDB timestamps use the API's published, updated, created, or uploaded time when available. Otherwise, SRDownloadAll uses the newest valid non-metadata entry timestamp from the `.synth` archive, cached by file size and modification time. Existing timestamps are changed only when their value differs.
 
-On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`; it also gets UNPUBLISHED only when the API confirms the ID is missing. For non-DRAFT filenames, unpublished markers use cached API publication status, confirmed-missing API results, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` or confirmed 404/Gone qualifies. `--summary` uses cached data without requests by default, while `--summary --force` rechecks cached unpublished, DRAFT, and `UNPUBLISHED`-folder IDs. Confirmed API availability and absence are cached in `SRQD_local.db`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(UNPUBLISHED DRAFT 12308 v3 Automapper Beat Saber Convert)`. When the marker set changes, existing known markers are removed before the combined marker is added; unchanged markers leave the song name untouched. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current or cached API status; once a source confirms either flag, a sparse fallback response cannot clear it. The marker cache in `SRQD_local.db` is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. `--summary --dry-run` skips all SynthDB updates.
+On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`; it also gets UNPUBLISHED only when the API confirms the ID is missing. For non-DRAFT filenames, a map that was published and is now confirmed missing gets a `Removed` marker, e.g. `(Removed 12308)`. Unpublished markers use cached API publication status, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` qualifies. Once a map is confirmed published, that history survives a later removal so the Removed marker can be applied. `--summary` uses cached data without requests by default, while `--summary --force` rechecks cached unpublished, DRAFT, and `UNPUBLISHED`-folder IDs. Confirmed API availability and absence are cached in `SRQD_local.db`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(Removed 12308 Automapper)` or `(UNPUBLISHED DRAFT 12308 v3 Automapper Beat Saber Convert)`. When the marker set changes, existing known markers are removed before the combined marker is added; unchanged markers leave the song name untouched. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current or cached API status; once a source confirms either flag, a sparse fallback response cannot clear it. The marker cache in `SRQD_local.db` is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. `--summary --dry-run` skips all SynthDB updates.
 
 Examples:
 
@@ -207,6 +207,11 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
+## Unreleased
+
+- Separated drafts in `srm report summary`, identified maps that are no longer available, and listed maps still on the site but now unpublished.
+- Added a `(Removed)` SynthDB song-name marker for maps that were once published and have since been removed from SynthRiderz.
+
 ## Version 1.10.0
 
 - Moved manager state under `<ContentRoot>/SynthRiderzManager/` and switched the default state files to `library.sqlite` and `api-cache.sqlite`; older state is migrated once.
@@ -214,7 +219,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 - Added removed-item tombstones, `srm content recheck`, and `--recheck-removed`.
 - Registered downloaded stages, avatars, and playlists as local content files with vote identities, SHA-256 hashes, lengths, roles, and primary flags.
 - Added the required “Downloads complete. Return to Synth Riders and refresh custom content.” notice after successful downloads.
-- Added `srm report summary` (alias `srm report availability`) to list Z beatmaps confirmed missing from the site separately from local beatmaps that were never available on the site.
+- Added `srm report summary` (alias `srm report availability`) for library availability reporting.
 
 ## Version 1.9.0
 

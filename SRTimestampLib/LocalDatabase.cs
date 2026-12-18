@@ -290,17 +290,20 @@ namespace SRTimestampLib
                 // fallback APIs omit them, so preserve a confirmed true value.
                 bool mergedBeatSaberConvert = beatSaberConvert || mapMeta.BeatSaberConvert;
                 bool mergedAutomapper = automapper || mapMeta.Automapper;
+                bool wasEverPublishedChanged = published && !mapMeta.WasEverPublished;
                 if (mapMeta.HasApiStatus &&
                     mapMeta.Published == published &&
                     mapMeta.IsDraft == isDraft &&
                     mapMeta.BeatSaberConvert == mergedBeatSaberConvert &&
-                    mapMeta.Automapper == mergedAutomapper)
+                    mapMeta.Automapper == mergedAutomapper &&
+                    !wasEverPublishedChanged)
                 {
                     return false;
                 }
 
                 mapMeta.HasApiStatus = true;
                 mapMeta.Published = published;
+                mapMeta.WasEverPublished |= published;
                 mapMeta.IsDraft = isDraft;
                 mapMeta.BeatSaberConvert = mergedBeatSaberConvert;
                 mapMeta.Automapper = mergedAutomapper;
