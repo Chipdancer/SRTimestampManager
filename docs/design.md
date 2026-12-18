@@ -42,7 +42,7 @@ live in `docs/testing.md`.
 | D28 | GameInstallRoot, ContentRoot, and ManagerRoot are separate | Fixed |
 | D29 | ContentRoot directly contains the content directories | Fixed |
 | D30 | Modern and legacy layouts have distinct avatar directories | Fixed |
-| D31 | Manager state lives in `<ContentRoot>/SynthRiderzManager/` | Fixed |
+| D31 | Shared state lives in `%APPDATA%/SynthRiderzManager/`; per-installation state lives in `<ContentRoot>/SynthRiderzManager/` | Fixed |
 | D32 | Manager databases use `.sqlite`, not `.sqldb` | Fixed |
 | D33 | Timestamp capability belongs to the storage root | Fixed |
 | D34 | Per-file timestamp state records desired and applied values | Fixed |
@@ -72,6 +72,7 @@ live in `docs/testing.md`.
 | D58 | Unity HTTP paths mirror desktop behavior | Fixed |
 | D59 | Persistent state falls back to a writable directory | Fixed |
 | D60 | Report removed, unpublished, unconfirmed, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
+| D61 | Manager databases use normalized tables linked by content keys and indexed site IDs | Fixed |
 
 ## Implementation status
 
@@ -117,13 +118,13 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D28 | Separate GameInstallRoot, ContentRoot, ManagerRoot | Implemented desktop; Quest adapter deferred | `ContentRootProbe`, `FileUtils`; Quest resolver not started |
 | D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/legacy layout selection |
 | D30 | Distinct modern and legacy avatar directories | Implemented | `FileUtils.CustomAvatarsPath` |
-| D31 | ManagerRoot under the content root | Implemented desktop; Quest adapter deferred | `FileUtils.GetPersistentFolder` uses `<ContentRoot>/SynthRiderzManager`; legacy state is migrated once |
-| D32 | Manager databases use `.sqlite` | Implemented desktop; Quest adapter deferred | Default state files are `library.sqlite` and `api-cache.sqlite`; `SqliteStateFile` stores JSON documents transactionally |
+| D31 | Split shared and per-installation manager roots | Implemented desktop; Quest adapter deferred | `FileUtils.GetPersistentFolder` is `%APPDATA%/SynthRiderzManager`; `GetLocalManagerFolder` is `<ContentRoot>/SynthRiderzManager`; legacy state is migrated once |
+| D32 | Manager databases use `.sqlite` with normalized tables | Implemented desktop; Quest adapter deferred | `library.sqlite` and `api-cache.sqlite` use typed tables, keys, and indexes; old JSON state rows migrate on load |
 | D33 | Timestamp capability belongs to the root | Implemented | `ContentRootProbe`, `ContentRootState`, D56 |
 | D34 | Per-file timestamp state | Implemented | `TimestampState`, timestamp tests |
 | D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `SRDownloadAll` updates only newly added files unless `--update-existing-timestamps` |
 | D36 | In-game content refresh is required | Implemented | Downloads print the required completion notice; the in-game refresh remains a documented manual player action |
-| D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SynthDB guard |
+| D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SQLite transactions, SynthDB guard |
 | D38 | Desktop API cache and library DB are separate | Implemented | `ApiCache`, per-library `LocalDatabase` |
 | D39 | Content API shapes are per type | Implemented | `ContentApiSource`, paged and bare-array tests |
 | D40 | Map fallback Z -> Synplicity -> torrent | Implemented | `MapRepo`, fallback tests, D57 |
@@ -147,6 +148,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D58 | Unity HTTP paths mirror desktop | Implemented by inspection | Removed a duplicate `UnityWebRequest.Get`; Unity code is not compiled in desktop CI |
 | D59 | Writable persistent-state fallback | Implemented | `FileUtils.GetPersistentFolder` falls back to the temp directory |
 | D60 | Availability report with draft subcategories | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests` |
+| D61 | Relational manager data model | Implemented | `SqliteDatabaseStore`, `SqliteSchemaTests`; normalized tables, keys, indexes, and old JSON-state migration |
 
 ## 1. Product and CLI
 
@@ -511,7 +513,8 @@ star/hot flags.
 ```text
 GameInstallRoot      -- optional; game installation/package location
 ContentRoot          -- the folder that directly contains content directories
-ManagerRoot          -- <ContentRoot>/SynthRiderzManager
+SharedManagerRoot    -- %APPDATA%/SynthRiderzManager
+InstallManagerRoot   -- <ContentRoot>/SynthRiderzManager
 Layout               -- modern | legacy
 ```
 
@@ -604,30 +607,45 @@ Layout detection:
 - Do not use `SynthRidersUC/Avatars`.
 - Do not use `SynthRidersUC/CustomAvatars` in legacy mode.
 
-### D31 — ManagerRoot
+### D31 — Shared and per-installation manager roots
 
-All manager state lives in a subdirectory:
+Manager state is split by ownership:
 
 ```text
-<ContentRoot>/SynthRiderzManager/
+SharedManagerRoot: %APPDATA%/SynthRiderzManager/          (Windows)
+                   ~/.config/SynthRiderzManager/          (Linux)
+                   ~/Library/Application Support/SynthRiderzManager/  (macOS)
+  api-cache.sqlite
+  SRQD_policy.json
+  SRDownloadAll_missing_beatmap_ids.json
+  magnet_songs.txt
+  metadata caches
+  install lock
+  backups/
+  logs/
+
+InstallManagerRoot: <ContentRoot>/SynthRiderzManager/
   library.sqlite
   pending-synthdb.sqlite
-  backups/
   pending/
+  backups/
   logs/
   migration data
 ```
 
-Use a directory, not a single prefixed file such as
+`SharedManagerRoot` contains data that is valid across installations and systems: API
+availability, markers, vote and mapper history, tombstones, site metadata, policy, and
+shared caches. `InstallManagerRoot` contains files tied to one Synth Riders content root:
+the local map and content-file database, deferred SynthDB work, and local backups.
+
+Use directories, not a single prefixed file such as
 `SynthRidersUC/SynthRiderzManager-library.sqldb`. Multiple databases, sidecars, backups,
 pending changes, task state, logs, and migration data need a home.
 
-Desktop state now lives under `ManagerRoot`. The current desktop files are
-`library.sqlite`, `api-cache.sqlite`, the install lock, and `.bak` copies; the other
-sidecars in the tree belong to the deferred Quest and SynthDB work. On first run,
-`LocalDatabase` and `ApiCache` migrate the previous global and per-library state files into
-the new location without discarding existing maps, markers, vote history, or tombstones.
-When the content root does not exist yet, state falls back to the legacy per-user folder.
+Desktop state now follows this split. On first run, `LocalDatabase` and `ApiCache` migrate
+the previous global, per-library, and content-root state files without discarding existing
+maps, markers, vote history, or tombstones. When the content root does not exist yet,
+`InstallManagerRoot` falls back to `SharedManagerRoot`.
 
 ### D59 — Writable persistent-state fallback
 
@@ -636,15 +654,108 @@ to a relative path in the current working directory. Use a writable temporary di
 instead. This keeps state out of the repository and avoids scattering files when the CLI
 runs from a service or a test harness.
 
-### D32 — Database names
+### D32 — Database names and storage model
 
 Use `.sqlite`, not `.sqldb`.
 
-`library.sqlite` and `api-cache.sqlite` are real SQLite databases. Each currently stores
-its JSON state document in a single transactional row, which keeps the existing schema and
-backup behavior while making the file format and journaling match the decision. Quest
-should use `journal_mode=DELETE` or `TRUNCATE` initially on shared storage; test WAL
-separately before enabling it.
+`library.sqlite` and `api-cache.sqlite` are real SQLite databases with typed tables,
+primary keys, indexes, and a backup. They do not store a JSON state document. The legacy
+single-row `state` table is read once for migration and then dropped. Quest should use
+`journal_mode=DELETE` or `TRUNCATE` initially on shared storage; test WAL separately before
+enabling it.
+
+### D61 — Relational data model
+
+The database files are normalized around stable content keys. `content_key` values use
+`<type>:<site-id>`, for example `map:342`, `stage:5`, `avatar:9`, or `playlist:12`.
+SQLite foreign keys cannot span database files, so cross-file links use `content_key` and
+`site_id` with indexes. Links inside one file use primary keys.
+
+`library.sqlite` — one file per installation:
+
+```text
+schema_info
+  id = 1, version
+
+content_roots
+  root_id = 1 (PK)
+  root_path, layout, volume_id, filesystem_type
+  timestamp_capability, timestamp_probe_at_utc, timestamp_probe_result
+  sqlite_journal_mode, atomic_rename_supported, atomic_rename_probe_at_utc
+
+maps
+  file_path (PK, NOCASE)
+  content_key (indexed; map:<site_id>)
+  site_id (indexed), hash (indexed)
+  has_api_status, published, was_ever_published, is_draft
+  beat_saber_convert, automapper
+  archive_timestamp_file_length, archive_timestamp_last_write_utc_ticks
+  archive_timestamp_utc_ticks, has_cached_archive_timestamp
+  timestamp_state, desired_timestamp_utc, filesystem_timestamp_utc
+  filesystem_timestamp_set_at_utc, synthdb_timestamp_utc
+  synthdb_timestamp_applied_at_utc, last_timestamp_check_utc
+
+content_files
+  content_key (indexed), file_path (NOCASE)
+  PRIMARY KEY(content_key, file_path)
+  vote_identity_id (indexed), file_role
+  content_type, content_id (composite index)
+  sha256, length, status, is_primary
+  first_seen_at_utc, last_seen_at_utc
+```
+
+`api-cache.sqlite` — one shared file:
+
+```text
+schema_info
+  id = 1, version
+
+api_map_availability
+  site_id (PK)
+  availability  -- available | missing
+  updated_at_utc
+
+song_markers
+  file_name, marker, position
+  PRIMARY KEY(file_name, marker)
+
+vote_identities
+  vote_identity_id (PK)
+  content_key (indexed), content_type, site_id
+  site_version, site_hash, site_updated_at_utc
+  first_seen_at_utc, last_seen_at_utc, is_current
+
+vote_history
+  content_key (indexed), vote_identity_id, bucket_start_utc
+  PRIMARY KEY(content_key, vote_identity_id, bucket_start_utc)
+  upvote_count, downvote_count, vote_diff, download_count
+  rating, score, previous_checked_at_utc, observed_at_utc, last_observed_at_utc
+
+mapper_snapshots
+  user_id, bucket_start_utc
+  PRIMARY KEY(user_id, bucket_start_utc)
+  username (indexed), mapper_id
+  beatmap_count, play_count, play_count_daily
+  download_count, upvote_count, downvote_count, vote_diff
+  rating, score, is_curated, is_hot
+  last_beatmap_at_utc, curated_qualified_at_utc
+  observed_at_utc, last_observed_at_utc (indexed)
+
+content_tombstones
+  content_type, content_id
+  PRIMARY KEY(content_type, content_id)
+  content_key (indexed)
+  removed_at_utc, do_not_check
+
+settings
+  key (PK), value
+```
+
+Runtime code keeps the working set in memory for the CLI's batch passes, but all persisted
+values map to columns and all lookup paths have a primary key or index. A save replaces the
+rows in one transaction and refreshes the `.bak` copy. A load reads the normalized tables;
+if the file still contains the old `state` row, it deserializes that row once, saves the new
+schema, and drops `state`.
 
 ### D33 — Storage capability belongs to the root
 
@@ -994,8 +1105,8 @@ the final reported page.
 - `InstallLock.AcquireOrNull` guards every entry point that writes shared data.
 - A second process stops with the holder’s PID and start time.
 - The OS releases the lock after a crash.
-- Databases and JSON state use serialized access, a temporary file, atomic replace, and a
-  backup.
+- Databases use serialized access, SQLite transactions, and a `.bak` copy; JSON state
+  uses a temporary file, atomic replace, and a backup.
 - Corrupt state can recover from the backup.
 - SynthDB updates are transactional and keep a backup.
 - SynthDB writes are blocked while Synth Riders is running; the guard is rechecked inside
@@ -1003,16 +1114,20 @@ the final reported page.
 
 ### D38 — Desktop API cache and library DB
 
-Existing desktop behavior:
+Current desktop behavior:
 
-- API availability, cached markers, and the last download cutoff live in
-  `<persistent>/SRQD_api_cache.db`.
-- Installed maps live per installation in
-  `<persistent>/libraries/<content-dir-hash>/SRQD_local.db`.
-- The old `<persistent>/SRQD_local.db` is migrated on first load.
+- API availability, cached markers, the last download cutoff, vote and mapper history,
+  tombstones, and other cross-installation caches live in
+  `%APPDATA%/SynthRiderzManager/api-cache.sqlite`.
+- Installed maps and content files live per installation in
+  `<ContentRoot>/SynthRiderzManager/library.sqlite`.
+- Old `<persistent>/SRQD_api_cache.db`, `<persistent>/SRQD_local.db`, and
+  `<persistent>/libraries/<content-dir-hash>/SRQD_local.db` files are migrated on first
+  load. Old manager-root state is also read once.
 
-The `ManagerRoot` layout above is the target for the shared-storage and GUI work. Do not
-change desktop storage paths without a migration that preserves existing data.
+The `SharedManagerRoot` and `InstallManagerRoot` layouts above are the target for the
+shared-storage and GUI work. Do not change desktop storage paths without a migration that
+preserves existing data.
 
 ### Installed versions and markers
 

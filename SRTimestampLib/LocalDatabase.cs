@@ -669,50 +669,81 @@ namespace SRTimestampLib
             {
                 await _apiCache.LoadExisting(logMessages);
             }
+
+            bool loaded = false;
+            bool migratedLegacyState = false;
             await _saveGate.WaitAsync();
             try
             {
                 string dbPath = GetDbPath();
-                if (!File.Exists(dbPath))
+                if (File.Exists(dbPath))
                 {
-                    return false;
-                }
+                    LibrarySnapshot? snapshot = SqliteDatabaseStore.ReadLibrary(dbPath, logger);
+                    if (snapshot == null && File.Exists(dbPath + ".bak"))
+                    {
+                        snapshot = SqliteDatabaseStore.ReadLibrary(dbPath + ".bak", logger);
+                        if (snapshot != null)
+                        {
+                            TryRestoreBackup(dbPath);
+                        }
+                    }
 
-                LocalDatabase? localDb = await JsonStateFile.ReadWithBackupAsync<LocalDatabase>(
-                    dbPath,
-                    logger,
-                    restorePrimary: true);
-                if (localDb == null)
-                {
-                    logger.ErrorLog("Failed to load local database and no backup is available.");
-                    return false;
+                    if (snapshot != null)
+                    {
+                        lock (_sync)
+                        {
+                            ApplyLoadedSnapshot(snapshot);
+                            _isDirty = false;
+                            _dirtyVersion = 0;
+                        }
+                        loaded = true;
+                    }
+                    else
+                    {
+                        LocalDatabase? localDb = await JsonStateFile.ReadWithBackupAsync<LocalDatabase>(
+                            dbPath,
+                            logger,
+                            restorePrimary: true);
+                        if (localDb != null)
+                        {
+                            lock (_sync)
+                            {
+                                ApplyLoadedDatabase(localDb);
+                                _isDirty = false;
+                                _dirtyVersion = 0;
+                            }
+                            loaded = true;
+                            migratedLegacyState = true;
+                        }
+                    }
                 }
-
-                lock (_sync)
-                {
-                    ApplyLoadedDatabase(localDb);
-                    _isDirty = false;
-                    _dirtyVersion = 0;
-                }
-
-                if (logMessages)
-                {
-                    logger.DebugLog("Loading database... DB loaded");
-                }
-                return true;
             }
             finally
             {
                 _saveGate.Release();
             }
+
+            if (loaded && logMessages)
+            {
+                logger.DebugLog("Loading database... DB loaded");
+            }
+            if (migratedLegacyState)
+            {
+                await Save(force: true);
+            }
+            if (!loaded)
+            {
+                logger.ErrorLog("Failed to load local database and no backup is available.");
+            }
+            return loaded;
         }
 
-        private void ApplyLoadedDatabase(LocalDatabase localDb)
+        private void ApplyLoadedSnapshot(LibrarySnapshot snapshot)
         {
-            localMapMetadata = localDb.localMapMetadata ?? new List<MapZMetadata>();
-            contentFiles = localDb.contentFiles ?? new List<ContentFileRecord>();
-            ContentRoot = localDb.ContentRoot;
-            int storedVersion = localDb.SchemaVersion;
+            localMapMetadata = snapshot.Maps ?? new List<MapZMetadata>();
+            contentFiles = snapshot.ContentFiles ?? new List<ContentFileRecord>();
+            ContentRoot = snapshot.ContentRoot;
+            int storedVersion = snapshot.SchemaVersion;
             SchemaVersion = StateSchema.Migrate(storedVersion);
             if (StateSchema.NeedsMigration(storedVersion))
             {
@@ -721,6 +752,31 @@ namespace SRTimestampLib
                     $"Migrated local database schema {storedVersion} -> {SchemaVersion}.");
             }
             RebuildLookups();
+        }
+
+        private void ApplyLoadedDatabase(LocalDatabase localDb)
+        {
+            ApplyLoadedSnapshot(new LibrarySnapshot
+            {
+                Maps = localDb.localMapMetadata ?? new List<MapZMetadata>(),
+                ContentFiles = localDb.contentFiles ?? new List<ContentFileRecord>(),
+                ContentRoot = localDb.ContentRoot,
+                SchemaVersion = localDb.SchemaVersion,
+            });
+        }
+
+        private static void TryRestoreBackup(string dbPath)
+        {
+            try
+            {
+                File.Copy(dbPath + ".bak", dbPath, overwrite: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
 
         private void RebuildLookups()
@@ -809,36 +865,36 @@ namespace SRTimestampLib
             await _saveGate.WaitAsync();
             try
             {
-                bool localDirty;
-                long dirtyVersion;
-                int mapCount;
-                string? json;
+                bool writeSucceeded = true;
                 lock (_sync)
                 {
                     SchemaVersion = StateSchema.Migrate(SchemaVersion);
-                    localDirty = force || _isDirty || !File.Exists(GetDbPath());
-                    dirtyVersion = _dirtyVersion;
-                    mapCount = localMapMetadata.Count;
-                    json = localDirty
-                        ? JsonConvert.SerializeObject(this, Formatting.Indented)
-                        : null;
-                }
-
-                if (json != null)
-                {
-                    ReportSaveStatus(mapCount);
-                    if (!await JsonStateFile.WriteJsonAsync(json, GetDbPath(), logger))
+                    bool localDirty = force || _isDirty || !File.Exists(GetDbPath());
+                    if (localDirty)
                     {
-                        return false;
-                    }
-
-                    lock (_sync)
-                    {
-                        if (_dirtyVersion == dirtyVersion)
+                        long dirtyVersion = _dirtyVersion;
+                        int mapCount = localMapMetadata.Count;
+                        ReportSaveStatus(mapCount);
+                        writeSucceeded = SqliteDatabaseStore.WriteLibrary(
+                            GetDbPath(),
+                            new LibrarySnapshot
+                            {
+                                Maps = new List<MapZMetadata>(localMapMetadata),
+                                ContentFiles = new List<ContentFileRecord>(contentFiles),
+                                ContentRoot = ContentRoot,
+                                SchemaVersion = SchemaVersion,
+                            },
+                            logger);
+                        if (writeSucceeded && _dirtyVersion == dirtyVersion)
                         {
                             _isDirty = false;
                         }
                     }
+                }
+
+                if (!writeSucceeded)
+                {
+                    return false;
                 }
 
                 return await _apiCache.Save(force);

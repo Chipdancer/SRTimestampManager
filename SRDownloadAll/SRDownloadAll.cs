@@ -218,12 +218,14 @@ public class SRDownloadAll
             if (forceSummaryRefresh)
             {
                 var summaryZRepo = new DownloadManagerZ(logger, customFileManager);
-                var mapIdsToCheck = customFileManager.db.GetLocalMapsCopy()
-                    .Where(map => map.id > 0 && map.HasApiStatus && !map.Published)
-                    .Select(map => map.id)
+                var mapIdsToCheck = ArchiveSummary.GetActiveMapIds(
+                        customFileManager.db,
+                        unpublishedMaps)
+                    .Concat(customFileManager.db.GetLocalMapsCopy()
+                        .Where(map => map.id > 0 && map.HasApiStatus && !map.Published)
+                        .Select(map => map.id))
                     .Concat(customFileManager.db.GetConfirmedMissingApiMapIdsCopy())
                     .Concat(customFileManager.GetDraftTrackMapIds())
-                    .Concat(unpublishedMaps.Select(map => map.id))
                     .Where(id => id > 0);
                 int[] mapIds = mapIdsToCheck.Distinct().ToArray();
                 missingApiMapIds = await summaryZRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);

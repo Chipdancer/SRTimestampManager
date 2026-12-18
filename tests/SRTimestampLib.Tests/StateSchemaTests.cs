@@ -73,7 +73,10 @@ namespace SRTimestampLib.Tests
             Assert.Equal(StateSchema.CurrentVersion, store.Settings.SchemaVersion);
             Assert.Equal(5, store.Settings.MinimumUpvoteCount);
             string json = await File.ReadAllTextAsync(policyPath);
-            Assert.Contains("\"SchemaVersion\": 2", json, StringComparison.Ordinal);
+            Assert.Contains(
+                $"\"SchemaVersion\": {StateSchema.CurrentVersion}",
+                json,
+                StringComparison.Ordinal);
         }
     }
 }

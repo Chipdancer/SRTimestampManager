@@ -212,8 +212,9 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("Content directory");
         Console.WriteLine("  Order: directory argument, SYNTHRIDERS_UC, then platform Steam locations.");
-        Console.WriteLine("  Manager state: <SynthRidersUC>/SynthRiderzManager/");
+        Console.WriteLine("  Installation state: <SynthRidersUC>/SynthRiderzManager/");
         Console.WriteLine("    library.sqlite    installed maps and content files");
+        Console.WriteLine("  Shared state: %APPDATA%\\SynthRiderzManager\\ (or ~/.config on Linux)");
         Console.WriteLine("    api-cache.sqlite  API availability, markers, votes, and tombstones");
         Console.WriteLine();
         Console.WriteLine("Exit codes");

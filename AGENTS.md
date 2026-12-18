@@ -40,13 +40,16 @@ reason.
 it through the legacy command classes. `LocalDatabase` serializes access and saves through
 a temporary file plus backup; do not bypass either layer when adding a command.
 
-State lives under `<ContentRoot>/SynthRiderzManager/`: `library.sqlite` for the installed
-map and content-file records, and `api-cache.sqlite` for API availability, markers, vote
-history, mapper history, and removed-item tombstones. Both are SQLite databases holding the
-JSON state document in one transactional row. When the content root is absent, the legacy
-per-user folder is used. Old `<persistent>/SRQD_local.db`,
-`<persistent>/libraries/<content-dir-hash>/SRQD_local.db`, and `SRQD_api_cache.db` files are
-migrated on first load; keep those migration paths working when changing the format.
+Per-installation state lives under `<ContentRoot>/SynthRiderzManager/`; `library.sqlite`
+holds the installed map and content-file records for that content root. Shared state lives
+in `%APPDATA%\SynthRiderzManager\` on Windows (`~/.config/SynthRiderzManager/` on Linux and
+`~/Library/Application Support/SynthRiderzManager/` on macOS); `api-cache.sqlite` holds API
+availability, markers, vote history, mapper history, removed-item tombstones, and other
+cross-installation caches. Both databases use normalized tables, primary keys, indexes, and
+backups, not a single JSON row. Old `<persistent>/SRQD_local.db`,
+`<persistent>/libraries/<content-dir-hash>/SRQD_local.db`, `SRQD_api_cache.db`, and
+manager-root JSON state are migrated on first load; keep those migration paths working when
+changing the format.
 
 `ContentType` plus `ContentPage<T>` describe the shared Synthriderz content envelope, and
 `ContentApiSource` maps a type to `/api/<segment>` and reads a page. Add new content

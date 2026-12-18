@@ -168,6 +168,28 @@ internal static class ArchiveSummary
         PrintCurrentCounts(localDb, maps, files);
     }
 
+    public static HashSet<int> GetActiveMapIds(
+        LocalDatabase localDb,
+        IEnumerable<MapZMetadata> unpublishedMaps)
+    {
+        IEnumerable<int> localIds = localDb.GetLocalMapsCopy()
+            .Where(map =>
+                map.id > 0 &&
+                File.Exists(map.FilePath) &&
+                !IsArchivePath(map.FilePath))
+            .Select(map => map.id);
+        return localIds
+            .Concat(unpublishedMaps.Where(map => map.id > 0).Select(map => map.id))
+            .ToHashSet();
+    }
+
+    private static bool IsArchivePath(string filePath)
+    {
+        string folder = Path.GetFileName(Path.GetDirectoryName(filePath) ?? "");
+        return string.Equals(folder, "OLD_VERSIONS", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(folder, "OLD_DRAFTS", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static List<(string Path, string Folder, bool IsCurrent)> EnumerateFiles(string customSongsDirectory)
     {
         var files = new List<(string Path, string Folder, bool IsCurrent)>();
@@ -678,6 +700,20 @@ internal static class ArchiveSummary
             $"REMOVED: {removedCount} | PUBLISHED: {publishedCount}",
             ConsoleColor.Cyan);
         ConsoleOutput.WriteLine($"Current map types: Beat Saber converts {convertCount} | Automapper {automapperCount}", ConsoleColor.Cyan);
+
+        int[] missingWithoutActiveCopy = localDb.GetConfirmedMissingApiMapIdsCopy()
+            .Where(id => !activeMapsById.ContainsKey(id))
+            .OrderBy(id => id)
+            .ToArray();
+        if (missingWithoutActiveCopy.Length > 0)
+        {
+            string idList = string.Join(", ", missingWithoutActiveCopy.Take(20));
+            string suffix = missingWithoutActiveCopy.Length > 20 ? ", ..." : "";
+            ConsoleOutput.WriteLine(
+                $"Confirmed missing with no active copy: {missingWithoutActiveCopy.Length} " +
+                $"(IDs {idList}{suffix})",
+                ConsoleColor.Yellow);
+        }
     }
 
     private static void PrintVersionSummary(

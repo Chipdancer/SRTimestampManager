@@ -9,8 +9,11 @@ namespace SRTimestampLib
     /// </summary>
     public static class StateSchema
     {
-        /// <summary>1: schema stamp. 2: mapper history and per-file timestamp state.</summary>
-        public const int CurrentVersion = 2;
+        /// <summary>
+        /// 1: schema stamp. 2: mapper history and per-file timestamp state.
+        /// 3: normalized SQLite tables instead of one JSON state row.
+        /// </summary>
+        public const int CurrentVersion = 3;
 
         public static int Migrate(int storedVersion) =>
             storedVersion < CurrentVersion ? CurrentVersion : storedVersion;

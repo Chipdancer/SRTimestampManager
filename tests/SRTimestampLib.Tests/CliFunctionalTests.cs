@@ -617,6 +617,58 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void ArchiveSummary_GetActiveMapIds_ExcludesArchivedCopies()
+        {
+            string activePath = CreateSynthMap("active.synth", 346, "hash-346");
+            string archivedSource = CreateSynthMap("archived.synth", 347, "hash-347");
+            string archivedDirectory = Path.Combine(
+                _contentRoot,
+                "CustomSongs",
+                "OLD_VERSIONS");
+            Directory.CreateDirectory(archivedDirectory);
+            string archivedPath = Path.Combine(archivedDirectory, "archived.synth");
+            File.Move(archivedSource, archivedPath);
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(346, "hash-346", activePath), new TestLogger());
+            database.TryAddMap(new MapZMetadata(347, "hash-347", archivedPath), new TestLogger());
+
+            HashSet<int> activeIds = SRDownloadAll.ArchiveSummary.GetActiveMapIds(
+                database,
+                Array.Empty<MapZMetadata>());
+
+            Assert.Contains(346, activeIds);
+            Assert.DoesNotContain(347, activeIds);
+        }
+
+        [Fact]
+        public async Task SRDownloadAll_SummaryReportsMissingMapsWithoutAnActiveCopy()
+        {
+            string sourcePath = CreateSynthMap("archived-missing.synth", 347, "hash-347");
+            string archivedDirectory = Path.Combine(
+                _contentRoot,
+                "CustomSongs",
+                "OLD_VERSIONS");
+            Directory.CreateDirectory(archivedDirectory);
+            string archivedPath = Path.Combine(archivedDirectory, "archived-missing.synth");
+            File.Move(sourcePath, archivedPath);
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(347, "hash-347", archivedPath), new TestLogger());
+            database.SetApiMapAvailability(347, isAvailable: false);
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.ArchiveSummary.Print(
+                Path.Combine(_contentRoot, "CustomSongs"),
+                database,
+                dryRun: true,
+                verbose: false);
+
+            Assert.Contains("REMOVED: 0", capture.Out);
+            Assert.Contains(
+                "Confirmed missing with no active copy: 1 (IDs 347)",
+                capture.Out);
+        }
+
+        [Fact]
         public async Task SRDownloadAll_SummaryMarksPreviouslyPublishedMapsAsUnconfirmed()
         {
             string mapPath = CreateSynthMap("unconfirmed.synth", 344, "hash-344");

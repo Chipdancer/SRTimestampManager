@@ -518,7 +518,10 @@ namespace SRTimestampLib
             if (!File.Exists(_path))
             {
                 TryMigrateLegacyCache();
-                await Save(force: true);
+                if (!File.Exists(_path))
+                {
+                    await Save(force: true);
+                }
             }
 
             await LoadExisting();
@@ -531,27 +534,53 @@ namespace SRTimestampLib
             await _saveGate.WaitAsync();
             try
             {
-                ApiCache? loaded = await JsonStateFile.ReadWithBackupAsync<ApiCache>(
-                    _path,
-                    _logger,
-                    restorePrimary: true);
-                if (loaded == null)
+                ApiCacheSnapshot? snapshot = SqliteDatabaseStore.ReadApiCache(_path, _logger);
+                if (snapshot == null && File.Exists(_path + ".bak"))
                 {
-                    if (!TryMigrateLegacyCache())
+                    snapshot = SqliteDatabaseStore.ReadApiCache(_path + ".bak", _logger);
+                    if (snapshot != null)
                     {
-                        return false;
+                        TryRestoreBackup();
                     }
-                    loaded = this;
-                    migrated = true;
                 }
 
-                lock (_sync)
+                if (snapshot != null)
                 {
-                    ApplyLoadedCache(loaded);
-                    _isDirty = false;
-                    _dirtyVersion = 0;
+                    lock (_sync)
+                    {
+                        ApplyLoadedSnapshot(snapshot);
+                        _isDirty = false;
+                        _dirtyVersion = 0;
+                    }
+                    loadedSuccessfully = true;
                 }
-                loadedSuccessfully = true;
+                else
+                {
+                    ApiCache? loaded = await JsonStateFile.ReadWithBackupAsync<ApiCache>(
+                        _path,
+                        _logger,
+                        restorePrimary: true);
+                    if (loaded == null)
+                    {
+                        if (!TryMigrateLegacyCache())
+                        {
+                            return false;
+                        }
+                        loaded = this;
+                    }
+                    else
+                    {
+                        migrated = true;
+                    }
+
+                    lock (_sync)
+                    {
+                        ApplyLoadedCache(loaded);
+                        _isDirty = false;
+                        _dirtyVersion = 0;
+                    }
+                    loadedSuccessfully = true;
+                }
             }
             finally
             {
@@ -574,8 +603,7 @@ namespace SRTimestampLib
             await _saveGate.WaitAsync();
             try
             {
-                long dirtyVersion;
-                string? json;
+                bool writeSucceeded;
                 lock (_sync)
                 {
                     if (!force && !_isDirty)
@@ -583,23 +611,30 @@ namespace SRTimestampLib
                         return true;
                     }
                     SchemaVersion = StateSchema.Migrate(SchemaVersion);
-                    dirtyVersion = _dirtyVersion;
-                    json = JsonConvert.SerializeObject(this, Formatting.Indented);
-                }
-
-                if (json == null || !await JsonStateFile.WriteJsonAsync(json, _path, _logger))
-                {
-                    return false;
-                }
-
-                lock (_sync)
-                {
-                    if (_dirtyVersion == dirtyVersion)
+                    long dirtyVersion = _dirtyVersion;
+                    writeSucceeded = SqliteDatabaseStore.WriteApiCache(
+                        _path,
+                        new ApiCacheSnapshot
+                        {
+                            ConfirmedMissingApiMapIds = new HashSet<int>(confirmedMissingApiMapIds),
+                            ConfirmedAvailableApiMapIds = new HashSet<int>(confirmedAvailableApiMapIds),
+                            SongMarkersByFileName = new Dictionary<string, List<string>>(
+                                songMarkersByFileName,
+                                StringComparer.OrdinalIgnoreCase),
+                            LastFetchTimestampSec = LastFetchTimestampSec,
+                            SchemaVersion = SchemaVersion,
+                            VoteIdentities = new List<VoteIdentity>(voteIdentities),
+                            VoteHistory = new List<VoteHistoryBucket>(voteHistory),
+                            MapperHistory = new List<MapperSnapshot>(mapperHistory),
+                            RemovedContent = new List<ContentTombstone>(removedContent),
+                        },
+                        _logger);
+                    if (writeSucceeded && _dirtyVersion == dirtyVersion)
                     {
                         _isDirty = false;
                     }
                 }
-                return true;
+                return writeSucceeded;
             }
             finally
             {
@@ -607,25 +642,55 @@ namespace SRTimestampLib
             }
         }
 
-        private void ApplyLoadedCache(ApiCache loaded)
+        private void ApplyLoadedSnapshot(ApiCacheSnapshot snapshot)
         {
-            confirmedMissingApiMapIds = new(loaded.confirmedMissingApiMapIds ?? new HashSet<int>());
-            confirmedAvailableApiMapIds = new(
-                loaded.confirmedAvailableApiMapIds ?? new HashSet<int>());
+            confirmedMissingApiMapIds = new(snapshot.ConfirmedMissingApiMapIds);
+            confirmedAvailableApiMapIds = new(snapshot.ConfirmedAvailableApiMapIds);
             songMarkersByFileName = new(
-                loaded.songMarkersByFileName ?? new Dictionary<string, List<string>>(),
+                snapshot.SongMarkersByFileName,
                 StringComparer.OrdinalIgnoreCase);
-            LastFetchTimestampSec = loaded.LastFetchTimestampSec;
-            int storedVersion = loaded.SchemaVersion;
+            LastFetchTimestampSec = snapshot.LastFetchTimestampSec;
+            int storedVersion = snapshot.SchemaVersion;
             SchemaVersion = StateSchema.Migrate(storedVersion);
             if (StateSchema.NeedsMigration(storedVersion))
             {
                 MarkDirty();
             }
-            voteIdentities = new(loaded.voteIdentities ?? new List<VoteIdentity>());
-            voteHistory = new(loaded.voteHistory ?? new List<VoteHistoryBucket>());
-            mapperHistory = new(loaded.mapperHistory ?? new List<MapperSnapshot>());
-            removedContent = new(loaded.removedContent ?? new List<ContentTombstone>());
+            voteIdentities = new(snapshot.VoteIdentities);
+            voteHistory = new(snapshot.VoteHistory);
+            mapperHistory = new(snapshot.MapperHistory);
+            removedContent = new(snapshot.RemovedContent);
+        }
+
+        private void ApplyLoadedCache(ApiCache loaded)
+        {
+            ApplyLoadedSnapshot(new ApiCacheSnapshot
+            {
+                ConfirmedMissingApiMapIds = loaded.confirmedMissingApiMapIds ?? new HashSet<int>(),
+                ConfirmedAvailableApiMapIds = loaded.confirmedAvailableApiMapIds ?? new HashSet<int>(),
+                SongMarkersByFileName = loaded.songMarkersByFileName ??
+                    new Dictionary<string, List<string>>(),
+                LastFetchTimestampSec = loaded.LastFetchTimestampSec,
+                SchemaVersion = loaded.SchemaVersion,
+                VoteIdentities = loaded.voteIdentities ?? new List<VoteIdentity>(),
+                VoteHistory = loaded.voteHistory ?? new List<VoteHistoryBucket>(),
+                MapperHistory = loaded.mapperHistory ?? new List<MapperSnapshot>(),
+                RemovedContent = loaded.removedContent ?? new List<ContentTombstone>(),
+            });
+        }
+
+        private void TryRestoreBackup()
+        {
+            try
+            {
+                File.Copy(_path + ".bak", _path, overwrite: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
         }
 
         private bool TryMigrateLegacyCache()
@@ -635,6 +700,29 @@ namespace SRTimestampLib
                 return false;
             }
 
+            string legacyManagerRoot = FileUtils.GetLegacyManagerRoot();
+            string legacyManagerCache = string.IsNullOrEmpty(legacyManagerRoot)
+                ? ""
+                : Path.Combine(legacyManagerRoot, "api-cache.sqlite");
+            if (!string.IsNullOrEmpty(legacyManagerCache) &&
+                File.Exists(legacyManagerCache))
+            {
+                try
+                {
+                    string? directory = Path.GetDirectoryName(_path);
+                    if (!string.IsNullOrEmpty(directory))
+                    {
+                        Directory.CreateDirectory(directory);
+                    }
+                    File.Copy(legacyManagerCache, _path);
+                    _logger.DebugLog($"Copied manager API cache from {legacyManagerCache}.");
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    _logger.ErrorLog($"Failed to copy the legacy manager API cache: {e.Message}");
+                }
+            }
             string[] candidates =
             {
                 Path.Combine(FileUtils.GetPersistentFolder(), "SRQD_api_cache.db"),

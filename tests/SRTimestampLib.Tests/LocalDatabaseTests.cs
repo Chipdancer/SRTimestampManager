@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Newtonsoft.Json;
+using SQLite;
 using SRTimestampLib.Models;
 using Xunit;
 
@@ -120,7 +121,7 @@ namespace SRTimestampLib.Tests
             Assert.False(map.Published);
             Assert.True(map.WasEverPublished);
 
-            Assert.True(await database.Save());
+            Assert.True(await database.Save(), string.Join("; ", _logger.ErrorMessages));
             var loaded = CreatePersistentDatabase();
             Assert.True(await loaded.LoadExisting());
             map = loaded.GetFromPath(MapPath("seven.synth"))!;
@@ -221,15 +222,29 @@ namespace SRTimestampLib.Tests
 
             Assert.True(await database.Save());
 
-            string libraryJson = await File.ReadAllTextAsync(DatabasePath);
-            Assert.DoesNotContain("confirmedAvailableApiMapIds", libraryJson);
-            Assert.DoesNotContain("songMarkersByFileName", libraryJson);
-            Assert.DoesNotContain("LastFetchTimestampSec", libraryJson);
+            using var library = new SQLiteConnection(DatabasePath);
+            Assert.Equal(
+                1,
+                library.ExecuteScalar<int>("SELECT COUNT(*) FROM maps WHERE site_id = 7"));
+            Assert.Equal(
+                0,
+                library.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='state'"));
 
-            string cacheJson = await File.ReadAllTextAsync(DatabasePath + ".api-cache");
-            Assert.Contains("confirmedAvailableApiMapIds", cacheJson);
-            Assert.Contains("songMarkersByFileName", cacheJson);
-            Assert.Contains("LastFetchTimestampSec", cacheJson);
+            using var cache = new SQLiteConnection(DatabasePath + ".api-cache");
+            Assert.Equal(
+                1,
+                cache.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM api_map_availability " +
+                    "WHERE site_id = 9 AND availability = 'available'"));
+            Assert.Equal(
+                1,
+                cache.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM song_markers WHERE marker = 'UNPUBLISHED'"));
+            Assert.Equal(
+                "1717747750",
+                cache.ExecuteScalar<string>(
+                    "SELECT value FROM settings WHERE key = 'last_fetch_timestamp_sec'"));
         }
 
         [Fact]
@@ -326,7 +341,7 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
-        public void PersistentFolder_UsesManagerRootWhenTheContentDirectoryExists()
+        public void PersistentFolder_UsesApplicationData()
         {
             string originalPersistent = FileUtils.OverridePersistentFolder;
             try
@@ -334,11 +349,20 @@ namespace SRTimestampLib.Tests
                 FileUtils.OverridePersistentFolder = "";
                 string folder = FileUtils.GetPersistentFolder();
                 Assert.Equal(
-                    Path.Combine(Path.GetFullPath(_contentDirectory), "SynthRiderzManager"),
+                    Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "SynthRiderzManager"),
                     folder);
                 Assert.True(Directory.Exists(folder));
-                Assert.EndsWith("library.sqlite", FileUtils.GetLocalDatabasePath());
-                Assert.EndsWith("api-cache.sqlite", FileUtils.GetApiCachePath());
+                Assert.Equal(
+                    Path.Combine(
+                        Path.GetFullPath(_contentDirectory),
+                        "SynthRiderzManager",
+                        "library.sqlite"),
+                    FileUtils.GetLocalDatabasePath());
+                Assert.Equal(
+                    Path.Combine(folder, "api-cache.sqlite"),
+                    FileUtils.GetApiCachePath());
             }
             finally
             {

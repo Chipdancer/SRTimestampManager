@@ -151,6 +151,10 @@ namespace SRTimestampLib
 #endif
         }
 
+        /// <summary>
+        /// Shared manager state. Desktop uses the per-user roaming application-data
+        /// folder so one cache can serve every Synth Riders installation.
+        /// </summary>
         public static string GetPersistentFolder()
         {
             if (!string.IsNullOrWhiteSpace(OverridePersistentFolder))
@@ -160,24 +164,21 @@ namespace SRTimestampLib
             }
 
 #if UNITY_2021_3_OR_NEWER
-            string contentRoot = SynthCustomContentDir;
-            if (!string.IsNullOrWhiteSpace(contentRoot))
-            {
-                string managerRoot = Path.Combine(contentRoot, "SynthRiderzManager");
-                Directory.CreateDirectory(managerRoot);
-                return managerRoot;
-            }
             return UnityEngine.Application.persistentDataPath;
 #else
-            string contentDirectory = SynthCustomContentDir;
-            if (!string.IsNullOrWhiteSpace(contentDirectory) && Directory.Exists(contentDirectory))
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrWhiteSpace(appData))
             {
-                string managerRoot = Path.Combine(contentDirectory, "SynthRiderzManager");
-                Directory.CreateDirectory(managerRoot);
-                return managerRoot;
+                appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+            if (string.IsNullOrWhiteSpace(appData))
+            {
+                appData = Path.Combine(Path.GetTempPath(), "SynthRiderzManager");
             }
 
-            return GetLegacyPersistentFolder();
+            string managerRoot = Path.Combine(appData, "SynthRiderzManager");
+            Directory.CreateDirectory(managerRoot);
+            return managerRoot;
 #endif
         }
 
@@ -209,23 +210,53 @@ namespace SRTimestampLib
             Path.Combine(GetPersistentFolder(), "api-cache.sqlite");
 
         /// <summary>
+        /// Per-installation manager folder. Library databases and other files tied to one
+        /// Synth Riders installation live beside that installation.
+        /// </summary>
+        public static string GetLocalManagerFolder()
+        {
+            string contentDirectory = SynthCustomContentDir;
+            if (!string.IsNullOrWhiteSpace(contentDirectory) &&
+                Directory.Exists(contentDirectory))
+            {
+                string managerRoot = Path.Combine(contentDirectory, "SynthRiderzManager");
+                Directory.CreateDirectory(managerRoot);
+                return managerRoot;
+            }
+
+            return GetPersistentFolder();
+        }
+
+        /// <summary>
         /// Local map database for the selected Synth Riders content directory.
         /// </summary>
         public static string GetLocalDatabasePath() =>
-            Path.Combine(GetPersistentFolder(), "library.sqlite");
+            Path.Combine(GetLocalManagerFolder(), "library.sqlite");
+
+        public static string GetLegacyManagerRoot()
+        {
+            string contentDirectory = SynthCustomContentDir;
+            return string.IsNullOrWhiteSpace(contentDirectory)
+                ? ""
+                : Path.Combine(contentDirectory, "SynthRiderzManager");
+        }
 
         public static string GetLegacyLocalDatabasePath()
         {
-            string contentDirectory = Path.GetFullPath(SynthCustomContentDir);
-            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(contentDirectory));
-            string libraryKey = Convert.ToHexString(hash)
-                .Substring(0, 16)
-                .ToLowerInvariant();
             return Path.Combine(
                 GetLegacyPersistentFolder(),
                 "libraries",
-                libraryKey,
+                GetContentDirectoryKey(),
                 "SRQD_local.db");
+        }
+
+        private static string GetContentDirectoryKey()
+        {
+            string contentDirectory = Path.GetFullPath(SynthCustomContentDir);
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(contentDirectory));
+            return Convert.ToHexString(hash)
+                .Substring(0, 16)
+                .ToLowerInvariant();
         }
 
         /// <summary>

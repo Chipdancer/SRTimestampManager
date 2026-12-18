@@ -33,14 +33,17 @@ Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different
 ## Concurrency and recovery
 
 Only one SynthRiderzManager process may touch the shared data at a time. A lock file in
-the manager state directory makes a second run stop with the holder's PID and start time;
-the operating system releases the lock if a process crashes. Manager state lives under
-`<SynthRidersUC-directory>/SynthRiderzManager/`: `library.sqlite` holds the installed map
-and content-file records, and `api-cache.sqlite` holds API availability, markers, vote and
-mapper history, and removed-item tombstones. Both are SQLite databases with a backup, so
-an interrupted save leaves the previous database usable. State from the older per-user
-folder and `libraries/<content-dir-hash>/SRQD_local.db` is migrated automatically. SynthDB
-updates run in a transaction and also keep a backup.
+the shared manager state directory makes a second run stop with the holder's PID and start
+time; the operating system releases the lock if a process crashes. Shared state lives in
+`%APPDATA%\SynthRiderzManager\` on Windows (`~/.config/SynthRiderzManager/` on Linux and
+`~/Library/Application Support/SynthRiderzManager/` on macOS). `api-cache.sqlite` holds
+API availability, markers, vote and mapper history, removed-item tombstones, policy, and
+other data that is valid across installations. Per-installation state lives under
+`<SynthRidersUC-directory>/SynthRiderzManager/`; `library.sqlite` holds the installed map
+and content-file records for that content root. Both databases use normalized tables with
+indexed keys and a backup, so an interrupted save leaves the previous database usable.
+State from the older per-user folder and `libraries/<content-dir-hash>/SRQD_local.db` is
+migrated automatically. SynthDB updates run in a transaction and also keep a backup.
 
 ## Download (`srm download` / `SRDownloadAll`)
 
@@ -165,7 +168,7 @@ In `--summary`, the highest filename version in `CustomSongs` is marked `Current
 
 SynthDB timestamps use the API's published, updated, created, or uploaded time when available. Otherwise, SRDownloadAll uses the newest valid non-metadata entry timestamp from the `.synth` archive, cached by file size and modification time. Existing timestamps are changed only when their value differs.
 
-On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`. A draft with a site ID, no published version, and no cached site availability gets `(REMOVED DRAFT 12308 v3)` instead. A draft with a published version remains a DRAFT marker because it is an archive candidate. For non-DRAFT filenames, a map that was published and is now confirmed missing gets a `REMOVED` marker, e.g. `(REMOVED 12308)`. Unpublished markers use cached API publication status, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` qualifies. Once a map is confirmed published, that history survives a later removal so the REMOVED marker can be applied. `--summary` uses cached data without requests by default, while `--summary --force` rechecks cached unavailable, unpublished/UNCONFIRMED, DRAFT, and `UNPUBLISHED`-folder IDs. Confirmed API availability and absence are cached in `api-cache.sqlite`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(REMOVED 12308 AUTOMAPPER)`, `(REMOVED DRAFT 12308 v3)`, or `(UNPUBLISHED DRAFT 12308 v3 AUTOMAPPER BEAT SABER CONVERT)`. Marker keywords are uppercase. Existing known markers are removed before the combined marker is added, so duplicate or mixed-case markers are collapsed to one canonical suffix. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current, cached API, or existing marker state; once a source confirms either flag, a sparse fallback response cannot clear it. The marker cache is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache` rows whose `file_name` no longer exists under `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, or `UNPUBLISHED` are deleted. `--summary --dry-run` skips all SynthDB updates.
+On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`. A draft with a site ID, no published version, and no cached site availability gets `(REMOVED DRAFT 12308 v3)` instead. A draft with a published version remains a DRAFT marker because it is an archive candidate. For non-DRAFT filenames, a map that was published and is now confirmed missing gets a `REMOVED` marker, e.g. `(REMOVED 12308)`. Unpublished markers use cached API publication status, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` qualifies. Once a map is confirmed published, that history survives a later removal so the REMOVED marker can be applied. `--summary` uses cached data without requests by default, while `--summary --force` rechecks every active map ID, cached missing IDs, and DRAFT IDs. A confirmed missing ID that has no active file is reported separately as `Confirmed missing with no active copy`. Confirmed API availability and absence are cached in `api-cache.sqlite`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(REMOVED 12308 AUTOMAPPER)`, `(REMOVED DRAFT 12308 v3)`, or `(UNPUBLISHED DRAFT 12308 v3 AUTOMAPPER BEAT SABER CONVERT)`. Marker keywords are uppercase. Existing known markers are removed before the combined marker is added, so duplicate or mixed-case markers are collapsed to one canonical suffix. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current, cached API, or existing marker state; once a source confirms either flag, a sparse fallback response cannot clear it. The marker cache is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache` rows whose `file_name` no longer exists under `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, or `UNPUBLISHED` are deleted. `--summary --dry-run` skips all SynthDB updates.
 
 Examples:
 
@@ -213,6 +216,13 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
+
+## Version 1.12.0
+
+- `srm download --summary --force` now rechecks every active map, so previously published maps that were removed are reported as `REMOVED` instead of remaining `PUBLISHED`.
+- Confirmed missing IDs that only have archived copies are reported separately, with their IDs.
+- Shared API state moved to `%APPDATA%\SynthRiderzManager\`; per-installation `library.sqlite` stays under `<SynthRidersUC>/SynthRiderzManager/`.
+- Replaced the single JSON state rows in `library.sqlite` and `api-cache.sqlite` with normalized tables, keys, and indexes. Existing JSON state is migrated on load.
 
 ## Version 1.11.3
 

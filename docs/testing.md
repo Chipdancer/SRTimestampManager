@@ -38,9 +38,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `SRLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 hex output and missing-file handling |
-| `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, SQLite round trip and backup recovery, restore opt-out, invalid parent |
-| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
-| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records, tombstones, ManagerRoot selection |
+| `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, legacy SQLite JSON-state round trip and backup recovery, restore opt-out, invalid parent |
+| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `LocalDatabaseTests`; normalized tables, columns, primary keys, indexes, cross-file content keys, backup restore, old JSON-state migration |
+| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
+| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records, tombstones, shared/per-installation root selection |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
 | `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
@@ -118,7 +119,7 @@ Latest local run:
 Overall: 71.0% lines (5887/8293), 63.4% branches (3156/4979)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 337 tests). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 343 tests, 73.4% lines / 64.3% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
