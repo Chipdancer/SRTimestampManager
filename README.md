@@ -207,13 +207,14 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
-## Unreleased
+## Version 1.10.0
 
 - Moved manager state under `<ContentRoot>/SynthRiderzManager/` and switched the default state files to `library.sqlite` and `api-cache.sqlite`; older state is migrated once.
 - Added explicit published, unpublished, draft, and removed status handling, including `is_draft` metadata and draft-aware content downloads.
 - Added removed-item tombstones, `srm content recheck`, and `--recheck-removed`.
 - Registered downloaded stages, avatars, and playlists as local content files with vote identities, SHA-256 hashes, lengths, roles, and primary flags.
 - Added the required “Downloads complete. Return to Synth Riders and refresh custom content.” notice after successful downloads.
+- Added `srm report summary` (alias `srm report availability`) to list Z beatmaps confirmed missing from the site separately from local beatmaps that were never available on the site.
 
 ## Version 1.9.0
 
