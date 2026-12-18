@@ -78,6 +78,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
+| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, never-on-site maps, available and unknown exclusions, help |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
 | `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary and a real local map through `ArchiveSummary.Print` |
 | `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
@@ -114,10 +115,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 69.9% lines (5525/7901), 61.4% branches (2889/4703)
+Overall: 70.1% lines (5649/8057), 61.4% branches (2945/4793)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 323 tests). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 324 tests). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates

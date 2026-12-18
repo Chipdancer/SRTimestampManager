@@ -71,6 +71,7 @@ live in `docs/testing.md`.
 | D57 | Empty filters and short API pages do not truncate work | Fixed |
 | D58 | Unity HTTP paths mirror desktop behavior | Fixed |
 | D59 | Persistent state falls back to a writable directory | Fixed |
+| D60 | Report unavailable Z maps separately from maps never on the site | Fixed |
 
 ## Implementation status
 
@@ -145,6 +146,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D57 | Empty filters and short pages do not truncate work | Implemented | `MapRepo.NormalizeDifficulties`, mapper paging tests |
 | D58 | Unity HTTP paths mirror desktop | Implemented by inspection | Removed a duplicate `UnityWebRequest.Get`; Unity code is not compiled in desktop CI |
 | D59 | Writable persistent-state fallback | Implemented | `FileUtils.GetPersistentFolder` falls back to the temp directory |
+| D60 | Unavailable and never-on-site report | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests` |
 
 ## 1. Product and CLI
 
@@ -1221,6 +1223,21 @@ bare-array endpoints. Maps stay on the paged map path and keep their policy rule
   records, including missing local files.
 - `download` is the single download verb. The `content` namespace is used for
   `srm content recheck`, not for downloads.
+
+### D60 — Library availability summary
+
+`srm report summary [directory]` scans the current `CustomSongs` folder and reports two
+separate lists:
+
+- Z beatmaps that are no longer available: the file has a valid
+  `synthriderz.meta.json` ID and the cached site state confirms the ID is missing, or the
+  map has a removed tombstone.
+- Beatmaps never available on the site: the file has no Z metadata and no cached site
+  status or confirmed availability.
+
+The report uses cached availability and tombstones; it does not make network requests.
+Archived folders are not scanned. A file that cannot be read as a beatmap archive is
+skipped rather than guessed.
 
 ### Open test gates
 

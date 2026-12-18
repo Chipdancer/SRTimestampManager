@@ -579,13 +579,59 @@ namespace SRTimestampLib.Tests
             Assert.Contains("does not accept arguments", capture.Error);
         }
 
-        private string CreateSynthMap(string fileName, int id, string hash)
+
+        [Fact]
+        public async Task Srm_ReportSummarySeparatesRemovedZFromNeverOnSite()
+        {
+            string removedZ = CreateSynthMap("10-removed.synth", 10, "hash-10");
+            string availableZ = CreateSynthMap("11-available.synth", 11, "hash-11");
+            string unknownZ = CreateSynthMap("13-unknown.synth", 13, "hash-13");
+            string nonZ = CreateSynthMap("local-map.synth", 0, "", withMetadata: false);
+            string nonZWasOnSite = CreateSynthMap(
+                "12-was-on-site.synth",
+                12,
+                "hash-12",
+                withMetadata: false);
+
+            var logger = new TestLogger();
+            var database = new LocalDatabase(logger);
+            database.TryAddMap(new MapZMetadata(10, "hash-10", removedZ), logger);
+            database.SetApiMapAvailability(10, false);
+            database.TryAddMap(new MapZMetadata(11, "hash-11", availableZ), logger);
+            database.SetApiMapAvailability(11, true);
+            database.TryAddMap(new MapZMetadata(13, "hash-13", unknownZ), logger);
+            database.TryAddMap(new MapZMetadata(12, "hash-12", nonZWasOnSite), logger);
+            database.SetApiMapAvailability(12, true);
+            Assert.True(await database.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary" }));
+
+            Assert.Contains("Z beatmaps no longer available on the site: 1", capture.Out);
+            Assert.Contains("ID 10:", capture.Out);
+            Assert.Contains("Beatmaps never available on the site (not Z): 1", capture.Out);
+            Assert.Contains(nonZ, capture.Out);
+            Assert.DoesNotContain("11-available", capture.Out);
+            Assert.DoesNotContain("12-was-on-site", capture.Out);
+            Assert.DoesNotContain("13-unknown", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));
+            Assert.Contains("Usage: srm report summary", capture.Out);
+        }
+
+        private string CreateSynthMap(
+            string fileName,
+            int id,
+            string hash,
+            bool withMetadata = true)
         {
             string path = Path.Combine(_contentRoot, "CustomSongs", fileName);
             using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-            ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
-            using (var writer = new StreamWriter(metadata.Open()))
+            if (withMetadata)
             {
+                ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+                using var writer = new StreamWriter(metadata.Open());
                 writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
             }
             ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");

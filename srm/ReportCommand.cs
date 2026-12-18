@@ -10,7 +10,7 @@ internal static class ReportCommand
 
     internal static async Task<int> RunAsync(string[] args, ContentApiSource? mapperSource)
     {
-        if (args.Length == 0 || args.Any(IsHelpOption))
+        if (args.Length == 0)
         {
             PrintHelp();
             return 0;
@@ -19,6 +19,18 @@ internal static class ReportCommand
         if (args[0].Equals("mapper", StringComparison.OrdinalIgnoreCase))
         {
             return await RunMapperReportAsync(args.Skip(1).ToArray(), mapperSource);
+        }
+
+        if (args[0].Equals("summary", StringComparison.OrdinalIgnoreCase) ||
+            args[0].Equals("availability", StringComparison.OrdinalIgnoreCase))
+        {
+            return await RunSummaryReportAsync(args.Skip(1).ToArray());
+        }
+
+        if (args.Any(IsHelpOption))
+        {
+            PrintHelp();
+            return 0;
         }
 
         string rawKey = args.Length >= 2 && !args[0].Contains(':')
@@ -90,6 +102,86 @@ internal static class ReportCommand
             }
         }
         return 0;
+    }
+
+    private static async Task<int> RunSummaryReportAsync(string[] args)
+    {
+        if (args.Any(IsHelpOption))
+        {
+            PrintSummaryHelp();
+            return 0;
+        }
+
+        string? synthDir = null;
+        foreach (string arg in args)
+        {
+            if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
+            {
+                Console.Error.WriteLine("Invalid arguments.");
+                PrintSummaryHelp();
+                return 2;
+            }
+            synthDir = arg;
+        }
+
+        if (synthDir != null)
+        {
+            if (!Directory.Exists(synthDir))
+            {
+                Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
+                return 2;
+            }
+            FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
+        }
+
+        var logger = new SRLogHandler
+        {
+            Verbose = false
+        };
+        var database = new LocalDatabase(logger);
+        await database.LoadExisting();
+
+        MapAvailabilityReport report;
+        try
+        {
+            report = MapAvailabilityReport.Scan(FileUtils.CustomSongsPath, database);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            Console.Error.WriteLine(
+                $"Custom songs directory not found: {FileUtils.CustomSongsPath}");
+            return 1;
+        }
+
+        Console.WriteLine($"Scanned {report.ScannedFiles} current beatmap(s).");
+        Console.WriteLine();
+        Console.WriteLine(
+            $"Z beatmaps no longer available on the site: {report.ZRemoved.Count}");
+        WriteAvailabilityEntries(report.ZRemoved, includeId: true);
+        Console.WriteLine();
+        Console.WriteLine(
+            $"Beatmaps never available on the site (not Z): {report.NeverOnSite.Count}");
+        WriteAvailabilityEntries(report.NeverOnSite, includeId: false);
+        return 0;
+    }
+
+    private static void WriteAvailabilityEntries(
+        List<MapAvailabilityEntry> entries,
+        bool includeId)
+    {
+        if (entries.Count == 0)
+        {
+            Console.WriteLine("  none");
+            return;
+        }
+
+        foreach (MapAvailabilityEntry entry in entries)
+        {
+            string prefix = includeId
+                ? $"ID {entry.SiteId?.ToString() ?? "?"}: "
+                : "";
+            Console.WriteLine($"  {prefix}{entry.FilePath}");
+        }
     }
 
     private static async Task<int> RunMapperReportAsync(
@@ -250,9 +342,24 @@ internal static class ReportCommand
         Console.WriteLine("Vote history is recorded when content metadata is fetched. Map files are");
         Console.WriteLine("read from the local database for the selected content directory.");
         Console.WriteLine();
+        Console.WriteLine("Summary reports:");
+        Console.WriteLine("  srm report summary [directory]");
+        Console.WriteLine("  srm report availability [directory]");
+        Console.WriteLine();
         Console.WriteLine("Mapper reports:");
         Console.WriteLine("  srm report mapper [--refresh]");
         Console.WriteLine("  srm report mapper <username|user-id>");
+    }
+
+    private static void PrintSummaryHelp()
+    {
+        Console.WriteLine("Usage: srm report summary [SynthRidersUC-directory]");
+        Console.WriteLine();
+        Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
+        Console.WriteLine("  - Z beatmaps that are confirmed missing from the site");
+        Console.WriteLine("  - beatmaps with no Z metadata that were never available on the site");
+        Console.WriteLine();
+        Console.WriteLine("The database is read from the selected content directory.");
     }
 
     private static void PrintMapperHelp()

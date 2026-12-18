@@ -12,6 +12,7 @@ srm fake-times [directory] # assign ordered timestamps from beatmap IDs
 srm policy [command]       # inspect or edit download policy
 srm report <content|mapper> # show cached vote or mapper history
 srm content recheck       # clear a removed tombstone and check an item again
+srm report summary        # list removed Z maps and maps never on the site
 srm --version
 ```
 
@@ -95,6 +96,11 @@ srm report mapper <username|user-id>
 ```
 
 Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC day and kept separate per site version. Reports list the local files attached to the content ID, including stage, avatar, and playlist records, and show a confirmed-removal tombstone when one exists.
+
+`srm report summary [SynthRidersUC-directory]` scans the current `CustomSongs` folder and
+prints two separate lists: Z beatmaps that are confirmed missing from the site, and local
+beatmaps with no Z metadata that were never available on the site. It uses cached
+availability and tombstones; it does not make network requests.
 
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
