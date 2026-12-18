@@ -214,7 +214,7 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
-## Unreleased
+## Version 1.11.3
 
 - Separated removed maps from unpublished maps in `srm report summary`; previously published maps with no confirmed availability are reported as `UNCONFIRMED`.
 - Normalized SynthDB markers to uppercase keywords, collapsed duplicate markers, and reused confirmed Automapper and Beat Saber Convert markers when the local status cache is sparse.
