@@ -33,10 +33,41 @@ namespace SRTimestampLib
         public List<MapAvailabilityEntry> Removed { get; } = new();
         public List<MapAvailabilityEntry> Unpublished { get; } = new();
         public List<MapAvailabilityEntry> Unconfirmed { get; } = new();
+        public List<MapAvailabilityEntry> Unknown { get; } = new();
         public List<MapAvailabilityEntry> DraftsWithPublishedVersion { get; } = new();
         public List<MapAvailabilityEntry> UnpublishedDrafts { get; } = new();
         public List<MapAvailabilityEntry> PrivateDrafts { get; } = new();
         public List<MapAvailabilityEntry> NeverOnSite { get; } = new();
+
+        public static List<int> GetCurrentMapIds(string customSongsDirectory)
+        {
+            var ids = new List<int>();
+            if (!Directory.Exists(customSongsDirectory))
+            {
+                return ids;
+            }
+
+            try
+            {
+                foreach (string filePath in Directory.GetFiles(customSongsDirectory, "*.synth"))
+                {
+                    TryReadMetadata(filePath, out int? metadataId, out _, out _);
+                    int? id = metadataId ?? GetIdFromFileName(filePath);
+                    if (id.HasValue && id.Value > 0)
+                    {
+                        ids.Add(id.Value);
+                    }
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            return ids;
+        }
 
         public static MapAvailabilityReport Scan(
             string customSongsDirectory,
@@ -129,6 +160,10 @@ namespace SRTimestampLib
                 else if (!hasSiteHistory)
                 {
                     report.NeverOnSite.Add(CreateEntry(siteId, fullPath));
+                }
+                else if (cached?.HasApiStatus != true && !isOnSite)
+                {
+                    report.Unknown.Add(CreateEntry(siteId, fullPath));
                 }
             }
             return report;

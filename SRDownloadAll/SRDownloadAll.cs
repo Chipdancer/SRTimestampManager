@@ -218,9 +218,10 @@ public class SRDownloadAll
             if (forceSummaryRefresh)
             {
                 var summaryZRepo = new DownloadManagerZ(logger, customFileManager);
-                var mapIdsToCheck = ArchiveSummary.GetActiveMapIds(
+                var mapIdsToCheck = MapAvailabilityReport.GetCurrentMapIds(FileUtils.CustomSongsPath)
+                    .Concat(ArchiveSummary.GetActiveMapIds(
                         customFileManager.db,
-                        unpublishedMaps)
+                        unpublishedMaps))
                     .Concat(customFileManager.db.GetLocalMapsCopy()
                         .Where(map => map.id > 0 && map.HasApiStatus && !map.Published)
                         .Select(map => map.id))

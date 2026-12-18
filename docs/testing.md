@@ -79,7 +79,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
-| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, unconfirmed previously published maps, never-on-site maps, available and unknown exclusions, help |
+| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, help |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
 | `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary, removed and unconfirmed categories, cached type-marker fallback, and a real local map through `ArchiveSummary.Print` |
 | `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |

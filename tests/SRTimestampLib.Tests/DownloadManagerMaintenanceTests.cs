@@ -257,6 +257,28 @@ namespace SRTimestampLib.Tests
 
 
         [Fact]
+        public async Task DownloadBeatmapsByIdWalk_MarksAnInstalledMapMissing()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            string mapPath = CreateMap("4998-song.synth", 4998, "hash-4998");
+            var manager = CreateManager(mapPageUrl: server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.TryAddMap(
+                new MapZMetadata(4998, "hash-4998", mapPath),
+                _logger);
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                4998,
+                4998,
+                4998,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.True(manager.customFileManager.db.IsApiMapConfirmedMissing(4998));
+            Assert.True(manager.customFileManager.db.IsContentRemoved(ContentType.Map, 4998));
+        }
+
+        [Fact]
         public async Task DownloadBeatmapsByIdWalk_TombstonesAConfirmedRemoval()
         {
             using var server = new TestHttpServer();

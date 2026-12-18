@@ -112,9 +112,16 @@ internal static class ReportCommand
             return 0;
         }
 
+        bool refresh = false;
         string? synthDir = null;
         foreach (string arg in args)
         {
+            if (arg.Equals("--force", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
+            {
+                refresh = true;
+                continue;
+            }
             if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
             {
                 Console.Error.WriteLine("Invalid arguments.");
@@ -141,6 +148,53 @@ internal static class ReportCommand
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
 
+        if (refresh)
+        {
+            var customFileManager = new CustomFileManager(logger);
+            var downloadManager = new DownloadManagerZ(logger, customFileManager);
+            int[] mapIds = MapAvailabilityReport.GetCurrentMapIds(FileUtils.CustomSongsPath)
+                .Concat(database.GetLocalMapsCopy()
+                    .Where(map => map.id > 0)
+                    .Select(map => map.id))
+                .Concat(customFileManager.GetDraftTrackMapIds())
+                .Distinct()
+                .ToArray();
+            Dictionary<int, bool?> availability =
+                await downloadManager.GetMapAvailability(mapIds);
+            bool changed = false;
+            foreach (var entry in availability)
+            {
+                if (entry.Value == null)
+                {
+                    continue;
+                }
+
+                changed |= database.SetApiMapAvailability(entry.Key, entry.Value.Value);
+                if (!entry.Value.Value)
+                {
+                    changed |= database.MarkContentRemoved(
+                        ContentType.Map,
+                        entry.Key,
+                        DateTime.UtcNow);
+                    foreach (var localMap in database.GetLocalMapsByIdCopy(entry.Key))
+                    {
+                        changed |= database.SetApiMapStatus(
+                            localMap.FilePath,
+                            published: false,
+                            beatSaberConvert: false,
+                            automapper: false);
+                    }
+                }
+            }
+            if (changed && !await database.Save())
+            {
+                Console.Error.WriteLine("Failed to save refreshed availability cache.");
+                return 1;
+            }
+            Console.WriteLine($"Checked SynthRiderz availability for {mapIds.Length} map ID(s).");
+            Console.WriteLine();
+        }
+
         MapAvailabilityReport report;
         try
         {
@@ -165,6 +219,10 @@ internal static class ReportCommand
         Console.WriteLine(
             $"Unconfirmed previously published beatmaps: {report.Unconfirmed.Count}");
         WriteAvailabilityEntries(report.Unconfirmed, includeId: true);
+        Console.WriteLine();
+        Console.WriteLine(
+            $"Availability not checked: {report.Unknown.Count}");
+        WriteAvailabilityEntries(report.Unknown, includeId: true);
         Console.WriteLine();
         Console.WriteLine(
             $"Unpublished draft beatmaps: {report.UnpublishedDrafts.Count}");
@@ -364,8 +422,8 @@ internal static class ReportCommand
         Console.WriteLine("  srm report mapper --refresh");
         Console.WriteLine();
         Console.WriteLine("Summary reports:");
-        Console.WriteLine("  srm report summary [directory]");
-        Console.WriteLine("  srm report availability [directory]");
+        Console.WriteLine("  srm report summary [--force] [directory]");
+        Console.WriteLine("  srm report availability [--force] [directory]");
         Console.WriteLine();
         Console.WriteLine("Mapper reports:");
         Console.WriteLine("  srm report mapper [--refresh]");
@@ -374,18 +432,21 @@ internal static class ReportCommand
 
     private static void PrintSummaryHelp()
     {
-        Console.WriteLine("Usage: srm report summary [SynthRidersUC-directory]");
+        Console.WriteLine("Usage: srm report summary [--force] [SynthRidersUC-directory]");
+        Console.WriteLine("       srm report availability [--force] [SynthRidersUC-directory]");
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
         Console.WriteLine("  - maps no longer available on the site");
         Console.WriteLine("  - unpublished beatmaps");
         Console.WriteLine("  - unconfirmed previously published beatmaps");
+        Console.WriteLine("  - maps whose availability has not been checked");
         Console.WriteLine("  - unpublished draft beatmaps");
         Console.WriteLine("  - drafts with a published version (archive)");
         Console.WriteLine("  - private drafts with no Z properties");
         Console.WriteLine("  - maps that were never available on the site");
         Console.WriteLine();
-        Console.WriteLine("Uses cached availability and removed tombstones; it does not make network requests.");
+        Console.WriteLine("Without --force, uses cached availability and removed tombstones and does not");
+        Console.WriteLine("make network requests. --force rechecks every current map ID and updates the cache.");
         Console.WriteLine("The database is read from the selected content directory.");
     }
 

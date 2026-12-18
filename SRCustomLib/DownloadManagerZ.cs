@@ -83,22 +83,24 @@ namespace SRCustomLib
             return lookup.Map;
         }
 
-        public async Task<HashSet<int>> GetConfirmedMissingMapIds(
+        public async Task<Dictionary<int, bool?>> GetMapAvailability(
             IEnumerable<int> mapIds,
             CancellationToken cancellationToken = default)
         {
             int[] ids = mapIds.Where(id => id > 0).Distinct().ToArray();
-            var missingIds = new HashSet<int>();
+            var availability = new Dictionary<int, bool?>();
             int completed = 0;
             if (ids.Length == 0)
             {
-                return missingIds;
+                return availability;
             }
 
             void ReportAvailabilityProgress()
             {
                 LogProgress($"Checking SynthRiderz availability: {completed}/{ids.Length} map ID(s)", 0);
-                LogProgress($"Confirmed missing: {missingIds.Count}", 1);
+                LogProgress(
+                    $"Confirmed missing: {availability.Count(entry => entry.Value == false)}",
+                    1);
             }
 
             ReportAvailabilityProgress();
@@ -111,10 +113,7 @@ namespace SRCustomLib
                         (Id: id, Lookup: await LookupMapAvailability(id, cancellationToken))));
                     foreach (var result in results)
                     {
-                        if (result.Lookup.IsAvailable == false)
-                        {
-                            missingIds.Add(result.Id);
-                        }
+                        availability[result.Id] = result.Lookup.IsAvailable;
                     }
 
                     completed += results.Length;
@@ -126,7 +125,19 @@ namespace SRCustomLib
                 CompleteProgressLog();
             }
 
-            return missingIds;
+            return availability;
+        }
+
+        public async Task<HashSet<int>> GetConfirmedMissingMapIds(
+            IEnumerable<int> mapIds,
+            CancellationToken cancellationToken = default)
+        {
+            Dictionary<int, bool?> availability =
+                await GetMapAvailability(mapIds, cancellationToken);
+            return availability
+                .Where(entry => entry.Value == false)
+                .Select(entry => entry.Key)
+                .ToHashSet();
         }
 
         private async Task PrefetchMapMetadataAsync(IEnumerable<int> ids, CancellationToken cancellationToken)
@@ -825,11 +836,29 @@ namespace SRCustomLib
                 List<MapZMetadata>? supersededMaps = null;
                 if (existingMapsById.TryGetValue(id, out var installedMaps))
                 {
-                    var currentMap = await GetMapById(id, cancellationToken);
-                    supersededMaps = currentMap == null
-                        ? new List<MapZMetadata>()
-                        : installedMaps.Where(map => IsMapUpdated(map, currentMap)).ToList();
-                    bool currentVersionInstalled = currentMap != null &&
+                    var lookup = await LookupMapAvailability(id, cancellationToken);
+                    if (lookup.IsAvailable == false)
+                    {
+                        await MarkMissingAsync(id, installedMaps);
+                        if (ShouldReportWalkStatus(id))
+                        {
+                            ReportWalkStatus(id);
+                        }
+                        continue;
+                    }
+                    if (lookup.Map == null)
+                    {
+                        unclassifiedCount++;
+                        if (ShouldReportWalkStatus(id))
+                        {
+                            ReportWalkStatus(id);
+                        }
+                        continue;
+                    }
+
+                    MapItem currentMap = lookup.Map;
+                    supersededMaps = installedMaps.Where(map => IsMapUpdated(map, currentMap)).ToList();
+                    bool currentVersionInstalled =
                         installedMaps.Any(map => !IsMapUpdated(map, currentMap));
                     if (supersededMaps.Count == 0)
                     {
@@ -842,7 +871,7 @@ namespace SRCustomLib
                         continue;
                     }
 
-                    if (currentVersionInstalled && currentMap != null)
+                    if (currentVersionInstalled)
                     {
                         if (!customFileManager.DryRun &&
                             !MoveUpdatedMapsToArchive(
@@ -938,6 +967,37 @@ namespace SRCustomLib
                 $"Pub:{publishedCount} Unpub:{unpublishedCount} Draft:{draftCount} Other:{unclassifiedCount} Installed:{skippedCount} " +
                 $"Filtered:{filteredCount} Removed:{removedCount} Missing:{missingCount} Cached:{cachedMissingCount} " +
                 $"{(customFileManager.DryRun ? "Planned:" + plannedCount + " " : "")}Errors:{failedCount}";
+
+            async Task MarkMissingAsync(int id, IReadOnlyCollection<MapZMetadata> installedMaps)
+            {
+                missingCount++;
+                if (!customFileManager.DryRun)
+                {
+                    customFileManager.db.SetApiMapAvailability(id, isAvailable: false);
+                    foreach (var map in installedMaps)
+                    {
+                        customFileManager.db.SetApiMapStatus(
+                            map.FilePath,
+                            published: false,
+                            beatSaberConvert: false,
+                            automapper: false);
+                    }
+                    customFileManager.db.MarkContentRemoved(
+                        ContentType.Map,
+                        id,
+                        DateTime.UtcNow);
+                }
+                if (id <= latestPublishedId && missingIds.Add(id))
+                {
+                    missingCacheDirty = true;
+                    newlyConfirmedMissingCount++;
+                    if (!customFileManager.DryRun &&
+                        newlyConfirmedMissingCount % 100 == 0)
+                    {
+                        missingCacheDirty = !await SaveMissingBeatmapIdCache(missingIds);
+                    }
+                }
+            }
 
             async Task CountResult(IdDownloadResult result)
             {

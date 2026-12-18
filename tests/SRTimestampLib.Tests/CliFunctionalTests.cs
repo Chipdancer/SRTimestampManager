@@ -589,6 +589,7 @@ namespace SRTimestampLib.Tests
                 verbose: false);
 
             Assert.Contains("Current beatmaps: 1", capture.Out);
+            Assert.Contains("UNCHECKED: 1", capture.Out);
             Assert.Contains("PUBLISHED: 0", capture.Out);
         }
 
@@ -614,6 +615,23 @@ namespace SRTimestampLib.Tests
 
             Assert.Contains("REMOVED: 1", capture.Out);
             Assert.Contains("UNPUBLISHED: 0", capture.Out);
+        }
+
+        [Fact]
+        public void MapAvailabilityReport_GetCurrentMapIds_ReadsMetadataAndFileNames()
+        {
+            string withMetadata = CreateSynthMap("4998-song.synth", 4998, "hash-4998");
+            string withoutMetadata = CreateSynthMap(
+                "5156-song.synth",
+                0,
+                "",
+                withMetadata: false);
+
+            List<int> ids = MapAvailabilityReport.GetCurrentMapIds(
+                Path.GetDirectoryName(withMetadata)!);
+
+            Assert.Contains(4998, ids);
+            Assert.Contains(5156, ids);
         }
 
         [Fact]
@@ -887,6 +905,9 @@ namespace SRTimestampLib.Tests
                 capture.Out);
             Assert.Contains("ID 20:", capture.Out);
             Assert.Contains(unconfirmed, capture.Out);
+            Assert.Contains("Availability not checked: 1", capture.Out);
+            Assert.Contains("ID 13:", capture.Out);
+            Assert.Contains(unknownZ, capture.Out);
             Assert.Contains(
                 "Draft beatmaps with a published version (archive): 1",
                 capture.Out);
@@ -901,7 +922,6 @@ namespace SRTimestampLib.Tests
             Assert.Contains(nonZ, capture.Out);
             Assert.DoesNotContain("11-available", capture.Out);
             Assert.DoesNotContain("12-was-on-site", capture.Out);
-            Assert.DoesNotContain("13-unknown", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));

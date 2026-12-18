@@ -628,6 +628,7 @@ internal static class ArchiveSummary
         int draftCount = 0;
         int unpublishedCount = unidentifiedUnpublishedCount;
         int unconfirmedCount = 0;
+        int unknownCount = 0;
         int removedCount = 0;
         int publishedCount = 0;
         int notOnZCount = unidentifiedCurrentCount;
@@ -682,9 +683,13 @@ internal static class ArchiveSummary
             {
                 unpublishedCount++;
             }
-            else if (cachedStatus?.Published == true || group.Any(map => map.HasZMetadata))
+            else if (cachedStatus?.Published == true)
             {
                 publishedCount++;
+            }
+            else if (group.Any(map => map.HasZMetadata))
+            {
+                unknownCount++;
             }
             else
             {
@@ -693,11 +698,11 @@ internal static class ArchiveSummary
         }
 
         int totalCurrentCount = draftCount + unpublishedCount + unconfirmedCount +
-            removedCount + publishedCount + notOnZCount;
+            unknownCount + removedCount + publishedCount + notOnZCount;
         ConsoleOutput.WriteLine(
             $"Current beatmaps: {totalCurrentCount} | Not on Z: {notOnZCount} | DRAFT: {draftCount} | " +
             $"UNPUBLISHED: {unpublishedCount} | UNCONFIRMED: {unconfirmedCount} | " +
-            $"REMOVED: {removedCount} | PUBLISHED: {publishedCount}",
+            $"UNCHECKED: {unknownCount} | REMOVED: {removedCount} | PUBLISHED: {publishedCount}",
             ConsoleColor.Cyan);
         ConsoleOutput.WriteLine($"Current map types: Beat Saber converts {convertCount} | Automapper {automapperCount}", ConsoleColor.Cyan);
 

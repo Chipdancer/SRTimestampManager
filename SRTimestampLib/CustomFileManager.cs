@@ -1806,6 +1806,10 @@ namespace SRTimestampLib
             foreach (int missingMapId in confirmedMissingIds)
             {
                 cacheChanged |= db.SetApiMapAvailability(missingMapId, isAvailable: false);
+                cacheChanged |= db.MarkContentRemoved(
+                    ContentType.Map,
+                    missingMapId,
+                    DateTime.UtcNow);
                 foreach (var localMap in db.GetLocalMapsByIdCopy(missingMapId))
                 {
                     cacheChanged |= db.SetApiMapStatus(

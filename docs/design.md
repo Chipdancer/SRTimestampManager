@@ -1358,7 +1358,11 @@ categories separately:
   was never published.
 - Unconfirmed beatmaps: a previously published map is cached as unpublished, but there is
   no confirmed-available or confirmed-missing entry. Rechecking availability, such as with
-  `download --summary --force`, resolves these to unpublished or removed.
+  `download --summary --force` or `report availability --force`, resolves these to
+  unpublished or removed.
+- Availability not checked: a map has Z metadata or a site identifier but no cached
+  publication status and no confirmed availability or removal. These maps are listed
+  explicitly instead of being omitted.
 - Unpublished draft beatmaps: drafts that have Z properties and cached site availability
   but no published version.
 - Drafts with a published version: a draft that has a published local version, or whose
@@ -1367,9 +1371,11 @@ categories separately:
 - Maps never available on the site: no Z metadata, cached site status, confirmed
   availability, or tombstone.
 
-The report uses cached availability and tombstones; it does not make network requests.
-Archived folders are not scanned. A file that cannot be read as a beatmap archive is
-skipped rather than guessed. SynthDB song names use `(REMOVED)` for maps that were once
+Without `--force`, the report uses cached availability and tombstones and does not make
+network requests. `--force` rechecks every current map ID, including files that are not in
+the local database, and updates the availability cache before reporting. Archived folders
+are not scanned. A file that cannot be read as a beatmap archive is skipped rather than
+guessed. SynthDB song names use `(REMOVED)` for maps that were once
 published and are now confirmed missing. Removed drafts use `(REMOVED DRAFT 12308 v3)`.
 Marker keywords are uppercase, duplicate markers collapse into one suffix, and full scans
 delete `TracksCache` rows whose files are no longer present.
