@@ -19,9 +19,9 @@ namespace SRTimestampLib
     }
 
     /// <summary>
-    /// Scans the current CustomSongs folder and separates drafts, maps that are no longer
-    /// on the site, maps that are still there but unpublished, and maps that never had a
-    /// site presence.
+    /// Scans the current CustomSongs folder and separates removed maps, unpublished maps,
+    /// drafts that should be archived, drafts still on the site, private drafts, and maps
+    /// that never had a site presence.
     /// </summary>
     public sealed class MapAvailabilityReport
     {
@@ -31,7 +31,9 @@ namespace SRTimestampLib
         public int ScannedFiles { get; private set; }
         public List<MapAvailabilityEntry> Removed { get; } = new();
         public List<MapAvailabilityEntry> Unpublished { get; } = new();
+        public List<MapAvailabilityEntry> DraftsWithPublishedVersion { get; } = new();
         public List<MapAvailabilityEntry> Drafts { get; } = new();
+        public List<MapAvailabilityEntry> PrivateDrafts { get; } = new();
         public List<MapAvailabilityEntry> NeverOnSite { get; } = new();
 
         public static MapAvailabilityReport Scan(
@@ -71,6 +73,11 @@ namespace SRTimestampLib
                 bool isAvailable = siteId.HasValue &&
                     database.IsApiMapConfirmedAvailable(siteId.Value);
                 bool wasPublished = cached?.WasEverPublished == true || cached?.Published == true;
+                bool hasZProperties = hasZMetadata ||
+                    cached?.HasApiStatus == true ||
+                    siteId.HasValue;
+                bool isOnSite = isAvailable ||
+                    (cached?.HasApiStatus == true && !isMissing);
                 bool hasSiteHistory = hasZMetadata ||
                     cached?.HasApiStatus == true ||
                     isAvailable ||
@@ -79,7 +86,26 @@ namespace SRTimestampLib
 
                 if (isDraft)
                 {
-                    report.Drafts.Add(CreateEntry(siteId, fullPath));
+                    if (!hasZProperties)
+                    {
+                        report.PrivateDrafts.Add(CreateEntry(siteId, fullPath));
+                    }
+                    else if (HasPublishedVersion(database, siteId, cached))
+                    {
+                        report.DraftsWithPublishedVersion.Add(CreateEntry(siteId, fullPath));
+                    }
+                    else if (isOnSite)
+                    {
+                        report.Drafts.Add(CreateEntry(siteId, fullPath));
+                    }
+                    else if (siteId.HasValue)
+                    {
+                        report.Removed.Add(CreateEntry(siteId, fullPath));
+                    }
+                    else
+                    {
+                        report.Drafts.Add(CreateEntry(siteId, fullPath));
+                    }
                 }
                 else if (isMissing && hasSiteHistory)
                 {
@@ -108,6 +134,24 @@ namespace SRTimestampLib
 
         private static bool IsDraftFileName(string filePath) =>
             Path.GetFileName(filePath).StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase);
+
+        private static bool HasPublishedVersion(
+            LocalDatabase database,
+            int? siteId,
+            MapZMetadata? cached)
+        {
+            if (cached?.Published == true || cached?.WasEverPublished == true)
+            {
+                return true;
+            }
+            if (!siteId.HasValue)
+            {
+                return false;
+            }
+
+            return database.GetLocalMapsByIdCopy(siteId.Value).Any(map =>
+                map.Published && !IsDraftFileName(map.FilePath));
+        }
 
         private static MapZMetadata? FindCachedMap(
             LocalDatabase database,

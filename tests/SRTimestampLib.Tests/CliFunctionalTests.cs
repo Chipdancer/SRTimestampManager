@@ -619,6 +619,15 @@ namespace SRTimestampLib.Tests
                 0,
                 "",
                 withMetadata: false);
+            string draftWithPublishedVersion = CreateSynthMap(
+                "DRAFT-17-v1-draft.synth",
+                17,
+                "hash-17");
+            string publishedVersion = CreateSynthMap(
+                "17-published.synth",
+                17,
+                "hash-17-published");
+            string draftOnSite = CreateSynthMap("DRAFT-18-v1-draft.synth", 18, "hash-18");
             string unpublished = CreateSynthMap("15-unpublished.synth", 15, "hash-15");
             string removedWithoutMetadata = CreateSynthMap(
                 "16-removed.synth",
@@ -645,6 +654,21 @@ namespace SRTimestampLib.Tests
                 automapper: false,
                 isDraft: true);
             database.SetApiMapAvailability(14, false);
+            database.TryAddMap(new MapZMetadata(17, "hash-17", draftWithPublishedVersion), logger);
+            database.TryAddMap(new MapZMetadata(17, "hash-17-published", publishedVersion), logger);
+            database.SetApiMapStatus(
+                publishedVersion,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.TryAddMap(new MapZMetadata(18, "hash-18", draftOnSite), logger);
+            database.SetApiMapStatus(
+                draftOnSite,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false,
+                isDraft: true);
+            database.SetApiMapAvailability(18, true);
             database.TryAddMap(new MapZMetadata(15, "hash-15", unpublished), logger);
             database.SetApiMapStatus(
                 unpublished,
@@ -664,16 +688,23 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary" }));
 
-            Assert.Contains("Beatmaps no longer available on the site: 2", capture.Out);
+            Assert.Contains("Beatmaps no longer available on the site: 3", capture.Out);
             Assert.Contains("ID 10:", capture.Out);
+            Assert.Contains("ID 14:", capture.Out);
             Assert.Contains("ID 16:", capture.Out);
             Assert.Contains(removedWithoutMetadata, capture.Out);
             Assert.Contains("Beatmaps still on the site but unpublished: 1", capture.Out);
             Assert.Contains("ID 15:", capture.Out);
             Assert.Contains(unpublished, capture.Out);
-            Assert.Contains("Draft beatmaps: 2", capture.Out);
-            Assert.Contains("ID 14:", capture.Out);
-            Assert.Contains(draft, capture.Out);
+            Assert.Contains(
+                "Draft beatmaps with a published version (archive): 1",
+                capture.Out);
+            Assert.Contains("ID 17:", capture.Out);
+            Assert.Contains(draftWithPublishedVersion, capture.Out);
+            Assert.Contains("Draft beatmaps still on the site: 1", capture.Out);
+            Assert.Contains("ID 18:", capture.Out);
+            Assert.Contains(draftOnSite, capture.Out);
+            Assert.Contains("Private drafts (no Z properties): 1", capture.Out);
             Assert.Contains(draftWithoutId, capture.Out);
             Assert.Contains("Beatmaps never available on the site (not Z): 1", capture.Out);
             Assert.Contains(nonZ, capture.Out);

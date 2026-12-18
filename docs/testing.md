@@ -115,7 +115,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 70.5% lines (5763/8172), 62.1% branches (3017/4857)
+Overall: 70.6% lines (5790/8202), 62.3% branches (3045/4891)
 ```
 
 The CI floor is **68% lines / 60% branches** (latest local run: 327 tests). Raise the floor when coverage rises; do not

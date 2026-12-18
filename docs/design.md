@@ -71,7 +71,7 @@ live in `docs/testing.md`.
 | D57 | Empty filters and short API pages do not truncate work | Fixed |
 | D58 | Unity HTTP paths mirror desktop behavior | Fixed |
 | D59 | Persistent state falls back to a writable directory | Fixed |
-| D60 | Report drafts, removed, unpublished, and never-on-site maps separately | Fixed |
+| D60 | Report removed, unpublished, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
 
 ## Implementation status
 
@@ -146,7 +146,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D57 | Empty filters and short pages do not truncate work | Implemented | `MapRepo.NormalizeDifficulties`, mapper paging tests |
 | D58 | Unity HTTP paths mirror desktop | Implemented by inspection | Removed a duplicate `UnityWebRequest.Get`; Unity code is not compiled in desktop CI |
 | D59 | Writable persistent-state fallback | Implemented | `FileUtils.GetPersistentFolder` falls back to the temp directory |
-| D60 | Draft, removed, unpublished, and never-on-site report | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests` |
+| D60 | Availability report with draft subcategories | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests` |
 
 ## 1. Product and CLI
 
@@ -1226,16 +1226,20 @@ bare-array endpoints. Maps stay on the paged map path and keep their policy rule
 
 ### D60 — Library availability summary
 
-`srm report summary [directory]` scans the current `CustomSongs` folder and reports four
-separate lists:
+`srm report summary [directory]` scans the current `CustomSongs` folder and reports these
+categories separately:
 
-- Drafts: the filename begins with `DRAFT-`, or the cached map status marks the map as a
-  draft.
 - Maps no longer available: cached site state or a removed tombstone confirms the ID is
   missing, and the map has site history (Z metadata, cached API status, confirmed
-  availability, or a tombstone).
+  availability, or a tombstone). A draft with a site identifier, no published version, and
+  no site availability also belongs here.
 - Maps still on the site but unpublished: cached availability confirms the ID, and cached
   publication status says it is not published.
+- Drafts with a published version: a draft that has a published local version, or whose
+  cached status says it was published. These are archive candidates.
+- Drafts still on the site: drafts that have Z properties and cached site availability but
+  no published version.
+- Private drafts: draft filenames with no Z metadata, site identifier, or cached status.
 - Maps never available on the site: no Z metadata, cached site status, confirmed
   availability, or tombstone.
 

@@ -98,9 +98,12 @@ srm report mapper <username|user-id>
 Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC day and kept separate per site version. Reports list the local files attached to the content ID, including stage, avatar, and playlist records, and show a confirmed-removal tombstone when one exists.
 
 `srm report summary [SynthRidersUC-directory]` scans the current `CustomSongs` folder and
-prints four separate lists: maps no longer available on the site, maps still on the site
-but now unpublished, drafts, and local maps that were never available on the site. It uses
-cached availability and tombstones; it does not make network requests.
+prints separate lists for maps no longer available on the site, maps still on the site but
+now unpublished, drafts with a published version (archive candidates), drafts still on the
+site, private drafts with no Z properties, and local maps that were never available on the
+site. A draft with a site identifier, no published version, and no site availability is
+reported as removed. It uses cached availability and tombstones; it does not make network
+requests.
 
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
@@ -209,7 +212,7 @@ SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 
 ## Unreleased
 
-- Separated drafts in `srm report summary`, identified maps that are no longer available, and listed maps still on the site but now unpublished.
+- Split `srm report summary` into removed, unpublished, archive-candidate drafts, on-site drafts, private drafts, and never-on-site maps.
 - Added a `(Removed)` SynthDB song-name marker for maps that were once published and have since been removed from SynthRiderz.
 
 ## Version 1.10.0

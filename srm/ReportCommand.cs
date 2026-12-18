@@ -163,8 +163,15 @@ internal static class ReportCommand
             $"Beatmaps still on the site but unpublished: {report.Unpublished.Count}");
         WriteAvailabilityEntries(report.Unpublished, includeId: true);
         Console.WriteLine();
-        Console.WriteLine($"Draft beatmaps: {report.Drafts.Count}");
+        Console.WriteLine(
+            $"Draft beatmaps with a published version (archive): {report.DraftsWithPublishedVersion.Count}");
+        WriteAvailabilityEntries(report.DraftsWithPublishedVersion, includeId: true);
+        Console.WriteLine();
+        Console.WriteLine($"Draft beatmaps still on the site: {report.Drafts.Count}");
         WriteAvailabilityEntries(report.Drafts, includeId: true);
+        Console.WriteLine();
+        Console.WriteLine($"Private drafts (no Z properties): {report.PrivateDrafts.Count}");
+        WriteAvailabilityEntries(report.PrivateDrafts, includeId: false);
         Console.WriteLine();
         Console.WriteLine(
             $"Beatmaps never available on the site (not Z): {report.NeverOnSite.Count}");
@@ -366,9 +373,11 @@ internal static class ReportCommand
         Console.WriteLine("Usage: srm report summary [SynthRidersUC-directory]");
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
-        Console.WriteLine("  - drafts");
         Console.WriteLine("  - maps no longer available on the site");
         Console.WriteLine("  - maps still on the site but now unpublished");
+        Console.WriteLine("  - drafts with a published version (archive)");
+        Console.WriteLine("  - drafts still on the site");
+        Console.WriteLine("  - private drafts with no Z properties");
         Console.WriteLine("  - maps that were never available on the site");
         Console.WriteLine();
         Console.WriteLine("Uses cached availability and removed tombstones; it does not make network requests.");
