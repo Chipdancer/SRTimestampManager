@@ -211,6 +211,10 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
+## Unreleased
+
+- Fixed `srm <SynthRidersUC-directory> --help` and `--version` to show global help or version instead of an unknown-command error.
+
 ## Version 1.11.1
 
 - Fixed `srm report summary` to list unpublished beatmaps separately from unpublished draft beatmaps, including maps whose availability cache has no confirmed-available entry.

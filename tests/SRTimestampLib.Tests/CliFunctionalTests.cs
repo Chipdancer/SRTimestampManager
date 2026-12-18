@@ -99,6 +99,26 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Download selection", capture.Out);
         }
 
+        [Fact]
+        public async Task Srm_DirectoryBeforeGlobalOptionsShowsHelpOrVersion()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "--help" }));
+            Assert.Contains("Usage", capture.Out);
+            Assert.Contains("report summary", capture.Out);
+            Assert.DoesNotContain("Unknown command", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "-h" }));
+            Assert.Contains("Usage", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "--version" }));
+            Assert.Contains("SynthRiderzManager", capture.Out);
+            Assert.DoesNotContain("Unknown command", capture.Error);
+        }
+
 
 
         [Fact]

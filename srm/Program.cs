@@ -27,15 +27,25 @@ internal static class Program
             return 0;
         }
 
-        if (args[0].Equals("--version", StringComparison.OrdinalIgnoreCase) ||
-            args[0].Equals("-V", StringComparison.OrdinalIgnoreCase) ||
-            args[0].Equals("version", StringComparison.OrdinalIgnoreCase))
+        if (IsVersion(args[0]))
         {
             Console.WriteLine($"{ProductName} {GetVersion()}");
             return 0;
         }
 
         args = NormalizeArguments(args);
+
+        if (!IsCommand(args[0]) && args.Any(IsHelp))
+        {
+            PrintHelp();
+            return 0;
+        }
+
+        if (!IsCommand(args[0]) && args.Any(IsVersion))
+        {
+            Console.WriteLine($"{ProductName} {GetVersion()}");
+            return 0;
+        }
 
         string command = args[0].ToLowerInvariant();
         string[] commandArgs = args.Skip(1).ToArray();
@@ -135,6 +145,11 @@ internal static class Program
         arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("/?", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("help", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsVersion(string arg) =>
+        arg.Equals("--version", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("-V", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("version", StringComparison.OrdinalIgnoreCase);
 
     private static string GetVersion()
     {
