@@ -100,11 +100,17 @@ namespace SRTimestampLib.Tests
             server.Enqueue(200, "{\"id\":2,\"hash\":\"hash-2\",\"filename\":\"two.synth\"}");
             var manager = CreateManager(server.BaseUrl + "beatmaps");
 
-            HashSet<int> missing = await manager.GetConfirmedMissingMapIds(
-                new[] { 1, 2 },
+            // The mock server returns queued responses in request order, and parallel
+            // lookups would race for the 404 and 200 entries.
+            HashSet<int> missingOne = await manager.GetConfirmedMissingMapIds(
+                new[] { 1 },
+                CancellationToken.None);
+            HashSet<int> missingTwo = await manager.GetConfirmedMissingMapIds(
+                new[] { 2 },
                 CancellationToken.None);
 
-            Assert.Equal(new HashSet<int> { 1 }, missing);
+            Assert.Equal(new HashSet<int> { 1 }, missingOne);
+            Assert.Empty(missingTwo);
             Assert.Equal(2, server.RequestCount);
         }
 
