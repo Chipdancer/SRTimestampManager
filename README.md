@@ -1,6 +1,6 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps, repairing song timestamps, and generating local timestamp mappings. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, or `/?`.
+Standalone utilities for downloading Synth Riders custom beatmaps, repairing song timestamps, and generating local timestamp mappings. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, `/?`, or `srm help [command]`.
 
 The primary entry point is `srm`:
 
@@ -10,9 +10,9 @@ srm fix [directory]        # apply saved timestamp corrections
 srm gen                    # generate sr_timestamp_mapping.json
 srm fake-times [directory] # assign ordered timestamps from beatmap IDs
 srm policy [command]       # inspect or edit download policy
-srm report <content|mapper> # show cached vote or mapper history
+srm report <content|mapper|summary> # show cached history or library availability
 srm content recheck       # clear a removed tombstone and check an item again
-srm report summary        # list removed Z maps and maps never on the site
+srm help [command]        # show general or command-specific help
 srm --version
 ```
 

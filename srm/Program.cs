@@ -10,7 +10,18 @@ internal static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
-        if (args.Length == 0 || IsHelp(args[0]))
+        if (args.Length == 0)
+        {
+            PrintHelp();
+            return 0;
+        }
+
+        if (args[0].Equals("help", StringComparison.OrdinalIgnoreCase))
+        {
+            return await RunHelpAsync(args.Skip(1).ToArray());
+        }
+
+        if (IsHelp(args[0]))
         {
             PrintHelp();
             return 0;
@@ -101,6 +112,24 @@ internal static class Program
         arg.Equals("content", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("report", StringComparison.OrdinalIgnoreCase);
 
+    private static async Task<int> RunHelpAsync(string[] args)
+    {
+        if (args.Length == 0 || args.Any(IsHelp))
+        {
+            PrintHelp();
+            return 0;
+        }
+
+        if (!IsCommand(args[0]))
+        {
+            Console.Error.WriteLine($"Unknown command: {args[0]}");
+            Console.Error.WriteLine("Run 'srm --help' for the command list.");
+            return 2;
+        }
+
+        return await RunAsync(args.Append("--help").ToArray());
+    }
+
     private static bool IsHelp(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
@@ -115,22 +144,65 @@ internal static class Program
 
     private static void PrintHelp()
     {
-        Console.WriteLine($"{ProductName} - manage Synth Riders custom beatmaps and timestamps.");
+        Console.WriteLine($"{ProductName} - manage Synth Riders custom beatmaps, content, and timestamps.");
         Console.WriteLine();
-        Console.WriteLine("Usage: srm <command> [options]");
-        Console.WriteLine("       srm <directory> <command> [options]");
-        Console.WriteLine("       srm --help | -h | /?");
-        Console.WriteLine("       srm --version");
+        Console.WriteLine("Usage");
+        Console.WriteLine("  srm <command> [options]");
+        Console.WriteLine("  srm <SynthRidersUC-directory> <command> [options]");
+        Console.WriteLine("  srm help [command [subcommand]]");
+        Console.WriteLine("  srm --help | -h | /?");
+        Console.WriteLine("  srm --version");
         Console.WriteLine();
         Console.WriteLine("Commands");
-        Console.WriteLine("  download [options]   Download beatmaps, stages, avatars, or playlists (legacy: SRDownloadAll).");
-        Console.WriteLine("  fix [directory]      Apply saved timestamp corrections (legacy: SRTimestampFixer).");
-        Console.WriteLine("  gen                  Generate sr_timestamp_mapping.json (legacy: SRTimestampFileGen).");
-        Console.WriteLine("  fake-times [dir]     Assign ordered timestamps from beatmap IDs (legacy: SRTimestampFixerFakeTimes).");
-        Console.WriteLine("  policy               Inspect or edit uploader/content blocks and download thresholds.");
-        Console.WriteLine("  content recheck      Clear a removed tombstone and check an item again.");
-        Console.WriteLine("  report <content-key> Show cached site versions, vote history, and local map files.");
-        Console.WriteLine("  report mapper        Refresh or show cached mapper history and star/hot flags.");
+        Console.WriteLine("  Download");
+        Console.WriteLine("    download [options] [directory]     Download maps, or stages/avatars/playlists with --type.");
+        Console.WriteLine("    content recheck --type <type> --content-id <id>");
+        Console.WriteLine("                                       Clear a removed tombstone and check one item again.");
+        Console.WriteLine();
+        Console.WriteLine("  Timestamps");
+        Console.WriteLine("    fix [directory]                    Apply saved timestamp corrections.");
+        Console.WriteLine("    gen                                Generate sr_timestamp_mapping.json.");
+        Console.WriteLine("    fake-times [directory]             Assign ordered fake timestamps from map IDs.");
+        Console.WriteLine();
+        Console.WriteLine("  Policy");
+        Console.WriteLine("    policy show                        Show thresholds and blocked uploaders/content.");
+        Console.WriteLine("    policy block uploader <id>         Block an uploader.");
+        Console.WriteLine("    policy block content <type>:<id>   Block one content item.");
+        Console.WriteLine("    policy unblock <uploader|content> <id>");
+        Console.WriteLine("                                       Remove a block.");
+        Console.WriteLine("    policy set [options]               Change download thresholds.");
+        Console.WriteLine();
+        Console.WriteLine("  Reports");
+        Console.WriteLine("    report <type>:<id>                 Show site version, votes, and local files.");
+        Console.WriteLine("    report mapper [selector]           Show cached mapper history or refresh it.");
+        Console.WriteLine("    report summary [directory]         List removed Z maps and maps never on the site.");
+        Console.WriteLine();
+        Console.WriteLine("Common options");
+        Console.WriteLine("  --help, -h, /?    Show help. Use after a command for command-specific options.");
+        Console.WriteLine("  --verbose         Show detailed processing and request logs where supported.");
+        Console.WriteLine("  --dry-run         Preview changes where supported.");
+        Console.WriteLine("  --version, -V     Show the program version.");
+        Console.WriteLine();
+        Console.WriteLine("Examples");
+        Console.WriteLine("  srm download");
+        Console.WriteLine("  srm download --last-week --skip-converts");
+        Console.WriteLine("  srm download --type avatar --all");
+        Console.WriteLine("  srm download --all-beatmaps --recheck-removed");
+        Console.WriteLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
+        Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
+        Console.WriteLine("  srm report map:342");
+        Console.WriteLine("  srm report summary");
+        Console.WriteLine("  srm help download");
+        Console.WriteLine("  srm help report summary");
+        Console.WriteLine();
+        Console.WriteLine("Content directory");
+        Console.WriteLine("  Order: directory argument, SYNTHRIDERS_UC, then platform Steam locations.");
+        Console.WriteLine("  Manager state: <SynthRidersUC>/SynthRiderzManager/");
+        Console.WriteLine("    library.sqlite    installed maps and content files");
+        Console.WriteLine("    api-cache.sqlite  API availability, markers, votes, and tombstones");
+        Console.WriteLine();
+        Console.WriteLine("Exit codes");
+        Console.WriteLine("  0 success, 1 runtime/download failure, 2 invalid arguments.");
         Console.WriteLine();
         Console.WriteLine("Run 'srm <command> --help' for command-specific options.");
         Console.WriteLine("The legacy executables remain available with their original names and arguments.");

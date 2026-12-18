@@ -335,12 +335,15 @@ internal static class ReportCommand
         Console.WriteLine("       srm report <type> <id>");
         Console.WriteLine();
         Console.WriteLine("Shows cached site versions, vote history buckets, and local map files.");
-        Console.WriteLine("Examples:");
-        Console.WriteLine("  srm report map:342");
-        Console.WriteLine("  srm report stage 17");
         Console.WriteLine();
         Console.WriteLine("Vote history is recorded when content metadata is fetched. Map files are");
         Console.WriteLine("read from the local database for the selected content directory.");
+        Console.WriteLine();
+        Console.WriteLine("Examples:");
+        Console.WriteLine("  srm report map:342");
+        Console.WriteLine("  srm report stage:17");
+        Console.WriteLine("  srm report summary");
+        Console.WriteLine("  srm report mapper --refresh");
         Console.WriteLine();
         Console.WriteLine("Summary reports:");
         Console.WriteLine("  srm report summary [directory]");

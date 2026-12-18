@@ -56,7 +56,28 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
 
             Assert.Equal(0, await Program.RunAsync(new[] { "--help" }));
-            Assert.Contains("Usage: srm", capture.Out);
+            Assert.Contains("Usage", capture.Out);
+            Assert.Contains("report summary", capture.Out);
+            Assert.Contains("policy block", capture.Out);
+            Assert.Contains("Examples", capture.Out);
+            Assert.Contains("Exit codes", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "help", "download" }));
+            Assert.Contains("srm download", capture.Out);
+            Assert.Contains("Download selection", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "help", "report", "summary" }));
+            Assert.Contains("Usage: srm report summary", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "help", "policy" }));
+            Assert.Contains("srm policy set", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "help", "not-a-command" }));
+            Assert.Contains("Unknown command", capture.Error);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "--version" }));

@@ -364,10 +364,17 @@ internal static class PolicyCommand
         Console.WriteLine("  srm policy unblock content <type>:<id>");
         Console.WriteLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
         Console.WriteLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
+        Console.WriteLine("                [--require-star-mapper] [--require-hot-mapper]");
         Console.WriteLine();
         Console.WriteLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
         Console.WriteLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
         Console.WriteLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
         Console.WriteLine("one block, and --override-policy --reason bypasses policy for a single download run.");
+        Console.WriteLine();
+        Console.WriteLine("Examples");
+        Console.WriteLine("  srm policy show");
+        Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
+        Console.WriteLine("  srm policy block content map:342 --reason \"removed\"");
+        Console.WriteLine("  srm policy set --min-upvotes 10 --require-star-mapper");
     }
 }

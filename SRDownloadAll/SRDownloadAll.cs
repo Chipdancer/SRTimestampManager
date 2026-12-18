@@ -471,11 +471,12 @@ public class SRDownloadAll
 
     private static void PrintHelp()
     {
-        ConsoleOutput.WriteLine("SRDownloadAll - download available custom content.", ConsoleColor.Cyan);
+        ConsoleOutput.WriteLine("srm download - download available custom content.", ConsoleColor.Cyan);
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
-        WriteHelpLine("  SRDownloadAll [SynthRidersUC-directory] [options]");
-        WriteHelpLine("  SRDownloadAll --help | -h | /?");
+        WriteHelpLine("  srm download [SynthRidersUC-directory] [options]");
+        WriteHelpLine("  SRDownloadAll [SynthRidersUC-directory] [options]   # legacy alias");
+        WriteHelpLine("  srm download --help | -h | /?");
         Console.WriteLine();
 
         WriteHelpLine("[SynthRidersUC-directory]");
