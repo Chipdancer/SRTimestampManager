@@ -1797,7 +1797,8 @@ namespace SRTimestampLib
                         localMap.FilePath,
                         matchingMap.published,
                         matchingMap.beat_saber_convert,
-                        matchingMap.automapper);
+                        matchingMap.automapper,
+                        matchingMap.is_draft);
                 }
             }
 

@@ -14,8 +14,14 @@ namespace SRTimestampLib
     internal static class JsonStateFile
     {
         public static async Task<T?> ReadAsync<T>(string path, ISRLogHandler logger)
-            where T : class =>
-            await FileUtils.ReadFileJson<T>(path, logger);
+            where T : class
+        {
+            if (IsSqlitePath(path))
+            {
+                return SqliteStateFile.Read<T>(path, logger);
+            }
+            return await FileUtils.ReadFileJson<T>(path, logger);
+        }
 
         public static async Task<T?> ReadWithBackupAsync<T>(
             string path,
@@ -45,6 +51,16 @@ namespace SRTimestampLib
 
         public static async Task<bool> WriteJsonAsync(string json, string path, ISRLogHandler logger)
         {
+            if (IsSqlitePath(path))
+            {
+                if (!SqliteStateFile.Write(json, path, logger))
+                {
+                    return false;
+                }
+                TryCopy(path, GetBackupPath(path), logger);
+                return true;
+            }
+
             string? tempFile = null;
             try
             {
@@ -175,6 +191,10 @@ namespace SRTimestampLib
                 directory,
                 $".{Path.GetFileName(path)}.tmp-{Guid.NewGuid():N}");
         }
+
+        private static bool IsSqlitePath(string path) =>
+            path.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".sqlite.bak", StringComparison.OrdinalIgnoreCase);
 
         private static string GetBackupPath(string path) => path + ".bak";
     }

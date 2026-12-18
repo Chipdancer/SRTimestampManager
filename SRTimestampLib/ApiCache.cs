@@ -68,6 +68,9 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<MapperSnapshot> mapperHistory = new();
 
+        [JsonProperty]
+        private List<ContentTombstone> removedContent = new();
+
         public ApiCache(ISRLogHandler logger, string? path = null)
         {
             _logger = logger;
@@ -78,6 +81,84 @@ namespace SRTimestampLib
                 _path,
                 Path.GetFullPath(FileUtils.GetApiCachePath()),
                 StringComparison.OrdinalIgnoreCase);
+        }
+
+        public ContentTombstone? GetContentTombstone(ContentType type, int id)
+        {
+            lock (_sync)
+            {
+                return removedContent.FirstOrDefault(entry =>
+                    entry.ContentType == type && entry.ContentId == id);
+            }
+        }
+
+        public bool IsContentRemoved(ContentType type, int id)
+        {
+            lock (_sync)
+            {
+                return removedContent.Any(entry =>
+                    entry.ContentType == type && entry.ContentId == id && entry.DoNotCheck);
+            }
+        }
+
+        public bool MarkContentRemoved(ContentType type, int id, DateTime removedAtUtc)
+        {
+            if (id <= 0)
+            {
+                return false;
+            }
+
+            removedAtUtc = DateTime.SpecifyKind(removedAtUtc, DateTimeKind.Utc);
+            lock (_sync)
+            {
+                ContentTombstone? existing = removedContent.FirstOrDefault(entry =>
+                    entry.ContentType == type && entry.ContentId == id);
+                if (existing != null)
+                {
+                    existing.RemovedAtUtc = removedAtUtc;
+                    existing.DoNotCheck = true;
+                }
+                else
+                {
+                    removedContent.Add(new ContentTombstone
+                    {
+                        ContentType = type,
+                        ContentId = id,
+                        RemovedAtUtc = removedAtUtc,
+                        DoNotCheck = true,
+                    });
+                }
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public bool ClearContentTombstone(ContentType type, int id)
+        {
+            lock (_sync)
+            {
+                int removed = removedContent.RemoveAll(entry =>
+                    entry.ContentType == type && entry.ContentId == id);
+                if (removed > 0)
+                {
+                    MarkDirty();
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        public int ClearContentTombstones(ContentType type)
+        {
+            lock (_sync)
+            {
+                int removed = removedContent.RemoveAll(entry => entry.ContentType == type);
+                if (removed > 0)
+                {
+                    MarkDirty();
+                }
+                return removed;
+            }
         }
 
         public HashSet<int> GetConfirmedMissingApiMapIdsCopy()
@@ -544,6 +625,7 @@ namespace SRTimestampLib
             voteIdentities = new(loaded.voteIdentities ?? new List<VoteIdentity>());
             voteHistory = new(loaded.voteHistory ?? new List<VoteHistoryBucket>());
             mapperHistory = new(loaded.mapperHistory ?? new List<MapperSnapshot>());
+            removedContent = new(loaded.removedContent ?? new List<ContentTombstone>());
         }
 
         private bool TryMigrateLegacyCache()
@@ -553,48 +635,59 @@ namespace SRTimestampLib
                 return false;
             }
 
-            string legacyPath = Path.Combine(
-                FileUtils.GetPersistentFolder(),
-                LEGACY_DATABASE_NAME);
-            if (!File.Exists(legacyPath))
+            string[] candidates =
             {
-                return false;
-            }
-
-            try
+                Path.Combine(FileUtils.GetPersistentFolder(), "SRQD_api_cache.db"),
+                Path.Combine(FileUtils.GetLegacyPersistentFolder(), "SRQD_api_cache.db"),
+                Path.Combine(FileUtils.GetPersistentFolder(), LEGACY_DATABASE_NAME),
+                Path.Combine(FileUtils.GetLegacyPersistentFolder(), LEGACY_DATABASE_NAME),
+                FileUtils.GetLegacyLocalDatabasePath(),
+            };
+            foreach (string legacyPath in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                JObject legacy = JObject.Parse(File.ReadAllText(legacyPath));
-                var missing = legacy["confirmedMissingApiMapIds"]?.ToObject<HashSet<int>>()
-                    ?? new HashSet<int>();
-                var available = legacy["confirmedAvailableApiMapIds"]?.ToObject<HashSet<int>>()
-                    ?? new HashSet<int>();
-                var markers = legacy["songMarkersByFileName"]
-                    ?.ToObject<Dictionary<string, List<string>>>()
-                    ?? new Dictionary<string, List<string>>();
-                long lastFetch = legacy.Value<long?>("LastFetchTimestampSec") ?? 0;
-
-                if (missing.Count == 0 && available.Count == 0 &&
-                    markers.Count == 0 && lastFetch == 0)
+                if (!File.Exists(legacyPath))
                 {
-                    return false;
+                    continue;
                 }
 
-                lock (_sync)
+                try
                 {
-                    confirmedMissingApiMapIds = missing;
-                    confirmedAvailableApiMapIds = available;
-                    songMarkersByFileName = new(markers, StringComparer.OrdinalIgnoreCase);
-                    LastFetchTimestampSec = lastFetch;
-                    MarkDirty();
+                    JObject legacy = JObject.Parse(File.ReadAllText(legacyPath));
+                    var missing = legacy["confirmedMissingApiMapIds"]?.ToObject<HashSet<int>>()
+                        ?? new HashSet<int>();
+                    var available = legacy["confirmedAvailableApiMapIds"]?.ToObject<HashSet<int>>()
+                        ?? new HashSet<int>();
+                    var markers = legacy["songMarkersByFileName"]
+                        ?.ToObject<Dictionary<string, List<string>>>()
+                        ?? new Dictionary<string, List<string>>();
+                    var tombstones = legacy["removedContent"]?.ToObject<List<ContentTombstone>>()
+                        ?? new List<ContentTombstone>();
+                    long lastFetch = legacy.Value<long?>("LastFetchTimestampSec") ?? 0;
+
+                    if (missing.Count == 0 && available.Count == 0 &&
+                        markers.Count == 0 && lastFetch == 0 && tombstones.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    lock (_sync)
+                    {
+                        confirmedMissingApiMapIds = missing;
+                        confirmedAvailableApiMapIds = available;
+                        songMarkersByFileName = new(markers, StringComparer.OrdinalIgnoreCase);
+                        removedContent = tombstones;
+                        LastFetchTimestampSec = lastFetch;
+                        MarkDirty();
+                    }
+                    _logger.DebugLog($"Migrated API cache from {legacyPath}.");
+                    return true;
                 }
-                _logger.DebugLog("Migrated API cache from the legacy local database.");
-                return true;
+                catch (Exception e)
+                {
+                    _logger.ErrorLog($"Failed to migrate API cache from legacy database: {e.Message}");
+                }
             }
-            catch (Exception e)
-            {
-                _logger.ErrorLog($"Failed to migrate API cache from legacy database: {e.Message}");
-                return false;
-            }
+            return false;
         }
 
         private void MarkDirty()

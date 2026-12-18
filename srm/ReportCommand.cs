@@ -39,6 +39,13 @@ internal static class ReportCommand
 
         string contentKey = DownloadPolicy.FormatContentKey(type, id);
         Console.WriteLine(contentKey);
+        ContentTombstone? tombstone = database.GetContentTombstone(type, id);
+        if (tombstone != null)
+        {
+            Console.WriteLine(
+                $"  removed:     {tombstone.RemovedAtUtc:yyyy-MM-dd HH:mm:ss} UTC " +
+                $"({(tombstone.DoNotCheck ? "do not check" : "recheck allowed")})");
+        }
         WriteLocalFiles(database, type, id);
 
         List<VoteIdentity> identities = database.GetVoteIdentitiesCopy(contentKey);
@@ -190,24 +197,38 @@ internal static class ReportCommand
         ContentType type,
         int id)
     {
-        if (type != ContentType.Map)
+        if (type == ContentType.Map)
         {
+            List<MapZMetadata> maps = database.GetLocalMapsByIdCopy(id);
+            Console.WriteLine("  local files:");
+            if (maps.Count == 0)
+            {
+                Console.WriteLine("    none");
+                return;
+            }
+
+            for (int index = 0; index < maps.Count; index++)
+            {
+                string status = File.Exists(maps[index].FilePath) ? "installed" : "missing";
+                string primary = index == 0 ? "primary" : "       ";
+                Console.WriteLine($"    {status,-9} {primary}  {maps[index].FilePath}");
+            }
             return;
         }
 
-        List<MapZMetadata> maps = database.GetLocalMapsByIdCopy(id);
+        List<ContentFileRecord> files = database.GetContentFilesCopy(type, id);
         Console.WriteLine("  local files:");
-        if (maps.Count == 0)
+        if (files.Count == 0)
         {
             Console.WriteLine("    none");
             return;
         }
 
-        for (int index = 0; index < maps.Count; index++)
+        foreach (ContentFileRecord file in files)
         {
-            string status = File.Exists(maps[index].FilePath) ? "installed" : "missing";
-            string primary = index == 0 ? "primary" : "       ";
-            Console.WriteLine($"    {status,-9} {primary}  {maps[index].FilePath}");
+            string status = File.Exists(file.FilePath) ? file.Status : "missing";
+            string primary = file.IsPrimary ? "primary" : "       ";
+            Console.WriteLine($"    {status,-9} {primary}  {file.FilePath}");
         }
     }
 

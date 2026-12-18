@@ -63,7 +63,8 @@ namespace SRCustomLib
             bool dryRun,
             CancellationToken cancellationToken,
             int timeoutSec = 60,
-            bool bypassPolicy = false)
+            bool bypassPolicy = false,
+            bool recheckRemoved = false)
         {
             if (type == ContentType.Map)
             {
@@ -80,10 +81,16 @@ namespace SRCustomLib
                 return new ContentDownloadResult(false, 0, 0, 1, 0, 0, 0);
             }
 
+            if (recheckRemoved)
+            {
+                _database?.ClearContentTombstones(type);
+            }
+
             var eligible = items
-                .Where(item => item.id > 0 && (includeUnpublished || item.published))
+                .Where(item => item.id > 0 && (includeUnpublished || item.Status == ContentStatus.Published))
                 .ToList();
-            int skipped = items.Count(item => item.id > 0 && !includeUnpublished && !item.published);
+            int skipped = items.Count(item =>
+                item.id > 0 && !includeUnpublished && item.Status != ContentStatus.Published);
             string targetDirectory = GetTargetDirectory(type);
             if (!dryRun)
             {
@@ -196,6 +203,34 @@ namespace SRCustomLib
                         failed++;
                         continue;
                     }
+
+                    string? sha256 = await FileUtils.ComputeSha256HexAsync(finalPath);
+                    long length = File.Exists(finalPath) ? new FileInfo(finalPath).Length : 0;
+                    var existingFiles = _database?.GetContentFilesCopy(type, item.id)
+                        ?? new List<ContentFileRecord>();
+                    bool isPrimary = !existingFiles.Any(file =>
+                        file.IsPrimary &&
+                        !string.Equals(file.FilePath, finalPath, StringComparison.OrdinalIgnoreCase));
+                    _database?.RecordContentFile(new ContentFileRecord
+                    {
+                        ContentKey = DownloadPolicy.FormatContentKey(type, item.id),
+                        VoteIdentityId = VoteIdentityKey.Create(
+                            DownloadPolicy.FormatContentKey(type, item.id),
+                            item.version,
+                            item.hash,
+                            item.updated_at),
+                        FileRole = type.ToString().ToLowerInvariant(),
+                        ContentType = type,
+                        ContentId = item.id,
+                        FilePath = finalPath,
+                        Sha256 = sha256 ?? "",
+                        Length = length,
+                        Status = "installed",
+                        IsPrimary = isPrimary,
+                        FirstSeenAtUtc = DateTime.UtcNow,
+                        LastSeenAtUtc = DateTime.UtcNow,
+                    });
+                    _database?.ClearContentTombstone(type, item.id);
                     downloaded++;
                 }
                 catch (OperationCanceledException)

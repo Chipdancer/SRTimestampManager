@@ -14,6 +14,7 @@ namespace SRTimestampLib.Models
     {
         public int id { get; set; }
         public bool published { get; set; }
+        public bool is_draft { get; set; }
         public string? hash { get; set; }
         public string? download_url { get; set; }
         public string? published_at { get; set; }
@@ -35,6 +36,13 @@ namespace SRTimestampLib.Models
         public int cover_version { get; set; }
         public string? cover_url { get; set; }
         public User? user { get; set; }
+
+        public ContentStatus Status =>
+            is_draft
+                ? ContentStatus.Draft
+                : published
+                    ? ContentStatus.Published
+                    : ContentStatus.Unpublished;
 
         public DateTime? GetPublishedAtUtc()
         {

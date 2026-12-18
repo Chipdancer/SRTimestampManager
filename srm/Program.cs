@@ -52,6 +52,8 @@ internal static class Program
                 return 0;
             case "policy":
                 return await PolicyCommand.RunAsync(commandArgs);
+            case "content":
+                return await ContentCommand.RunAsync(commandArgs);
             case "report":
                 return await ReportCommand.RunAsync(commandArgs);
             default:
@@ -96,6 +98,7 @@ internal static class Program
         arg.Equals("fake-times", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("fake", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("policy", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("content", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("report", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsHelp(string arg) =>
@@ -125,6 +128,7 @@ internal static class Program
         Console.WriteLine("  gen                  Generate sr_timestamp_mapping.json (legacy: SRTimestampFileGen).");
         Console.WriteLine("  fake-times [dir]     Assign ordered timestamps from beatmap IDs (legacy: SRTimestampFixerFakeTimes).");
         Console.WriteLine("  policy               Inspect or edit uploader/content blocks and download thresholds.");
+        Console.WriteLine("  content recheck      Clear a removed tombstone and check an item again.");
         Console.WriteLine("  report <content-key> Show cached site versions, vote history, and local map files.");
         Console.WriteLine("  report mapper        Refresh or show cached mapper history and star/hot flags.");
         Console.WriteLine();

@@ -255,6 +255,36 @@ namespace SRTimestampLib.Tests
             Assert.Contains(_logger.DebugMessages, message => message.Contains("Cached:1"));
         }
 
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_TombstonesAConfirmedRemoval()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            var manager = CreateManager(downloadUrl: server.BaseUrl + "download");
+            manager.customFileManager.db.SetApiMapAvailability(1, true);
+
+            DownloadResult first = await manager.DownloadBeatmapsByIdWalk(
+                1,
+                1,
+                1,
+                CancellationToken.None);
+
+            Assert.True(first.Success);
+            Assert.Equal(1, server.RequestCount);
+            Assert.True(manager.customFileManager.db.IsContentRemoved(ContentType.Map, 1));
+
+            DownloadResult second = await manager.DownloadBeatmapsByIdWalk(
+                1,
+                1,
+                1,
+                CancellationToken.None);
+
+            Assert.True(second.Success);
+            Assert.Equal(1, server.RequestCount);
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("Removed:1"));
+        }
+
         private DownloadManagerZ CreateManager(
             string? mapPageUrl = null,
             string? downloadUrl = null) =>

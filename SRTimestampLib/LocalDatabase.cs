@@ -28,6 +28,9 @@ namespace SRTimestampLib
         private List<MapZMetadata> localMapMetadata = new();
 
         [JsonProperty]
+        private List<ContentFileRecord> contentFiles = new();
+
+        [JsonProperty]
         public int SchemaVersion { get; private set; }
 
         [JsonProperty]
@@ -59,6 +62,91 @@ namespace SRTimestampLib
 
         public bool SetApiMapAvailability(int id, bool isAvailable) =>
             _apiCache.SetApiMapAvailability(id, isAvailable);
+
+        public ContentTombstone? GetContentTombstone(ContentType type, int id) =>
+            _apiCache.GetContentTombstone(type, id);
+
+        public bool IsContentRemoved(ContentType type, int id) =>
+            _apiCache.IsContentRemoved(type, id);
+
+        public bool MarkContentRemoved(ContentType type, int id, DateTime removedAtUtc) =>
+            _apiCache.MarkContentRemoved(type, id, removedAtUtc);
+
+        public bool ClearContentTombstone(ContentType type, int id) =>
+            _apiCache.ClearContentTombstone(type, id);
+
+        public int ClearContentTombstones(ContentType type) =>
+            _apiCache.ClearContentTombstones(type);
+
+        public List<ContentFileRecord> GetContentFilesCopy(ContentType type, int id)
+        {
+            string contentKey = DownloadPolicy.FormatContentKey(type, id);
+            lock (_sync)
+            {
+                return contentFiles
+                    .Where(file => file.ContentKey == contentKey)
+                    .ToList();
+            }
+        }
+
+        public List<ContentFileRecord> GetContentFilesForVoteIdentity(string voteIdentityId)
+        {
+            if (string.IsNullOrWhiteSpace(voteIdentityId))
+            {
+                return new List<ContentFileRecord>();
+            }
+            lock (_sync)
+            {
+                return contentFiles
+                    .Where(file => file.VoteIdentityId == voteIdentityId)
+                    .ToList();
+            }
+        }
+
+        public bool RecordContentFile(ContentFileRecord record)
+        {
+            if (string.IsNullOrWhiteSpace(record.ContentKey) ||
+                string.IsNullOrWhiteSpace(record.FilePath) ||
+                record.ContentId <= 0)
+            {
+                return false;
+            }
+
+            record.FirstSeenAtUtc = DateTime.SpecifyKind(record.FirstSeenAtUtc, DateTimeKind.Utc);
+            record.LastSeenAtUtc = DateTime.SpecifyKind(record.LastSeenAtUtc, DateTimeKind.Utc);
+            lock (_sync)
+            {
+                ContentFileRecord? existing = contentFiles.FirstOrDefault(file =>
+                    file.ContentKey == record.ContentKey &&
+                    string.Equals(file.FilePath, record.FilePath, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    contentFiles.Add(record);
+                    MarkDirty();
+                    return true;
+                }
+
+                bool changed =
+                    existing.Sha256 != record.Sha256 ||
+                    existing.Length != record.Length ||
+                    existing.Status != record.Status ||
+                    existing.IsPrimary != record.IsPrimary ||
+                    existing.VoteIdentityId != record.VoteIdentityId ||
+                    existing.FileRole != record.FileRole;
+                existing.Sha256 = record.Sha256;
+                existing.Length = record.Length;
+                existing.Status = record.Status;
+                existing.IsPrimary = record.IsPrimary;
+                existing.VoteIdentityId = record.VoteIdentityId;
+                existing.FileRole = record.FileRole;
+                existing.LastSeenAtUtc = record.LastSeenAtUtc;
+                if (changed)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
+        }
 
         public bool RecordVoteObservation(
             ContentItem item,
@@ -188,7 +276,8 @@ namespace SRTimestampLib
             string filePath,
             bool published,
             bool beatSaberConvert,
-            bool automapper)
+            bool automapper,
+            bool isDraft = false)
         {
             lock (_sync)
             {
@@ -203,6 +292,7 @@ namespace SRTimestampLib
                 bool mergedAutomapper = automapper || mapMeta.Automapper;
                 if (mapMeta.HasApiStatus &&
                     mapMeta.Published == published &&
+                    mapMeta.IsDraft == isDraft &&
                     mapMeta.BeatSaberConvert == mergedBeatSaberConvert &&
                     mapMeta.Automapper == mergedAutomapper)
                 {
@@ -211,6 +301,7 @@ namespace SRTimestampLib
 
                 mapMeta.HasApiStatus = true;
                 mapMeta.Published = published;
+                mapMeta.IsDraft = isDraft;
                 mapMeta.BeatSaberConvert = mergedBeatSaberConvert;
                 mapMeta.Automapper = mergedAutomapper;
                 MarkDirty();
@@ -616,6 +707,7 @@ namespace SRTimestampLib
         private void ApplyLoadedDatabase(LocalDatabase localDb)
         {
             localMapMetadata = localDb.localMapMetadata ?? new List<MapZMetadata>();
+            contentFiles = localDb.contentFiles ?? new List<ContentFileRecord>();
             ContentRoot = localDb.ContentRoot;
             int storedVersion = localDb.SchemaVersion;
             SchemaVersion = StateSchema.Migrate(storedVersion);
@@ -652,46 +744,58 @@ namespace SRTimestampLib
             if (!string.Equals(
                     Path.GetFullPath(dbPath),
                     Path.GetFullPath(FileUtils.GetLocalDatabasePath()),
-                    StringComparison.OrdinalIgnoreCase))
+                    StringComparison.OrdinalIgnoreCase) ||
+                File.Exists(dbPath))
             {
                 return;
             }
 
-            string legacyPath = Path.Combine(
-                FileUtils.GetPersistentFolder(),
-                LOCAL_DATABASE_NAME);
-            if (!File.Exists(legacyPath) || File.Exists(dbPath))
+            string[] candidates =
             {
-                return;
-            }
-
-            try
+                Path.Combine(FileUtils.GetPersistentFolder(), LOCAL_DATABASE_NAME),
+                FileUtils.GetLegacyLocalDatabasePath(),
+                Path.Combine(FileUtils.GetLegacyPersistentFolder(), LOCAL_DATABASE_NAME),
+            };
+            foreach (string legacyPath in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                JObject legacy = JObject.Parse(File.ReadAllText(legacyPath));
-                var maps = legacy["localMapMetadata"]?.ToObject<List<MapZMetadata>>()
-                    ?? new List<MapZMetadata>();
-                var matchingMaps = maps
-                    .Where(map =>
-                        !string.IsNullOrWhiteSpace(map.FilePath) &&
-                        FileUtils.IsPathInside(FileUtils.SynthCustomContentDir, map.FilePath))
-                    .ToList();
-                if (matchingMaps.Count == 0)
+                if (!File.Exists(legacyPath))
                 {
+                    continue;
+                }
+
+                try
+                {
+                    JObject legacy = JObject.Parse(File.ReadAllText(legacyPath));
+                    var maps = legacy["localMapMetadata"]?.ToObject<List<MapZMetadata>>()
+                        ?? new List<MapZMetadata>();
+                    var matchingMaps = maps
+                        .Where(map =>
+                            !string.IsNullOrWhiteSpace(map.FilePath) &&
+                            FileUtils.IsPathInside(FileUtils.SynthCustomContentDir, map.FilePath))
+                        .ToList();
+                    var migratedFiles = legacy["contentFiles"]?.ToObject<List<ContentFileRecord>>()
+                        ?? new List<ContentFileRecord>();
+                    if (matchingMaps.Count == 0 && migratedFiles.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    lock (_sync)
+                    {
+                        localMapMetadata = matchingMaps;
+                        contentFiles = migratedFiles;
+                        RebuildLookups();
+                    }
+                    MarkDirty();
+                    logger.DebugLog(
+                        $"Migrated {matchingMaps.Count} map and {migratedFiles.Count} content-file " +
+                        $"entries from {legacyPath}.");
                     return;
                 }
-
-                lock (_sync)
+                catch (Exception e)
                 {
-                    localMapMetadata = matchingMaps;
-                    RebuildLookups();
+                    logger.ErrorLog($"Failed to migrate the legacy local database: {e.Message}");
                 }
-                MarkDirty();
-                logger.DebugLog(
-                    $"Migrated {matchingMaps.Count} local map entries from the legacy database.");
-            }
-            catch (Exception e)
-            {
-                logger.ErrorLog($"Failed to migrate the legacy local database: {e.Message}");
             }
         }
 
@@ -709,7 +813,7 @@ namespace SRTimestampLib
                 lock (_sync)
                 {
                     SchemaVersion = StateSchema.Migrate(SchemaVersion);
-                    localDirty = force || _isDirty;
+                    localDirty = force || _isDirty || !File.Exists(GetDbPath());
                     dirtyVersion = _dirtyVersion;
                     mapCount = localMapMetadata.Count;
                     json = localDirty

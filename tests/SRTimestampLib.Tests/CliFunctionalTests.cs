@@ -79,6 +79,79 @@ namespace SRTimestampLib.Tests
         }
 
 
+
+        [Fact]
+        public async Task Srm_ContentRecheckClearsARemovedTombstone()
+        {
+            var database = new LocalDatabase(new TestLogger());
+            database.MarkContentRemoved(
+                ContentType.Stage,
+                5,
+                new DateTime(2026, 12, 17, 3, 0, 0, DateTimeKind.Utc));
+            Assert.True(await database.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "content", "recheck", "--type", "stage", "--content-id", "5",
+            }));
+
+            Assert.Contains("Cleared removed tombstone for Stage:5", capture.Out);
+            var loaded = new LocalDatabase(new TestLogger());
+            Assert.True(await loaded.LoadExisting());
+            Assert.False(loaded.IsContentRemoved(ContentType.Stage, 5));
+        }
+
+        [Fact]
+        public async Task Srm_ReportShowsRemovedTombstonesAndNonMapLocalFiles()
+        {
+            string stagePath = Path.Combine(FileUtils.CustomStagesPath, "stage-five.stage");
+            Directory.CreateDirectory(FileUtils.CustomStagesPath);
+            await File.WriteAllTextAsync(stagePath, "stage payload");
+            var database = new LocalDatabase(new TestLogger());
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 5),
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Sha256 = "abc",
+                Length = 13,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+            database.MarkContentRemoved(
+                ContentType.Stage,
+                5,
+                new DateTime(2026, 12, 17, 3, 0, 0, DateTimeKind.Utc));
+            Assert.True(await database.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "stage:5" }));
+
+            Assert.Contains("removed:", capture.Out);
+            Assert.Contains("local files:", capture.Out);
+            Assert.Contains("stage-five.stage", capture.Out);
+            Assert.Contains("primary", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_ContentRecheckRejectsMissingContentId()
+        {
+            using var capture = new ConsoleCapture();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "content", "recheck", "--type", "stage",
+            }));
+            Assert.Contains("Usage: srm content recheck", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "content", "recheck", "--help" }));
+            Assert.Contains("Usage: srm content recheck", capture.Out);
+        }
+
         [Fact]
         public async Task Srm_ContentDownloadHelpAndInvalidArgumentsReturnWithoutNetwork()
         {

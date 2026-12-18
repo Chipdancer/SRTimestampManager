@@ -91,17 +91,17 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D03 | One shared core | Implemented desktop; Quest adapter deferred | `SRTimestampLib`, `SRCustomLib`, `srm`; Quest adapter not started |
 | D04 | Five self-contained archives | Implemented | `scripts/Publish-Release.ps1`, package CI |
 | D05 | Version only in `Directory.Build.props` | Implemented | Build and release scripts read it |
-| D06 | Separate content and file identities | Implemented for maps; content local records outstanding | `MapZMetadata`, `ContentItem`; content files are not registered in the library |
+| D06 | Separate content and file identities | Implemented | `MapZMetadata` for maps; `ContentFileRecord` for stages, avatars, and playlists |
 | D07 | Vote identity is site version of content | Implemented | `ApiCache.RecordVoteObservation`, `VoteHistoryTests` |
 | D08 | Local bucketed vote history | Implemented | `VoteHistoryBucket`, `srm report` |
-| D09 | One vote identity with many local hashes | Implemented for maps | Local map rows keyed by site ID and hash |
+| D09 | One vote identity with many local hashes | Implemented | `ContentFileRecord.VoteIdentityId` and `FileRole`; local map rows keyed by site ID and hash |
 | D10 | Mapper cache and history | Implemented | `MapperCacheSync`, `srm report mapper`, `MapperHistoryTests` |
 | D11 | Type-scoped uploader block list | Implemented | `DownloadPolicyStore`, `srm policy` |
 | D12 | Explicit policy reasons | Implemented | `PolicyReasonCodes`, policy tests |
 | D13 | Brute-force bypasses policy, not safety | Implemented | `--all` and override paths keep path/stream checks |
-| D14 | Removed-item tombstones and recheck | Partial | Confirmed-missing IDs are cached, but there is no `removed_at`, `do_not_check`, or `srm content recheck` |
+| D14 | Removed-item tombstones and recheck | Implemented | `ContentTombstone`, `LocalDatabase.MarkContentRemoved`, `srm content recheck`, `--recheck-removed` |
 | D15 | Partial downloads are never registered | Implemented | Partial temp files and install tests |
-| D16 | Draft is a collapsed status | Partial | Drafts are inferred from `DRAFT-` filenames; no status enum or `is_draft` model field |
+| D16 | Draft is a collapsed status | Implemented | `ContentStatus`, `ContentItem.is_draft`, `MapZMetadata.IsDraft`; filename inference remains a fallback |
 | D17 | Quest sideloaded APK | Deferred | Quest work is deferred by D53 |
 | D18 | Quest modern-only content model | Deferred | Quest work is deferred by D53 |
 | D19 | Quest direct shared storage with consent | Deferred | Quest work is deferred by D53 |
@@ -116,12 +116,12 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D28 | Separate GameInstallRoot, ContentRoot, ManagerRoot | Implemented desktop; Quest adapter deferred | `ContentRootProbe`, `FileUtils`; Quest resolver not started |
 | D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/legacy layout selection |
 | D30 | Distinct modern and legacy avatar directories | Implemented | `FileUtils.CustomAvatarsPath` |
-| D31 | ManagerRoot under the content root | Outstanding | Desktop still uses the legacy persistent folder; migration is deferred |
-| D32 | Manager databases use `.sqlite` | Partial | Existing `SRQD_local.db` and `SRQD_api_cache.db` names remain; migration is outstanding |
+| D31 | ManagerRoot under the content root | Implemented desktop; Quest adapter deferred | `FileUtils.GetPersistentFolder` uses `<ContentRoot>/SynthRiderzManager`; legacy state is migrated once |
+| D32 | Manager databases use `.sqlite` | Implemented desktop; Quest adapter deferred | Default state files are `library.sqlite` and `api-cache.sqlite`; `SqliteStateFile` stores JSON documents transactionally |
 | D33 | Timestamp capability belongs to the root | Implemented | `ContentRootProbe`, `ContentRootState`, D56 |
 | D34 | Per-file timestamp state | Implemented | `TimestampState`, timestamp tests |
 | D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `SRDownloadAll` updates only newly added files unless `--update-existing-timestamps` |
-| D36 | In-game content refresh is required | Outstanding manual gate | The game behavior is documented; no automatic in-game refresh is possible |
+| D36 | In-game content refresh is required | Implemented | Downloads print the required completion notice; the in-game refresh remains a documented manual player action |
 | D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SynthDB guard |
 | D38 | Desktop API cache and library DB are separate | Implemented | `ApiCache`, per-library `LocalDatabase` |
 | D39 | Content API shapes are per type | Implemented | `ContentApiSource`, paged and bare-array tests |
@@ -140,7 +140,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D52 | Avalonia-first GUI | Proposed | No GUI project yet |
 | D53 | GUI/Quest/Desktop application builds deferred | Deferred | Work stops before the GUI and Quest applications |
 | D54 | Documented test layers for every path | Implemented | `docs/testing.md` |
-| D55 | Stage, avatar, and playlist downloads | Partial | Downloads work; content files are not registered in the library |
+| D55 | Stage, avatar, and playlist downloads | Implemented | Downloads, vote identities, and local `ContentFileRecord` entries are written together |
 | D56 | Re-probe timestamp capability after failure | Implemented | `LocalDatabase.InvalidateContentRootState`, probe tests |
 | D57 | Empty filters and short pages do not truncate work | Implemented | `MapRepo.NormalizeDifficulties`, mapper paging tests |
 | D58 | Unity HTTP paths mirror desktop | Implemented by inspection | Removed a duplicate `UnityWebRequest.Get`; Unity code is not compiled in desktop CI |
@@ -395,7 +395,9 @@ Statuses:
 - `unknown`: status unavailable.
 
 A draft is never treated as published. Do not create a separate “published draft” state.
-Follow the existing download rules for drafts.
+`ContentItem.Status` collapses the flags, and content downloads skip drafts unless
+unpublished items are explicitly included. Filename inference remains a fallback for old
+metadata that has no `is_draft` field.
 
 ### D14 — Removed items
 
@@ -415,7 +417,10 @@ srm content recheck --type map --content-id 342
 srm download --recheck-removed ...
 ```
 
-Do not tombstone a version update as removed.
+Do not tombstone a version update as removed. Tombstones are written only after a
+confirmed missing response for an item that was installed or previously confirmed
+available. `srm content recheck` clears a tombstone and probes the item again;
+`--recheck-removed` does the same for a download run.
 
 ### D15 — Partial downloads
 
@@ -615,9 +620,12 @@ Use a directory, not a single prefixed file such as
 `SynthRidersUC/SynthRiderzManager-library.sqldb`. Multiple databases, sidecars, backups,
 pending changes, task state, logs, and migration data need a home.
 
-The desktop product still uses the legacy persistent folder. Moving it under
-`ManagerRoot` requires a migration that preserves existing data, so that move remains
-outstanding.
+Desktop state now lives under `ManagerRoot`. The current desktop files are
+`library.sqlite`, `api-cache.sqlite`, the install lock, and `.bak` copies; the other
+sidecars in the tree belong to the deferred Quest and SynthDB work. On first run,
+`LocalDatabase` and `ApiCache` migrate the previous global and per-library state files into
+the new location without discarding existing maps, markers, vote history, or tombstones.
+When the content root does not exist yet, state falls back to the legacy per-user folder.
 
 ### D59 — Writable persistent-state fallback
 
@@ -630,8 +638,11 @@ runs from a service or a test harness.
 
 Use `.sqlite`, not `.sqldb`.
 
-Quest should use SQLite with `journal_mode=DELETE` or `TRUNCATE` initially on shared
-storage. Test WAL separately before enabling it.
+`library.sqlite` and `api-cache.sqlite` are real SQLite databases. Each currently stores
+its JSON state document in a single transactional row, which keeps the existing schema and
+backup behavior while making the file format and journaling match the decision. Quest
+should use `journal_mode=DELETE` or `TRUNCATE` initially on shared storage; test WAL
+separately before enabling it.
 
 ### D33 — Storage capability belongs to the root
 
@@ -730,7 +741,8 @@ Downloads complete.
 Return to Synth Riders and refresh custom content.
 ```
 
-Do not claim the content is already available in-game.
+Do not claim the content is already available in-game. The map and content download
+commands print this notice after a run that downloaded at least one file.
 
 ## 5. Live mode and SynthDB
 
@@ -1162,13 +1174,11 @@ Quest and Desktop applications.
 
 Remaining P1 product work:
 
-- Removed-item tombstones and `srm content recheck` (D14).
-- Explicit draft/status fields instead of filename inference (D16).
-- Local records for downloaded stage, avatar, and playlist files (D55).
+- None. Removed-item tombstones and recheck (D14), explicit draft/status fields (D16),
+  and local records for downloaded stage, avatar, and playlist files (D55) are implemented.
 
 Remaining P2 work:
 
-- Move desktop state under `ManagerRoot` and migrate to `.sqlite` names (D31, D32).
 - GUI and Quest storage adapters.
 - Quest live mode, deferred SynthDB queue, notifications, and auto-launch (D22-D26).
 
@@ -1206,10 +1216,11 @@ bare-array endpoints. Maps stay on the paged map path and keep their policy rule
   stages; `.vrm`, `.avatar`, `.avtr` for avatars; `.playlist` for playlists.
 - Downloads use a partial temporary name. A file moves into place only after the
   transfer completes.
-- Content downloads are not registered in the map library yet. Vote identities and
-  local-file records remain a later P1 package.
-- `download` is the single download verb. A `content` namespace is reserved for future
-  content management commands such as `srm content recheck`, not for downloads.
+- Each successful download writes a `ContentFileRecord` with its content key, vote
+  identity, role, SHA-256, length, primary flag, and timestamps. `srm report` shows those
+  records, including missing local files.
+- `download` is the single download verb. The `content` namespace is used for
+  `srm content recheck`, not for downloads.
 
 ### Open test gates
 
@@ -1233,14 +1244,14 @@ Product behavior:
 ## 15. Current release state
 
 Version 1.9.0 is built, tagged, and published with five archives plus
-`SHA256SUMS.txt`. It includes stage, avatar, and playlist downloads, the local download
+`SHA256SUMS.txt`. The follow-up content-identity, tombstone, ManagerRoot, and `.sqlite`
+work is on `main` for the next version. It includes stage, avatar, and playlist downloads, the local download
 policy and `srm policy` commands, daily vote history buckets, `srm report` for maps and
 content, the mapper cache and `srm report mapper`, star/hot mapper policy rules, schema
 versions and migrations, per-file timestamp state with content-root capability probes,
 timestamp-capability refresh after a failed write, empty-filter and short-page fixes, the
 Unity HTTP parity fix, and a writable persistent-state fallback.
 
-The implementation status table above is the source of truth for what remains. The largest
-outstanding product gaps are removed-item tombstones and recheck, explicit draft/status
-fields, and local records for non-map content. Quest, live mode, and the GUI remain
-deferred.
+The implementation status table above is the source of truth for what remains. The P1
+content-identity, status, tombstone, and ManagerRoot work is implemented. Quest, live mode,
+and the GUI remain deferred.

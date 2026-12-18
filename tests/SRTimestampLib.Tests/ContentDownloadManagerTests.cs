@@ -302,6 +302,93 @@ namespace SRTimestampLib.Tests
             Assert.Contains(_logger.DebugMessages, message => message.Contains("Would have failed policy"));
         }
 
+
+        [Fact]
+        public async Task DownloadAsync_SkipsDraftsUnlessUnpublishedAreIncluded()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [
+                  {"id":20,"published":true,"is_draft":true,"filename_original":"draft.stage","download_url":"/api/models/stages/20/download"},
+                  {"id":21,"published":true,"filename_original":"published.stage","download_url":"/api/models/stages/21/download"}
+                ]
+                """);
+            server.Enqueue(200, "published payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Found);
+            Assert.Equal(1, result.Downloaded);
+            Assert.Equal(1, result.Skipped);
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "draft.stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "published.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_RecordsTheDownloadedFileInTheLocalLibrary()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":30,"published":true,"filename_original":"stage-thirty.stage","download_url":"/api/models/stages/30/download"}]
+                """);
+            server.Enqueue(200, "stage thirty payload");
+            var database = new LocalDatabase(_logger);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            ContentFileRecord record = Assert.Single(database.GetContentFilesCopy(ContentType.Stage, 30));
+            Assert.Equal(ContentType.Stage, record.ContentType);
+            Assert.Equal("stage-thirty.stage", Path.GetFileName(record.FilePath));
+            Assert.Equal("stage thirty payload".Length, record.Length);
+            Assert.Equal(64, record.Sha256.Length);
+            Assert.True(record.IsPrimary);
+            Assert.Equal("installed", record.Status);
+            Assert.Equal("stage", record.FileRole);
+            Assert.False(string.IsNullOrWhiteSpace(record.VoteIdentityId));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_RecheckRemovedClearsTheTombstone()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":31,"published":true,"filename_original":"stage-thirty-one.stage","download_url":"/api/models/stages/31/download"}]
+                """);
+            server.Enqueue(200, "payload");
+            var database = new LocalDatabase(_logger);
+            database.MarkContentRemoved(ContentType.Stage, 31, DateTime.UtcNow);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                recheckRemoved: true);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.False(database.IsContentRemoved(ContentType.Stage, 31));
+            Assert.Null(database.GetContentTombstone(ContentType.Stage, 31));
+        }
+
         [Fact]
         public async Task DownloadAsync_RejectsMaps()
         {

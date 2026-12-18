@@ -11,6 +11,7 @@ srm gen                    # generate sr_timestamp_mapping.json
 srm fake-times [directory] # assign ordered timestamps from beatmap IDs
 srm policy [command]       # inspect or edit download policy
 srm report <content|mapper> # show cached vote or mapper history
+srm content recheck       # clear a removed tombstone and check an item again
 srm --version
 ```
 
@@ -31,14 +32,14 @@ Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different
 ## Concurrency and recovery
 
 Only one SynthRiderzManager process may touch the shared data at a time. A lock file in
-the per-user application data directory makes a second run stop with the holder's PID and
-start time; the operating system releases the lock if a process crashes. Installed-map
-state is stored per Synth Riders installation under `libraries/<content-dir-hash>/SRQD_local.db`.
-API availability, cached markers, and the last download cutoff are shared in
-`SRQD_api_cache.db`. Both files use serialized writes, a temporary file, and an atomic
-replace with a backup, so an interrupted save leaves the previous database usable. The
-old `SRQD_local.db` is migrated automatically. SynthDB updates run in a transaction and
-also keep a backup.
+the manager state directory makes a second run stop with the holder's PID and start time;
+the operating system releases the lock if a process crashes. Manager state lives under
+`<SynthRidersUC-directory>/SynthRiderzManager/`: `library.sqlite` holds the installed map
+and content-file records, and `api-cache.sqlite` holds API availability, markers, vote and
+mapper history, and removed-item tombstones. Both are SQLite databases with a backup, so
+an interrupted save leaves the previous database usable. State from the older per-user
+folder and `libraries/<content-dir-hash>/SRQD_local.db` is migrated automatically. SynthDB
+updates run in a transaction and also keep a backup.
 
 ## Download (`srm download` / `SRDownloadAll`)
 
@@ -93,7 +94,7 @@ srm report mapper --refresh
 srm report mapper <username|user-id>
 ```
 
-Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `SRQD_api_cache.db`, bucketed by UTC day and kept separate per site version. Map reports also list the local files attached to the map ID.
+Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC day and kept separate per site version. Reports list the local files attached to the content ID, including stage, avatar, and playlist records, and show a confirmed-removal tombstone when one exists.
 
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
@@ -199,6 +200,14 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
+
+## Unreleased
+
+- Moved manager state under `<ContentRoot>/SynthRiderzManager/` and switched the default state files to `library.sqlite` and `api-cache.sqlite`; older state is migrated once.
+- Added explicit published, unpublished, draft, and removed status handling, including `is_draft` metadata and draft-aware content downloads.
+- Added removed-item tombstones, `srm content recheck`, and `--recheck-removed`.
+- Registered downloaded stages, avatars, and playlists as local content files with vote identities, SHA-256 hashes, lengths, roles, and primary flags.
+- Added the required “Downloads complete. Return to Synth Riders and refresh custom content.” notice after successful downloads.
 
 ## Version 1.9.0
 

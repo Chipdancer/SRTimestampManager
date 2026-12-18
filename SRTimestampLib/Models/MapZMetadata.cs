@@ -13,6 +13,7 @@ namespace SRTimestampLib.Models
         public string FilePath = "";
         public bool HasApiStatus;
         public bool Published;
+        public bool IsDraft;
         public bool BeatSaberConvert;
         public bool Automapper;
         public long ArchiveTimestampFileLength;

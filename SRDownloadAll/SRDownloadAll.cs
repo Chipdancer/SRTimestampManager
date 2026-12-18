@@ -29,6 +29,7 @@ public class SRDownloadAll
         bool archiveDuplicateDrafts = true;
         bool archiveOptionSpecified = false;
         bool forceProbe = false;
+        bool recheckRemoved = false;
         bool forceSummaryRefresh = false;
         bool skipBeatSaberConvert = false;
         bool skipAutomapper = false;
@@ -69,6 +70,10 @@ public class SRDownloadAll
             else if (arg.Equals("--force-probe", StringComparison.OrdinalIgnoreCase))
             {
                 forceProbe = true;
+            }
+            else if (arg.Equals("--recheck-removed", StringComparison.OrdinalIgnoreCase))
+            {
+                recheckRemoved = true;
             }
             else if (arg.Equals("--force", StringComparison.OrdinalIgnoreCase))
             {
@@ -146,7 +151,8 @@ public class SRDownloadAll
         }
 
         if (invalidArguments ||
-            ((hasStartId || hasEndId || ignoreDrafts || archiveOptionSpecified || forceProbe) && !downloadAllBeatmaps) ||
+            ((hasStartId || hasEndId || ignoreDrafts || archiveOptionSpecified || forceProbe ||
+              recheckRemoved) && !downloadAllBeatmaps) ||
             (hasStartId && hasEndId && endId < startId) ||
             (forceSummaryRefresh && !summary) ||
             (publishedMapPeriod != null && downloadAllBeatmaps) ||
@@ -154,7 +160,7 @@ public class SRDownloadAll
             (summary && policyOptions.HasOverrides) ||
             (summary && (downloadAllBeatmaps || ignoreDrafts || archiveOptionSpecified || forceProbe ||
                          skipBeatSaberConvert || skipAutomapper || hasStartId || hasEndId ||
-                         publishedMapPeriod != null || updateExistingTimestamps)) ||
+                         recheckRemoved || publishedMapPeriod != null || updateExistingTimestamps)) ||
             (args.Contains("--archive-duplicate-drafts", StringComparer.OrdinalIgnoreCase) &&
              args.Contains("--delete-duplicate-drafts", StringComparer.OrdinalIgnoreCase)))
         {
@@ -299,7 +305,8 @@ public class SRDownloadAll
                         latestPublishedBeatmapId.Value,
                         cancellationToken,
                         ignoreDrafts,
-                        forceProbe);
+                        forceProbe,
+                        recheckRemoved);
                 }
             }
             else
@@ -436,6 +443,11 @@ public class SRDownloadAll
             else if (!dryRun)
             {
                 WriteSuccess($"Update complete: {result.NewMapsDownloaded} new map(s) downloaded.");
+                if (result.NewMapsDownloaded > 0)
+                {
+                    WriteInfo("Downloads complete.");
+                    WriteInfo("Return to Synth Riders and refresh custom content.");
+                }
             }
         }
     }
@@ -476,10 +488,11 @@ public class SRDownloadAll
         ConsoleOutput.WriteLine("Download selection", ConsoleColor.Cyan);
         WriteHelpLine("--last-week | --last-month | --last-3months | --last-year | --all-time");
         WriteHelpLine("  Download published maps from a time period (choose one). Default: since the last successful run.");
-        WriteHelpLine("--all-beatmaps [--start-id <id>] [--end-id <id>] [--ignore-drafts] [--force-probe]");
+        WriteHelpLine("--all-beatmaps [--start-id <id>] [--end-id <id>] [--ignore-drafts] [--force-probe] [--recheck-removed]");
         WriteHelpLine("  Probe beatmap IDs from <start> (default 1) through <end>, or 100 past the latest published ID.");
         WriteHelpLine("  A <start> at or beyond the latest published ID scans 100 past <start> when <end> is omitted.");
         WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts skips DRAFT- files.");
+        WriteHelpLine("  --recheck-removed checks IDs that were previously confirmed removed.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
         Console.WriteLine();

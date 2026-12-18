@@ -756,7 +756,8 @@ namespace SRCustomLib
             int latestPublishedId,
             CancellationToken cancellationToken = default,
             bool ignoreDrafts = false,
-            bool forceProbe = false)
+            bool forceProbe = false,
+            bool recheckRemoved = false)
         {
             if (firstId > lastId)
             {
@@ -789,11 +790,23 @@ namespace SRCustomLib
             int unpublishedCount = 0;
             int draftCount = 0;
             int unclassifiedCount = 0;
+            int removedCount = 0;
             var downloadTasks = new Queue<Task<IdDownloadResult>>();
             ReportWalkStatus(firstId);
 
             for (int id = firstId; id <= lastId; id++)
             {
+                if (!recheckRemoved &&
+                    customFileManager.db.IsContentRemoved(ContentType.Map, id))
+                {
+                    removedCount++;
+                    if (ShouldReportWalkStatus(id))
+                    {
+                        ReportWalkStatus(id);
+                    }
+                    continue;
+                }
+
                 if (cancellationToken.IsCancellationRequested)
                 {
                     while (downloadTasks.Count > 0)
@@ -904,7 +917,8 @@ namespace SRCustomLib
             logger.DebugLog(
                 $"{(customFileManager.DryRun ? "Dry-run" : "Beatmap scan")} totals: published {publishedCount}, " +
                 $"unpublished {unpublishedCount}, draft {draftCount}, unclassified {unclassifiedCount}, " +
-                $"installed {skippedCount}, filtered {filteredCount}, missing {missingCount} ({cachedMissingCount} cached), " +
+                $"installed {skippedCount}, filtered {filteredCount}, removed {removedCount}, " +
+                $"missing {missingCount} ({cachedMissingCount} cached), " +
                 $"{(customFileManager.DryRun ? "would download" : "downloaded")} {plannedCount + downloadedCount}, errors {failedCount}");
             return new DownloadResult(
                 failedCount == 0,
@@ -922,11 +936,17 @@ namespace SRCustomLib
 
             string GetWalkSummary() =>
                 $"Pub:{publishedCount} Unpub:{unpublishedCount} Draft:{draftCount} Other:{unclassifiedCount} Installed:{skippedCount} " +
-                $"Filtered:{filteredCount} Missing:{missingCount} Cached:{cachedMissingCount} " +
+                $"Filtered:{filteredCount} Removed:{removedCount} Missing:{missingCount} Cached:{cachedMissingCount} " +
                 $"{(customFileManager.DryRun ? "Planned:" + plannedCount + " " : "")}Errors:{failedCount}";
 
             async Task CountResult(IdDownloadResult result)
             {
+                if (recheckRemoved &&
+                    result.Id > 0 &&
+                    result.Status != IdDownloadStatus.Missing)
+                {
+                    customFileManager.db.ClearContentTombstone(ContentType.Map, result.Id);
+                }
                 if (result.Status == IdDownloadStatus.Downloaded || result.Status == IdDownloadStatus.Planned)
                 {
                     bool planned = result.Status == IdDownloadStatus.Planned;
@@ -937,6 +957,10 @@ namespace SRCustomLib
                     else
                     {
                         downloadedCount++;
+                        if (result.Id > 0)
+                        {
+                            customFileManager.db.ClearContentTombstone(ContentType.Map, result.Id);
+                        }
                     }
                     string message = $"{(planned ? "Would download" : "Downloaded")} {result.FileName}";
                     if (logger is ISRProgressLogHandler progressLogger)
@@ -970,6 +994,16 @@ namespace SRCustomLib
                 else if (result.Status == IdDownloadStatus.Missing)
                 {
                     missingCount++;
+                    if (!customFileManager.DryRun &&
+                        result.Id > 0 &&
+                        (existingMapsById.ContainsKey(result.Id) ||
+                         customFileManager.db.IsApiMapConfirmedAvailable(result.Id)))
+                    {
+                        customFileManager.db.MarkContentRemoved(
+                            ContentType.Map,
+                            result.Id,
+                            DateTime.UtcNow);
+                    }
                     if (!customFileManager.DryRun &&
                         result.Id > 0 &&
                         result.Id <= latestPublishedId &&
@@ -1045,7 +1079,8 @@ namespace SRCustomLib
 
                     var dryRunFileName = GetDownloadedFileName(response, id);
                     var dryRunMap = await GetMapById(id, cancellationToken);
-                    bool dryRunIsDraft = IsDraftFileName(dryRunMap?.filename ?? dryRunFileName);
+                    bool dryRunIsDraft = dryRunMap?.is_draft == true ||
+                        IsDraftFileName(dryRunMap?.filename ?? dryRunFileName);
                     if ((ignoreDrafts && dryRunIsDraft) ||
                         (dryRunMap != null && customFileManager.ShouldSkipMap(dryRunMap)))
                     {
@@ -1103,7 +1138,7 @@ namespace SRCustomLib
 
                 var map = await GetMapById(id, cancellationToken);
                 string fileName = GetSafeDownloadFileName(download.FileName ?? map?.filename, id);
-                bool isDraft = IsDraftFileName(map?.filename ?? fileName);
+                bool isDraft = map?.is_draft == true || IsDraftFileName(map?.filename ?? fileName);
                 if ((ignoreDrafts && isDraft) ||
                     (map != null && customFileManager.ShouldSkipMap(map)))
                 {
@@ -1127,7 +1162,7 @@ namespace SRCustomLib
                 }
 
                 _downloadedBeatmapIds.TryAdd(id, 0);
-                return new IdDownloadResult(IdDownloadStatus.Downloaded, fileName, map?.published, isDraft);
+                return new IdDownloadResult(IdDownloadStatus.Downloaded, fileName, map?.published, isDraft, id);
             }
             catch (System.Exception e)
             {

@@ -226,6 +226,98 @@ namespace SRTimestampLib.Tests
             Assert.Equal(timestamp, second.GetLastDownloadedTime());
         }
 
+
+        [Fact]
+        public async Task ContentFiles_PersistAndUpdateTheExistingRecord()
+        {
+            var database = CreatePersistentDatabase();
+            string filePath = MapPath("stage.stage");
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            await File.WriteAllTextAsync(filePath, "stage payload");
+            Assert.True(database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 77),
+                ContentType = ContentType.Stage,
+                ContentId = 77,
+                FilePath = filePath,
+                Sha256 = "old-hash",
+                Length = 1,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc),
+                LastSeenAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc),
+            }));
+            Assert.True(await database.Save());
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            ContentFileRecord record = Assert.Single(
+                loaded.GetContentFilesCopy(ContentType.Stage, 77));
+            Assert.Equal("old-hash", record.Sha256);
+            Assert.True(record.IsPrimary);
+
+            Assert.True(loaded.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = record.ContentKey,
+                ContentType = ContentType.Stage,
+                ContentId = 77,
+                FilePath = filePath,
+                Sha256 = "new-hash",
+                Length = 13,
+                Status = "modified",
+                IsPrimary = false,
+                FirstSeenAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc),
+                LastSeenAtUtc = new DateTime(2026, 12, 17, 1, 0, 0, DateTimeKind.Utc),
+            }));
+            record = Assert.Single(loaded.GetContentFilesCopy(ContentType.Stage, 77));
+            Assert.Equal("new-hash", record.Sha256);
+            Assert.Equal(13, record.Length);
+            Assert.Equal("modified", record.Status);
+            Assert.False(record.IsPrimary);
+        }
+
+        [Fact]
+        public async Task ContentTombstones_PersistAndClearExplicitly()
+        {
+            var database = CreatePersistentDatabase();
+            Assert.True(database.MarkContentRemoved(
+                ContentType.Map,
+                42,
+                new DateTime(2026, 12, 17, 2, 0, 0, DateTimeKind.Utc)));
+            Assert.True(database.IsContentRemoved(ContentType.Map, 42));
+            Assert.True(await database.Save());
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            ContentTombstone tombstone = Assert.IsType<ContentTombstone>(
+                loaded.GetContentTombstone(ContentType.Map, 42));
+            Assert.True(tombstone.DoNotCheck);
+            Assert.True(loaded.ClearContentTombstone(ContentType.Map, 42));
+            Assert.False(loaded.IsContentRemoved(ContentType.Map, 42));
+            Assert.False(loaded.ClearContentTombstone(ContentType.Map, 42));
+        }
+
+        [Fact]
+        public void PersistentFolder_UsesManagerRootWhenTheContentDirectoryExists()
+        {
+            string originalPersistent = FileUtils.OverridePersistentFolder;
+            try
+            {
+                FileUtils.OverridePersistentFolder = "";
+                string folder = FileUtils.GetPersistentFolder();
+                Assert.Equal(
+                    Path.Combine(Path.GetFullPath(_contentDirectory), "SynthRiderzManager"),
+                    folder);
+                Assert.True(Directory.Exists(folder));
+                Assert.EndsWith("library.sqlite", FileUtils.GetLocalDatabasePath());
+                Assert.EndsWith("api-cache.sqlite", FileUtils.GetApiCachePath());
+            }
+            finally
+            {
+                FileUtils.OverridePersistentFolder = originalPersistent;
+            }
+        }
+
         [Fact]
         public async Task Load_LoadsApiCacheOnce()
         {

@@ -174,6 +174,34 @@ namespace SRTimestampLib.Tests
             Assert.Null(recovered);
         }
 
+
+        [Fact]
+        public async Task SqliteStateFile_RoundTripsAndRecoversFromTheBackup()
+        {
+            string path = Path.Combine(_directory, "state.sqlite");
+            Assert.True(await JsonStateFile.WriteJsonAsync(
+                "{\"Value\":\"first\"}",
+                path,
+                _logger));
+            TestState? first = await JsonStateFile.ReadAsync<TestState>(path, _logger);
+            Assert.Equal("first", first?.Value);
+
+            Assert.True(await JsonStateFile.WriteJsonAsync(
+                "{\"Value\":\"second\"}",
+                path,
+                _logger));
+            Assert.True(File.Exists(path + ".bak"));
+            await File.WriteAllTextAsync(path, "not a sqlite database");
+
+            TestState? recovered = await JsonStateFile.ReadWithBackupAsync<TestState>(
+                path,
+                _logger,
+                restorePrimary: true);
+            Assert.Equal("second", recovered?.Value);
+            Assert.True(File.Exists(path));
+            Assert.NotEmpty(_logger.ErrorMessages);
+        }
+
         [Fact]
         public async Task JsonStateFile_ReturnsFalseWhenTheParentIsAFile()
         {

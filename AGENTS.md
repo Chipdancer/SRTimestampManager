@@ -40,10 +40,13 @@ reason.
 it through the legacy command classes. `LocalDatabase` serializes access and saves through
 a temporary file plus backup; do not bypass either layer when adding a command.
 
-Installed-map state is per installation: `<persistent>/libraries/<content-dir-hash>/SRQD_local.db`.
-API availability, cached markers, and the last download cutoff are shared in
-`<persistent>/SRQD_api_cache.db`. The old `<persistent>/SRQD_local.db` is migrated on first
-load; keep the migration path working when changing either format.
+State lives under `<ContentRoot>/SynthRiderzManager/`: `library.sqlite` for the installed
+map and content-file records, and `api-cache.sqlite` for API availability, markers, vote
+history, mapper history, and removed-item tombstones. Both are SQLite databases holding the
+JSON state document in one transactional row. When the content root is absent, the legacy
+per-user folder is used. Old `<persistent>/SRQD_local.db`,
+`<persistent>/libraries/<content-dir-hash>/SRQD_local.db`, and `SRQD_api_cache.db` files are
+migrated on first load; keep those migration paths working when changing the format.
 
 `ContentType` plus `ContentPage<T>` describe the shared Synthriderz content envelope, and
 `ContentApiSource` maps a type to `/api/<segment>` and reads a page. Add new content

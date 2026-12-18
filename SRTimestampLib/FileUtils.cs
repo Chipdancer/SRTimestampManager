@@ -153,29 +153,51 @@ namespace SRTimestampLib
 
         public static string GetPersistentFolder()
         {
-#if UNITY_2021_3_OR_NEWER
-            return UnityEngine.Application.persistentDataPath;
-#else
             if (!string.IsNullOrWhiteSpace(OverridePersistentFolder))
             {
                 Directory.CreateDirectory(OverridePersistentFolder);
                 return OverridePersistentFolder;
             }
 
+#if UNITY_2021_3_OR_NEWER
+            string contentRoot = SynthCustomContentDir;
+            if (!string.IsNullOrWhiteSpace(contentRoot))
+            {
+                string managerRoot = Path.Combine(contentRoot, "SynthRiderzManager");
+                Directory.CreateDirectory(managerRoot);
+                return managerRoot;
+            }
+            return UnityEngine.Application.persistentDataPath;
+#else
+            string contentDirectory = SynthCustomContentDir;
+            if (!string.IsNullOrWhiteSpace(contentDirectory) && Directory.Exists(contentDirectory))
+            {
+                string managerRoot = Path.Combine(contentDirectory, "SynthRiderzManager");
+                Directory.CreateDirectory(managerRoot);
+                return managerRoot;
+            }
+
+            return GetLegacyPersistentFolder();
+#endif
+        }
+
+        /// <summary>
+        /// Pre-1.10 state location, kept only for one-time migration into ManagerRoot.
+        /// </summary>
+        public static string GetLegacyPersistentFolder()
+        {
+#if UNITY_2021_3_OR_NEWER
+            return UnityEngine.Application.persistentDataPath;
+#else
             string localAppData = Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData);
             if (string.IsNullOrWhiteSpace(localAppData))
             {
-                // Headless Linux services can report an empty special folder. A relative
-                // path would scatter state into the current working directory.
                 localAppData = Path.GetTempPath();
             }
 
             var persistentDir = Path.Combine(localAppData, "SRTimestampFileGenerator");
-
-            // Ensure it exists!
             Directory.CreateDirectory(persistentDir);
-
             return persistentDir;
 #endif
         }
@@ -184,13 +206,15 @@ namespace SRTimestampLib
         /// Shared cache for API responses that apply to every Synth Riders installation.
         /// </summary>
         public static string GetApiCachePath() =>
-            Path.Combine(GetPersistentFolder(), "SRQD_api_cache.db");
+            Path.Combine(GetPersistentFolder(), "api-cache.sqlite");
 
         /// <summary>
-        /// Local map database for the selected Synth Riders content directory. The hash
-        /// keeps two installations from sharing installed-map state.
+        /// Local map database for the selected Synth Riders content directory.
         /// </summary>
-        public static string GetLocalDatabasePath()
+        public static string GetLocalDatabasePath() =>
+            Path.Combine(GetPersistentFolder(), "library.sqlite");
+
+        public static string GetLegacyLocalDatabasePath()
         {
             string contentDirectory = Path.GetFullPath(SynthCustomContentDir);
             byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(contentDirectory));
@@ -198,7 +222,7 @@ namespace SRTimestampLib
                 .Substring(0, 16)
                 .ToLowerInvariant();
             return Path.Combine(
-                GetPersistentFolder(),
+                GetLegacyPersistentFolder(),
                 "libraries",
                 libraryKey,
                 "SRQD_local.db");
