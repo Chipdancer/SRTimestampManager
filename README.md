@@ -211,7 +211,7 @@ srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
 
-## Unreleased
+## Version 1.11.2
 
 - Fixed `srm <SynthRidersUC-directory> --help` and `--version` to show global help or version instead of an unknown-command error.
 
