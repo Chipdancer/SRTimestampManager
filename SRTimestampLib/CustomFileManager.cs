@@ -1745,6 +1745,7 @@ namespace SRTimestampLib
             int processedTracks = 0;
             int totalTracks = 0;
             int numUpdated = 0;
+            int numDeleted = 0;
             bool markerProgressStarted = false;
             var markerProgressLogger = logger as ISRProgressLogHandler;
             bool useLiveMarkerProgress = markerProgressLogger != null && !Console.IsOutputRedirected;
@@ -1832,7 +1833,8 @@ namespace SRTimestampLib
                         .Where(map => map.id > 0)
                         .GroupBy(map => map.id)
                         .ToDictionary(group => group.Key, group => group.First());
-                    var filePathsByName = GetLocalMapFilePathsByName();
+                    bool completeFileIndex;
+                    var filePathsByName = GetLocalMapFilePathsByName(out completeFileIndex);
                     foreach (var unpublishedMap in unpublishedMaps ?? Enumerable.Empty<MapZMetadata>())
                     {
                         string name = Path.GetFileName(unpublishedMap.FilePath);
@@ -1845,6 +1847,8 @@ namespace SRTimestampLib
                         "SELECT id, file_name, leaderboard_hash, song_name FROM TracksCache");
                     var cmdUpdateSongName = conn.CreateCommand(
                         "UPDATE TracksCache SET song_name = @song_name WHERE id = @id");
+                    var cmdDeleteTrack = conn.CreateCommand(
+                        "DELETE FROM TracksCache WHERE id = @id");
                     var metadataByPath = new Dictionary<string, LocalSongFileMetadata?>(StringComparer.OrdinalIgnoreCase);
                     totalTracks = tracks.Count;
                     ReportMarkerProgress(force: true);
@@ -1859,6 +1863,20 @@ namespace SRTimestampLib
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             string fileName = Path.GetFileName(track.FileName ?? "");
+                            if (updateAllMaps &&
+                                completeFileIndex &&
+                                (string.IsNullOrWhiteSpace(fileName) ||
+                                 !filePathsByName.ContainsKey(fileName)))
+                            {
+                                cmdDeleteTrack.Bind("@id", track.Id);
+                                numDeleted += cmdDeleteTrack.ExecuteNonQuery();
+                                cacheChanged |= db.SetSongMarkersForFileName(
+                                    fileName,
+                                    Array.Empty<string>());
+                                TrackProcessed();
+                                continue;
+                            }
+
                             int filenameId = GetMapIdFromFileName(fileName);
                             string hash = track.Hash ?? "";
                             if (!updateAllMaps &&
@@ -1976,19 +1994,32 @@ namespace SRTimestampLib
                                   !hasCachedPublicationStatus &&
                                   isCachedUnpublished));
                             bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
-                            bool isAutomapper = apiMap?.automapper == true || localMap?.Automapper == true;
+                            var cachedMarkers = db.GetSongMarkersForFileName(fileName);
+                            bool markerAutomapper = cachedMarkers.Any(marker =>
+                                marker.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase)) ||
+                                SongMarkerRegex.Matches(track.SongName ?? "").Cast<Match>().Any(match =>
+                                    match.Value.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase));
+                            bool markerBeatSaberConvert = cachedMarkers.Any(marker =>
+                                marker.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase)) ||
+                                SongMarkerRegex.Matches(track.SongName ?? "").Cast<Match>().Any(match =>
+                                    match.Value.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase));
+                            bool isAutomapper = apiMap?.automapper == true ||
+                                localMap?.Automapper == true ||
+                                markerAutomapper;
                             bool isBeatSaberConvert =
-                                apiMap?.beat_saber_convert == true || localMap?.BeatSaberConvert == true;
+                                apiMap?.beat_saber_convert == true ||
+                                localMap?.BeatSaberConvert == true ||
+                                markerBeatSaberConvert;
 
                             var markerTokens = new List<string>();
                             if (isRemoved)
                             {
-                                markerTokens.Add("Removed");
+                                markerTokens.Add("REMOVED");
                             }
                             if (isRemovedDraft)
                             {
-                                markerTokens.Add("Removed");
-                                markerTokens.Add("Draft");
+                                markerTokens.Add("REMOVED");
+                                markerTokens.Add("DRAFT");
                             }
                             if (isUnpublished)
                             {
@@ -2010,11 +2041,11 @@ namespace SRTimestampLib
                             }
                             if (isAutomapper)
                             {
-                                markerTokens.Add("Automapper");
+                                markerTokens.Add("AUTOMAPPER");
                             }
                             if (isBeatSaberConvert)
                             {
-                                markerTokens.Add("Beat Saber Convert");
+                                markerTokens.Add("BEAT SABER CONVERT");
                             }
 
                             string marker = markerTokens.Count > 0
@@ -2030,7 +2061,7 @@ namespace SRTimestampLib
                                   !string.Equals(
                                       existingMarkers[0],
                                       marker,
-                                      StringComparison.OrdinalIgnoreCase);
+                                      StringComparison.Ordinal);
                             if (!markerChanged)
                             {
                                 cacheChanged |= db.SetSongMarkersForFileName(
@@ -2075,6 +2106,11 @@ namespace SRTimestampLib
                     });
 
                     logger.DebugLog($"Updated SynthDB song markers for {numUpdated} map(s)");
+                    if (numDeleted > 0)
+                    {
+                        logger.DebugLog(
+                            $"Deleted {numDeleted} SynthDB track(s) whose files are no longer present.");
+                    }
                     if (useLiveMarkerProgress && markerProgressLogger != null)
                     {
                         markerProgressLogger.ProgressLog(
@@ -2110,8 +2146,9 @@ namespace SRTimestampLib
             }
         }
 
-        private Dictionary<string, string> GetLocalMapFilePathsByName()
+        private Dictionary<string, string> GetLocalMapFilePathsByName(out bool complete)
         {
+            complete = Directory.Exists(FileUtils.CustomSongsPath);
             var pathsByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (string directory in new[]
                      {
@@ -2139,6 +2176,7 @@ namespace SRTimestampLib
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
+                    complete = false;
                     logger.ErrorLog($"Failed to enumerate map files in '{directory}': {e.Message}");
                 }
             }

@@ -593,6 +593,91 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task SRDownloadAll_SummaryCountsRemovedMapsSeparately()
+        {
+            string mapPath = CreateSynthMap("removed.synth", 343, "hash-343");
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(343, "hash-343", mapPath), new TestLogger());
+            database.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapAvailability(343, isAvailable: false);
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.ArchiveSummary.Print(
+                Path.GetDirectoryName(mapPath)!,
+                database,
+                dryRun: true,
+                verbose: false);
+
+            Assert.Contains("REMOVED: 1", capture.Out);
+            Assert.Contains("UNPUBLISHED: 0", capture.Out);
+        }
+
+        [Fact]
+        public async Task SRDownloadAll_SummaryMarksPreviouslyPublishedMapsAsUnconfirmed()
+        {
+            string mapPath = CreateSynthMap("unconfirmed.synth", 344, "hash-344");
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(344, "hash-344", mapPath), new TestLogger());
+            database.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapStatus(
+                mapPath,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false);
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.ArchiveSummary.Print(
+                Path.GetDirectoryName(mapPath)!,
+                database,
+                dryRun: true,
+                verbose: false);
+
+            Assert.Contains("UNCONFIRMED: 1", capture.Out);
+            Assert.Contains("UNPUBLISHED: 0", capture.Out);
+
+            capture.Clear();
+            database.SetApiMapAvailability(344, isAvailable: true);
+            await SRDownloadAll.ArchiveSummary.Print(
+                Path.GetDirectoryName(mapPath)!,
+                database,
+                dryRun: true,
+                verbose: false);
+
+            Assert.Contains("UNPUBLISHED: 1", capture.Out);
+            Assert.Contains("UNCONFIRMED: 0", capture.Out);
+        }
+
+        [Fact]
+        public async Task SRDownloadAll_SummaryUsesCachedTypeMarkers()
+        {
+            string mapPath = CreateSynthMap("typed.synth", 345, "hash-345");
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(345, "hash-345", mapPath), new TestLogger());
+            database.SetSongMarkersForFileName(
+                "typed.synth",
+                new[] { "(AUTOMAPPER BEAT SABER CONVERT)" });
+            using var capture = new ConsoleCapture();
+
+            await SRDownloadAll.ArchiveSummary.Print(
+                Path.GetDirectoryName(mapPath)!,
+                database,
+                dryRun: true,
+                verbose: false);
+
+            Assert.Contains(
+                "Beat Saber converts 1 | Automapper 1",
+                capture.Out);
+        }
+
+        [Fact]
         public async Task SRTimestampFileGenerator_WritesAMappingFromARealMap()
         {
             CreateSynthMap("song.synth", 342, "hash-342");
@@ -653,6 +738,10 @@ namespace SRTimestampLib.Tests
                 "19-unpublished-no-availability.synth",
                 19,
                 "hash-19");
+            string unconfirmed = CreateSynthMap(
+                "20-unconfirmed.synth",
+                20,
+                "hash-20");
             string removedWithoutMetadata = CreateSynthMap(
                 "16-removed.synth",
                 16,
@@ -708,6 +797,17 @@ namespace SRTimestampLib.Tests
                 published: false,
                 beatSaberConvert: false,
                 automapper: false);
+            database.TryAddMap(new MapZMetadata(20, "hash-20", unconfirmed), logger);
+            database.SetApiMapStatus(
+                unconfirmed,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapStatus(
+                unconfirmed,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false);
             database.TryAddMap(new MapZMetadata(16, "hash-16", removedWithoutMetadata), logger);
             database.SetApiMapStatus(
                 removedWithoutMetadata,
@@ -730,6 +830,11 @@ namespace SRTimestampLib.Tests
             Assert.Contains(unpublished, capture.Out);
             Assert.Contains("ID 19:", capture.Out);
             Assert.Contains(unpublishedWithoutAvailability, capture.Out);
+            Assert.Contains(
+                "Unconfirmed previously published beatmaps: 1",
+                capture.Out);
+            Assert.Contains("ID 20:", capture.Out);
+            Assert.Contains(unconfirmed, capture.Out);
             Assert.Contains(
                 "Draft beatmaps with a published version (archive): 1",
                 capture.Out);

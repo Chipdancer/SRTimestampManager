@@ -20,8 +20,9 @@ namespace SRTimestampLib
 
     /// <summary>
     /// Scans the current CustomSongs folder and separates removed maps, unpublished
-    /// beatmaps, unpublished drafts, drafts that should be archived, private drafts, and
-    /// maps that never had a site presence.
+    /// beatmaps, previously published maps with unconfirmed availability, unpublished
+    /// drafts, drafts that should be archived, private drafts, and maps that never had a
+    /// site presence.
     /// </summary>
     public sealed class MapAvailabilityReport
     {
@@ -31,6 +32,7 @@ namespace SRTimestampLib
         public int ScannedFiles { get; private set; }
         public List<MapAvailabilityEntry> Removed { get; } = new();
         public List<MapAvailabilityEntry> Unpublished { get; } = new();
+        public List<MapAvailabilityEntry> Unconfirmed { get; } = new();
         public List<MapAvailabilityEntry> DraftsWithPublishedVersion { get; } = new();
         public List<MapAvailabilityEntry> UnpublishedDrafts { get; } = new();
         public List<MapAvailabilityEntry> PrivateDrafts { get; } = new();
@@ -115,7 +117,14 @@ namespace SRTimestampLib
                          !cached.Published &&
                          !isMissing)
                 {
-                    report.Unpublished.Add(CreateEntry(siteId, fullPath));
+                    if (wasPublished && !isAvailable)
+                    {
+                        report.Unconfirmed.Add(CreateEntry(siteId, fullPath));
+                    }
+                    else
+                    {
+                        report.Unpublished.Add(CreateEntry(siteId, fullPath));
+                    }
                 }
                 else if (!hasSiteHistory)
                 {

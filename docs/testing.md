@@ -49,7 +49,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback, per-file timestamp state, unsupported-root SynthDB-only behavior |
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
 | `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
-| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; automapper/unpublished markers, confirmed type flags survive sparse API responses, dry run, missing SynthDB, DRAFT IDs |
+| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; uppercase and duplicate-marker cleanup, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, dry run, missing SynthDB, DRAFT IDs |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
 ### SRCustomLib
@@ -78,9 +78,9 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
-| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, never-on-site maps, available and unknown exclusions, help |
+| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, unconfirmed previously published maps, never-on-site maps, available and unknown exclusions, help |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
-| `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary and a real local map through `ArchiveSummary.Print` |
+| `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary, removed and unconfirmed categories, cached type-marker fallback, and a real local map through `ArchiveSummary.Print` |
 | `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
 | `SRTimestampFixer` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests` |
 | `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, argument rejection, and generating a mapping from a real local map |
@@ -115,10 +115,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 70.7% lines (5815/8227), 62.5% branches (3084/4931)
+Overall: 71.0% lines (5887/8293), 63.4% branches (3156/4979)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 330 tests). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 337 tests). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates

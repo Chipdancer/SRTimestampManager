@@ -70,9 +70,9 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("Song (Automapper)", ReadSongName());
+            Assert.Equal("Song (AUTOMAPPER)", ReadSongName());
             Assert.Contains(
-                "(Automapper)",
+                "(AUTOMAPPER)",
                 manager.db.GetSongMarkersForFileName("42-song.synth"));
         }
 
@@ -129,7 +129,7 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("Song (Automapper Beat Saber Convert)", ReadSongName());
+            Assert.Equal("Song (AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
             MapZMetadata map = manager.db.GetFromPath(mapPath)!;
             Assert.True(map.BeatSaberConvert);
             Assert.True(map.Automapper);
@@ -153,9 +153,9 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (Removed 48)", ReadSongName());
+            Assert.Equal("Song (REMOVED 48)", ReadSongName());
             Assert.Contains(
-                "(Removed 48)",
+                "(REMOVED 48)",
                 manager.db.GetSongMarkersForFileName("48-song.synth"));
         }
 
@@ -178,9 +178,9 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (Removed Draft 49 v1)", ReadSongName());
+            Assert.Equal("Song (REMOVED DRAFT 49 v1)", ReadSongName());
             Assert.Contains(
-                "(Removed Draft 49 v1)",
+                "(REMOVED DRAFT 49 v1)",
                 manager.db.GetSongMarkersForFileName("DRAFT-49-v1-song.synth"));
         }
 
@@ -204,7 +204,7 @@ namespace SRTimestampLib.Tests
                 updateAllMaps: true);
 
             Assert.Equal("Song (DRAFT 50 v1)", ReadSongName());
-            Assert.DoesNotContain("Removed", ReadSongName());
+            Assert.DoesNotContain("REMOVED", ReadSongName());
         }
 
         [Fact]
@@ -236,7 +236,76 @@ namespace SRTimestampLib.Tests
                 updateAllMaps: true);
 
             Assert.Equal("Song (DRAFT 51 v1)", ReadSongName());
-            Assert.DoesNotContain("Removed", ReadSongName());
+            Assert.DoesNotContain("REMOVED", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_RecoversTypeMarkersFromExistingSongName()
+        {
+            string mapPath = CreateMap("53-song.synth", 53, "hash-53");
+            CreateSynthDb(
+                "53-song.synth",
+                "hash-53",
+                "Song (Automapper Beat Saber Convert)");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(53, "hash-53", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song (AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_CollapsesDuplicateMarkers()
+        {
+            string mapPath = CreateMap("DRAFT-52-v1-song.synth", 52, "hash-52");
+            CreateSynthDb(
+                "DRAFT-52-v1-song.synth",
+                "hash-52",
+                "Song (Removed Draft 52 v1) (UNPUBLISHED DRAFT 52 v1)");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(52, "hash-52", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: false,
+                beatSaberConvert: false,
+                automapper: false,
+                isDraft: true);
+            manager.db.SetApiMapAvailability(52, isAvailable: false);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song (REMOVED DRAFT 52 v1)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_DeletesRowsForMissingFiles()
+        {
+            CreateSynthDb("99-missing.synth", "hash-99", "Song");
+            var manager = new CustomFileManager(_logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal(0, CountTracks());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_IncrementalUpdateKeepsMissingRows()
+        {
+            CreateSynthDb("98-missing.synth", "hash-98", "Song");
+            var manager = new CustomFileManager(_logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: false);
+
+            Assert.Equal(1, CountTracks());
         }
 
         [Fact]
@@ -337,6 +406,12 @@ namespace SRTimestampLib.Tests
         {
             using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
             return connection.ExecuteScalar<string>("SELECT song_name FROM TracksCache WHERE id = 1");
+        }
+
+        private static int CountTracks()
+        {
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            return connection.ExecuteScalar<int>("SELECT COUNT(*) FROM TracksCache");
         }
     }
 }

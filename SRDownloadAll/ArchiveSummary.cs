@@ -56,6 +56,7 @@ internal static class ArchiveSummary
         public bool HasZMetadata { get; init; }
         public bool HasApiStatus { get; init; }
         public bool Published { get; init; }
+        public bool WasEverPublished { get; init; }
         public bool BeatSaberConvert { get; init; }
         public bool Automapper { get; init; }
         public bool IsDraft { get; init; }
@@ -164,7 +165,7 @@ internal static class ArchiveSummary
         }
 
         LogStep(progressLogger, verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
-        PrintCurrentCounts(maps, files);
+        PrintCurrentCounts(localDb, maps, files);
     }
 
     private static List<(string Path, string Folder, bool IsCurrent)> EnumerateFiles(string customSongsDirectory)
@@ -241,6 +242,11 @@ internal static class ArchiveSummary
                         StringComparison.OrdinalIgnoreCase));
             }
 
+            var cachedMarkers = localDb.GetSongMarkersForFileName(Path.GetFileName(file.Path));
+            bool markerAutomapper = cachedMarkers.Any(marker =>
+                marker.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase));
+            bool markerBeatSaberConvert = cachedMarkers.Any(marker =>
+                marker.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase));
             string versionTag = GetVersionTag(file.Path);
             string versionKey = string.IsNullOrWhiteSpace(hash)
                 ? $"file:{Path.GetFileName(file.Path)}"
@@ -255,8 +261,9 @@ internal static class ArchiveSummary
                 HasZMetadata = hasZMetadata,
                 HasApiStatus = cachedMap?.HasApiStatus == true,
                 Published = cachedMap?.Published == true,
-                BeatSaberConvert = cachedMap?.BeatSaberConvert == true,
-                Automapper = cachedMap?.Automapper == true,
+                WasEverPublished = cachedMap?.WasEverPublished == true,
+                BeatSaberConvert = cachedMap?.BeatSaberConvert == true || markerBeatSaberConvert,
+                Automapper = cachedMap?.Automapper == true || markerAutomapper,
                 IsDraft = Path.GetFileName(file.Path).StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase),
                 VersionNumber = GetVersionNumber(versionTag),
                 LastWriteUtcTicks = new FileInfo(file.Path).LastWriteTimeUtc.Ticks
@@ -581,6 +588,7 @@ internal static class ArchiveSummary
     }
 
     private static void PrintCurrentCounts(
+        LocalDatabase localDb,
         List<ArchiveFile> maps,
         List<(string Path, string Folder, bool IsCurrent)> files)
     {
@@ -597,18 +605,24 @@ internal static class ArchiveSummary
             !knownPaths.Contains(Path.GetFullPath(file.Path)));
         int draftCount = 0;
         int unpublishedCount = unidentifiedUnpublishedCount;
+        int unconfirmedCount = 0;
+        int removedCount = 0;
         int publishedCount = 0;
         int notOnZCount = unidentifiedCurrentCount;
         int convertCount = 0;
         int automapperCount = 0;
 
-        foreach (var group in activeMapsById.Values)
+        foreach (var entry in activeMapsById)
         {
+            int mapId = entry.Key;
+            var group = entry.Value;
             if (group.Any(map => map.IsDraft))
             {
                 draftCount++;
             }
 
+            bool isRemoved = localDb.IsApiMapConfirmedMissing(mapId) ||
+                localDb.IsContentRemoved(ContentType.Map, mapId);
             var cachedStatus = group
                 .Where(map => map.HasApiStatus)
                 .OrderByDescending(GetLocationPriority)
@@ -617,12 +631,15 @@ internal static class ArchiveSummary
             bool isUnpublished = cachedStatus != null
                 ? !cachedStatus.Published
                 : group.Any(map => string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase));
+            bool wasPublished = cachedStatus?.Published == true ||
+                group.Any(map => map.WasEverPublished);
+            bool isConfirmedAvailable = localDb.IsApiMapConfirmedAvailable(mapId);
 
-            if (cachedStatus?.BeatSaberConvert == true)
+            if (group.Any(map => map.BeatSaberConvert))
             {
                 convertCount++;
             }
-            if (cachedStatus?.Automapper == true)
+            if (group.Any(map => map.Automapper))
             {
                 automapperCount++;
             }
@@ -631,7 +648,15 @@ internal static class ArchiveSummary
             {
                 continue;
             }
-            if (isUnpublished)
+            if (isRemoved)
+            {
+                removedCount++;
+            }
+            else if (isUnpublished && wasPublished && !isConfirmedAvailable)
+            {
+                unconfirmedCount++;
+            }
+            else if (isUnpublished)
             {
                 unpublishedCount++;
             }
@@ -645,10 +670,12 @@ internal static class ArchiveSummary
             }
         }
 
-        int totalCurrentCount = draftCount + unpublishedCount + publishedCount + notOnZCount;
+        int totalCurrentCount = draftCount + unpublishedCount + unconfirmedCount +
+            removedCount + publishedCount + notOnZCount;
         ConsoleOutput.WriteLine(
             $"Current beatmaps: {totalCurrentCount} | Not on Z: {notOnZCount} | DRAFT: {draftCount} | " +
-            $"UNPUBLISHED: {unpublishedCount} | PUBLISHED: {publishedCount}",
+            $"UNPUBLISHED: {unpublishedCount} | UNCONFIRMED: {unconfirmedCount} | " +
+            $"REMOVED: {removedCount} | PUBLISHED: {publishedCount}",
             ConsoleColor.Cyan);
         ConsoleOutput.WriteLine($"Current map types: Beat Saber converts {convertCount} | Automapper {automapperCount}", ConsoleColor.Cyan);
     }

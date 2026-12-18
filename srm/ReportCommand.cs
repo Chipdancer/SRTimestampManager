@@ -163,6 +163,10 @@ internal static class ReportCommand
         WriteAvailabilityEntries(report.Unpublished, includeId: true);
         Console.WriteLine();
         Console.WriteLine(
+            $"Unconfirmed previously published beatmaps: {report.Unconfirmed.Count}");
+        WriteAvailabilityEntries(report.Unconfirmed, includeId: true);
+        Console.WriteLine();
+        Console.WriteLine(
             $"Unpublished draft beatmaps: {report.UnpublishedDrafts.Count}");
         WriteAvailabilityEntries(report.UnpublishedDrafts, includeId: true);
         Console.WriteLine();
@@ -375,6 +379,7 @@ internal static class ReportCommand
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
         Console.WriteLine("  - maps no longer available on the site");
         Console.WriteLine("  - unpublished beatmaps");
+        Console.WriteLine("  - unconfirmed previously published beatmaps");
         Console.WriteLine("  - unpublished draft beatmaps");
         Console.WriteLine("  - drafts with a published version (archive)");
         Console.WriteLine("  - private drafts with no Z properties");

@@ -71,7 +71,7 @@ live in `docs/testing.md`.
 | D57 | Empty filters and short API pages do not truncate work | Fixed |
 | D58 | Unity HTTP paths mirror desktop behavior | Fixed |
 | D59 | Persistent state falls back to a writable directory | Fixed |
-| D60 | Report removed, unpublished, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
+| D60 | Report removed, unpublished, unconfirmed, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
 
 ## Implementation status
 
@@ -1021,11 +1021,15 @@ change desktop storage paths without a migration that preserves existing data.
 - Unpublished copies go to `UNPUBLISHED`.
 - Byte-identical archived copies are removed only when a same-named copy exists in
   `CustomSongs`.
-- Song markers use current or cached API state.
+- Song markers use current or cached API state, including confirmed Automapper and Beat
+  Saber Convert markers recovered from an existing SynthDB song name.
 - Beat Saber Convert and Automapper are immutable. A confirmed true value is preserved
   when a fallback API omits or reports a sparse false value, so markers do not disappear.
-- Known markers are replaced as a combined suffix rather than appended repeatedly.
+- Known markers are replaced as a combined uppercase suffix rather than appended
+  repeatedly, so duplicate or mixed-case markers collapse to one marker.
 - Maps without a `TracksCache` row are not inserted into SynthDB.
+- Full scans delete `TracksCache` rows whose `file_name` no longer exists in the local
+  content tree.
 
 ## 9. Network and file safety
 
@@ -1233,8 +1237,13 @@ categories separately:
   missing, and the map has site history (Z metadata, cached API status, confirmed
   availability, or a tombstone). A draft with a site identifier, no published version, and
   no site availability also belongs here.
-- Unpublished beatmaps: cached publication status says the map is not published and the
-  map is not known missing. A confirmed-available cache entry is not required.
+- Unpublished beatmaps: cached publication status says the map is not published, the
+  map is not known missing, and either it has no publication history or the API confirmed
+  it is still available. A confirmed-available cache entry is not required for a map that
+  was never published.
+- Unconfirmed beatmaps: a previously published map is cached as unpublished, but there is
+  no confirmed-available or confirmed-missing entry. Rechecking availability, such as with
+  `download --summary --force`, resolves these to unpublished or removed.
 - Unpublished draft beatmaps: drafts that have Z properties and cached site availability
   but no published version.
 - Drafts with a published version: a draft that has a published local version, or whose
@@ -1245,8 +1254,10 @@ categories separately:
 
 The report uses cached availability and tombstones; it does not make network requests.
 Archived folders are not scanned. A file that cannot be read as a beatmap archive is
-skipped rather than guessed. SynthDB song names use `(Removed)` for maps that were once
-published and are now confirmed missing. Removed drafts use `(Removed Draft 12308 v3)`.
+skipped rather than guessed. SynthDB song names use `(REMOVED)` for maps that were once
+published and are now confirmed missing. Removed drafts use `(REMOVED DRAFT 12308 v3)`.
+Marker keywords are uppercase, duplicate markers collapse into one suffix, and full scans
+delete `TracksCache` rows whose files are no longer present.
 
 ### Open test gates
 
