@@ -154,3 +154,7 @@ __pycache__/
 
 # Agent workspace state
 .openhands/
+.agents_tmp/
+# Personal discovery inputs
+/SynthDB
+/*.synth

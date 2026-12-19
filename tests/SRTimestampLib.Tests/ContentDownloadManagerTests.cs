@@ -331,6 +331,54 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_UpdateExistingTimestampsRefreshesInstalledStage()
+        {
+            Directory.CreateDirectory(FileUtils.CustomStagesPath);
+            string stagePath = Path.Combine(FileUtils.CustomStagesPath, "stage-existing.stage");
+            await File.WriteAllTextAsync(stagePath, "stage payload");
+            var database = new LocalDatabase(_logger);
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 77),
+                ContentType = ContentType.Stage,
+                ContentId = 77,
+                FilePath = stagePath,
+                Sha256 = "existing",
+                Length = 13,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":77,"published":false,"published_at":"2023-07-06T15:20:40Z","filename_original":"stage-existing.stage","download_url":"/api/models/stages/77/download"}]
+                """);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                updateExistingTimestamps: true);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, result.Refreshed);
+            DateTime expected = new(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc);
+            Assert.True(FileUtils.TryGetDateModifiedUtc(stagePath, _logger, out DateTime actual));
+            Assert.Equal(expected, actual);
+            ContentFileRecord refreshed = Assert.Single(database.GetContentFilesCopy(ContentType.Stage, 77));
+            Assert.Equal(TimestampStates.Applied, refreshed.Timestamp?.State);
+            Assert.Equal(expected, refreshed.Timestamp?.DesiredTimestampUtc);
+        }
+
+        [Fact]
         public async Task DownloadAsync_RecordsTheDownloadedFileInTheLocalLibrary()
         {
             using var server = new TestHttpServer();

@@ -311,12 +311,28 @@ namespace SRTimestampLib.Tests
                 IsPrimary = false,
                 FirstSeenAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc),
                 LastSeenAtUtc = new DateTime(2026, 12, 17, 1, 0, 0, DateTimeKind.Utc),
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                    DesiredTimestampSource = TimestampSources.SitePublishedAt,
+                    State = TimestampStates.Applied,
+                },
             }));
             record = Assert.Single(loaded.GetContentFilesCopy(ContentType.Stage, 77));
             Assert.Equal("new-hash", record.Sha256);
             Assert.Equal(13, record.Length);
             Assert.Equal("modified", record.Status);
             Assert.False(record.IsPrimary);
+            Assert.Equal(TimestampStates.Applied, record.Timestamp?.State);
+            Assert.True(await loaded.Save());
+
+            var reloaded = CreatePersistentDatabase();
+            Assert.True(await reloaded.LoadExisting());
+            record = Assert.Single(reloaded.GetContentFilesCopy(ContentType.Stage, 77));
+            Assert.Equal(TimestampStates.Applied, record.Timestamp?.State);
+            Assert.Equal(
+                new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                record.Timestamp?.DesiredTimestampUtc);
         }
 
         [Fact]

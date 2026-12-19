@@ -59,8 +59,11 @@ namespace SRTimestampLib
             @"^(?:DRAFT-)?(?<id>\d+)-",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex SongMarkerRegex = new(
-            @"\s*\((?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT)\b[^)]*\)",
+            @"\s*\((?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT|VERSION)\b[^)]*\)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex NumericIdMarkerRegex = new(
+            @"\s*\(\d+\)\s*$",
+            RegexOptions.Compiled);
 
         public bool _logVerbose = false;
 
@@ -238,7 +241,28 @@ namespace SRTimestampLib
             }
 
             _newlyAddedMapPaths.TryAdd(Path.GetFullPath(metadata.FilePath), 0);
-            return db.TryAddMap(metadata, logger);
+            bool added = db.TryAddMap(metadata, logger);
+            if (added)
+            {
+                DateTime now = DateTime.UtcNow;
+                string contentKey = DownloadPolicy.FormatContentKey(ContentType.Map, metadata.id);
+                db.RecordMapVersion(new MapVersionRecord
+                {
+                    VersionId = $"{contentKey}:{metadata.hash}:v{metadata.VersionNumber}",
+                    ContentKey = contentKey,
+                    SiteId = metadata.id,
+                    Hash = metadata.hash,
+                    VersionNumber = metadata.VersionNumber,
+                    FilePath = Path.GetFullPath(metadata.FilePath),
+                    FileName = Path.GetFileName(metadata.FilePath),
+                    FolderState = metadata.ArchiveFolder ?? ArchiveFolders.Active,
+                    IsActive = !metadata.IsArchived,
+                    FirstSeenAtUtc = now,
+                    LastSeenAtUtc = now,
+                    StateChangedAtUtc = now,
+                }, "added");
+            }
+            return added;
         }
 
         public string[] GetNewlyAddedMapPaths() => _newlyAddedMapPaths.Keys.ToArray();
@@ -635,6 +659,7 @@ namespace SRTimestampLib
                     }
 
                     metadata.FilePath = filePath;
+                    ApplyArchiveMetadata(metadata, filePath);
                     return metadata;
                 }
 
@@ -654,7 +679,9 @@ namespace SRTimestampLib
                 // We have information from Z to add this in ourselves
                 logger.ErrorLog($"Creating missing {metadataFileName} for {fileName}");
                 await CreateMapMetadata(filePath, metadataFileName, mapFromZ);
-                return new MapZMetadata(mapFromZ.id, mapFromZ.hash, filePath);
+                var createdMetadata = new MapZMetadata(mapFromZ.id, mapFromZ.hash, filePath);
+                ApplyArchiveMetadata(createdMetadata, filePath);
+                return createdMetadata;
             }
             catch (InvalidDataException)
             {
@@ -678,6 +705,29 @@ namespace SRTimestampLib
             }
 
             return null;
+        }
+
+        private static void ApplyArchiveMetadata(MapZMetadata metadata, string filePath)
+        {
+            metadata.VersionNumber = MapVersionHelper.GetVersionNumber(filePath);
+            metadata.ArchiveFolder = MapVersionHelper.GetArchiveFolder(filePath);
+            metadata.IsArchived = !string.Equals(
+                metadata.ArchiveFolder,
+                ArchiveFolders.Active,
+                StringComparison.OrdinalIgnoreCase);
+            metadata.IsZDistributed = true;
+            metadata.PublicationStatusUnknown = !metadata.HasApiStatus;
+            SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
+            metadata.Timestamp ??= new TimestampState();
+            metadata.Timestamp.ArchiveMetadataPresent = archiveInfo.MetadataPresent;
+            metadata.Timestamp.ArchiveMetadataEncrypted = archiveInfo.MetadataEncrypted;
+            metadata.Timestamp.ArchiveMetadataTimestampUtc = archiveInfo.MetadataTimestampUtc;
+            metadata.Timestamp.ArchiveMetadataSource = archiveInfo.MetadataTimestampField;
+            metadata.Timestamp.ArchiveFallbackTimestampUtc = archiveInfo.FallbackTimestampUtc;
+            metadata.Timestamp.ArchiveFallbackSource = archiveInfo.FallbackSource;
+            metadata.Timestamp.ArchiveFallbackEntry = archiveInfo.FallbackEntry;
+            metadata.Timestamp.ArchiveFallbackComputedAtUtc = archiveInfo.ComputedAtUtc;
+            metadata.Timestamp.PublicationStatusUnknown = metadata.PublicationStatusUnknown;
         }
 
         private static MapperSnapshot? GetMapperSnapshotForMap(LocalDatabase database, MapItem map)
@@ -941,21 +991,52 @@ namespace SRTimestampLib
                         continue;
                     }
 
-                    DateTime? archiveTimestampUtc = GetLatestArchiveFileTimestampUtc(mapPath);
-                    if (!archiveTimestampUtc.HasValue)
+                    SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(mapPath);
+                    ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
+                        archiveInfo,
+                        null);
+                    if (!archiveTimestamp.TimestampUtc.HasValue)
                     {
                         continue;
                     }
 
                     if (FileUtils.TrySetDateModifiedUtcIfDifferent(
                             mapPath,
-                            archiveTimestampUtc.Value,
+                            archiveTimestamp.TimestampUtc.Value,
                             logger,
                             out bool archiveChanged) &&
                         archiveChanged)
                     {
                         numUpdated++;
                         numArchiveFallbacks++;
+                        MapZMetadata? localMap = db.GetFromPath(mapPath);
+                        if (localMap != null)
+                        {
+                            localMap.Timestamp ??= new TimestampState();
+                            localMap.Timestamp.DesiredTimestampUtc = archiveTimestamp.TimestampUtc;
+                            localMap.Timestamp.DesiredTimestampSource = archiveTimestamp.Source;
+                            localMap.Timestamp.FilesystemTimestampUtc = archiveTimestamp.TimestampUtc;
+                            localMap.Timestamp.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                            localMap.Timestamp.ArchiveMetadataPresent = archiveTimestamp.MetadataPresent;
+                            localMap.Timestamp.ArchiveMetadataEncrypted = archiveTimestamp.MetadataEncrypted;
+                            if (string.Equals(
+                                    archiveTimestamp.Source,
+                                    TimestampSources.SynthriderzMetaUploadedAt,
+                                    StringComparison.OrdinalIgnoreCase))
+                            {
+                                localMap.Timestamp.ArchiveMetadataTimestampUtc = archiveTimestamp.TimestampUtc;
+                                localMap.Timestamp.ArchiveMetadataSource = archiveTimestamp.Source;
+                            }
+                            else
+                            {
+                                localMap.Timestamp.ArchiveFallbackTimestampUtc = archiveTimestamp.TimestampUtc;
+                                localMap.Timestamp.ArchiveFallbackSource = archiveTimestamp.Source;
+                                localMap.Timestamp.ArchiveFallbackEntry = archiveTimestamp.Entry;
+                                localMap.Timestamp.ArchiveFallbackComputedAtUtc = archiveTimestamp.ComputedAtUtc;
+                            }
+                            localMap.Timestamp.State = TimestampStates.Applied;
+                            localMap.Timestamp.LastTimestampCheckUtc = DateTime.UtcNow;
+                        }
                     }
                 }
 
@@ -1098,7 +1179,7 @@ namespace SRTimestampLib
         /// </summary>
         public async Task UpdateSynthDBTimestamps(
             IEnumerable<MapItem>? apiMaps = null,
-            bool useArchiveFallback = false,
+            bool scanUnindexed = false,
             IEnumerable<string>? filePathsToUpdate = null,
             CancellationToken cancellationToken = default)
         {
@@ -1162,34 +1243,19 @@ namespace SRTimestampLib
             }
             localMaps = localMaps.Where(map => File.Exists(map.FilePath)).ToList();
 
-            var apiTimestampsByHash = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
-            var apiTimestampsByFileName = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+            var apiMapsByHash = new Dictionary<string, MapItem>(StringComparer.OrdinalIgnoreCase);
+            var apiMapsByFileName = new Dictionary<string, MapItem>(StringComparer.OrdinalIgnoreCase);
             if (apiMaps != null)
             {
                 foreach (var apiMap in apiMaps)
                 {
-                    var apiTimestampUtc = apiMap.GetBestAvailableTimestampUtc();
-                    if (apiTimestampUtc == null)
-                    {
-                        continue;
-                    }
-
-                    var timestamp = apiTimestampUtc.Value;
                     if (!string.IsNullOrEmpty(apiMap.hash))
                     {
-                        if (!apiTimestampsByHash.TryGetValue(apiMap.hash, out var existingHashTimestamp) ||
-                            timestamp > existingHashTimestamp)
-                        {
-                            apiTimestampsByHash[apiMap.hash] = timestamp;
-                        }
+                        apiMapsByHash[apiMap.hash] = apiMap;
                     }
                     if (!string.IsNullOrEmpty(apiMap.filename))
                     {
-                        if (!apiTimestampsByFileName.TryGetValue(apiMap.filename, out var existingFileTimestamp) ||
-                            timestamp > existingFileTimestamp)
-                        {
-                            apiTimestampsByFileName[apiMap.filename] = timestamp;
-                        }
+                        apiMapsByFileName[apiMap.filename] = apiMap;
                     }
                 }
             }
@@ -1200,7 +1266,7 @@ namespace SRTimestampLib
             var unindexedPaths = new List<string>();
             try
             {
-                if (useArchiveFallback && requestedPaths != null)
+                if (scanUnindexed && requestedPaths != null)
                 {
                     unindexedPaths = requestedPaths
                         .Where(filePath =>
@@ -1212,7 +1278,7 @@ namespace SRTimestampLib
                                 StringComparison.OrdinalIgnoreCase))
                         .ToList();
                 }
-                else if (useArchiveFallback && Directory.Exists(FileUtils.CustomSongsPath))
+                else if (scanUnindexed && Directory.Exists(FileUtils.CustomSongsPath))
                 {
                     unindexedPaths = Directory.GetFiles(FileUtils.CustomSongsPath, $"*{MAP_EXTENSION}")
                         .Where(filePath => !indexedPaths.Contains(Path.GetFullPath(filePath)))
@@ -1229,8 +1295,6 @@ namespace SRTimestampLib
             int numProcessed = 0;
             int numFromApi = 0;
             int numFromArchives = 0;
-            int numFromArchiveCache = 0;
-            bool archiveCacheChanged = false;
             bool timestampStateChanged = false;
             var progressLogger = logger as ISRProgressLogHandler;
             bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
@@ -1238,7 +1302,7 @@ namespace SRTimestampLib
             void ReportStatus()
             {
                 string status =
-                    $"Scanned {scannedCount}/{totalCount} | Updated {numProcessed} | API {numFromApi} | Archive {numFromArchives} | Cached {numFromArchiveCache} | Missing {missingCount}";
+                    $"Scanned {scannedCount}/{totalCount} | Updated {numProcessed} | API {numFromApi} | Archive {numFromArchives} | Missing {missingCount}";
                 if (useLiveProgress && progressLogger != null)
                 {
                     progressLogger.ProgressLog("Updating SynthDB timestamps...", 0);
@@ -1284,52 +1348,63 @@ namespace SRTimestampLib
                                 continue;
                             }
 
-                            DateTime? timestamp = null;
-                            if (apiTimestampsByHash.TryGetValue(map.hash, out var apiTimestamp) ||
-                                apiTimestampsByFileName.TryGetValue(Path.GetFileName(map.FilePath), out apiTimestamp))
+                            MapItem? apiMap = null;
+                            if (apiMapsByHash.TryGetValue(map.hash, out var hashMap))
                             {
-                                timestamp = apiTimestamp;
+                                apiMap = hashMap;
+                            }
+                            else if (apiMapsByFileName.TryGetValue(
+                                         Path.GetFileName(map.FilePath),
+                                         out var fileNameMap))
+                            {
+                                apiMap = fileNameMap;
+                            }
+
+                            TimestampState timestampState = apiMap != null
+                                ? TimestampSelector.FromContentItem(apiMap, DateTime.UtcNow)
+                                : map.Timestamp ?? new TimestampState();
+                            if (apiMap != null)
+                            {
                                 numFromApi++;
                             }
-                            else if (useArchiveFallback)
+
+                            SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(map.FilePath);
+                            ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
+                                archiveInfo,
+                                timestampState.SiteUploadedAtUtc);
+                            if (archiveTimestamp.TimestampUtc.HasValue)
                             {
-                                if (db.TryGetArchiveTimestampCache(
-                                        map.FilePath,
-                                        fileLength,
-                                        lastWriteUtcTicks,
-                                        out timestamp))
-                                {
-                                    numFromArchiveCache++;
-                                    if (timestamp.HasValue)
-                                    {
-                                        numFromArchives++;
-                                    }
-                                }
-                                else
-                                {
-                                    timestamp = GetLatestArchiveFileTimestampUtc(map.FilePath);
-                                    if (File.Exists(map.FilePath) &&
-                                        db.SetArchiveTimestampCache(
-                                            map.FilePath,
-                                            fileLength,
-                                            lastWriteUtcTicks,
-                                            timestamp))
-                                    {
-                                        archiveCacheChanged = true;
-                                    }
-                                    if (timestamp.HasValue)
-                                    {
-                                        numFromArchives++;
-                                    }
-                                }
+                                numFromArchives++;
                             }
-                            else
-                            {
-                                timestamp = lastWriteUtc;
-                            }
+
+                            DateTime? timestamp = TimestampSelector.Select(
+                                timestampState,
+                                localMappingUtc: null,
+                                synthDbTimestampUtc: null,
+                                archive: archiveTimestamp,
+                                contentId: map.id);
+
+                            map.IsZDistributed = ZDistributionDetector.IsZDistributed(
+                                map.FilePath,
+                                map.id,
+                                map.hash);
+                            map.PublicationStatusUnknown = apiMap == null &&
+                                !map.HasApiStatus &&
+                                map.IsZDistributed;
+                            map.VersionNumber = MapVersionHelper.GetVersionNumber(map.FilePath);
+                            map.ArchiveFolder = MapVersionHelper.GetArchiveFolder(map.FilePath);
+                            map.IsArchived = !string.Equals(
+                                map.ArchiveFolder,
+                                ArchiveFolders.Active,
+                                StringComparison.OrdinalIgnoreCase);
+                            timestampState.PublicationStatusUnknown = map.PublicationStatusUnknown;
 
                             if (!timestamp.HasValue)
                             {
+                                timestampState.State = TimestampStates.Tracked;
+                                timestampState.LastTimestampCheckUtc = DateTime.UtcNow;
+                                map.Timestamp = timestampState;
+                                timestampStateChanged = true;
                                 if (scannedCount % 250 == 0)
                                 {
                                     ReportStatus();
@@ -1351,20 +1426,6 @@ namespace SRTimestampLib
                                     // cached capability forever.
                                     db.InvalidateContentRootState();
                                 }
-                                if (useArchiveFallback &&
-                                    TryGetFileFingerprint(
-                                        map.FilePath,
-                                        out long updatedFileLength,
-                                        out long updatedLastWriteUtcTicks,
-                                        out _) &&
-                                    db.SetArchiveTimestampCache(
-                                        map.FilePath,
-                                        updatedFileLength,
-                                        updatedLastWriteUtcTicks,
-                                        timestamp))
-                                {
-                                    archiveCacheChanged = true;
-                                }
                             }
 
                             cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
@@ -1380,24 +1441,26 @@ namespace SRTimestampLib
                                     ? currentFilesystemTimestamp
                                     : null;
                             bool filesystemMatches = filesystemTimestampUtc == timestamp.Value;
-                            map.Timestamp = new TimestampState
-                            {
-                                DesiredTimestampUtc = timestamp.Value,
-                                FilesystemTimestampUtc = filesystemTimestampUtc,
-                                FilesystemTimestampSetAtUtc = fileTimestampApplied && filesystemMatches
+                            timestampState.DesiredTimestampUtc = timestamp.Value;
+                            timestampState.FilesystemTimestampUtc = filesystemTimestampUtc;
+                            timestampState.FilesystemTimestampSetAtUtc =
+                                fileTimestampApplied && filesystemMatches
                                     ? checkedAtUtc
-                                    : map.Timestamp?.FilesystemTimestampSetAtUtc,
-                                SynthDbTimestampUtc = timestamp.Value,
-                                SynthDbTimestampAppliedAtUtc = checkedAtUtc,
-                                LastTimestampCheckUtc = checkedAtUtc,
-                                State = !canWriteFilesystem
-                                    ? TimestampStates.SynthDbOnly
-                                    : !fileTimestampApplied
-                                        ? TimestampStates.Failed
-                                        : filesystemMatches
-                                            ? TimestampStates.Applied
-                                            : TimestampStates.SynthDbOnly,
-                            };
+                                    : timestampState.FilesystemTimestampSetAtUtc;
+                            timestampState.SynthDbTimestampUtc = timestamp.Value;
+                            timestampState.SynthDbTimestampAppliedAtUtc = checkedAtUtc;
+                            timestampState.SynthDbTable = "TracksCache";
+                            timestampState.SynthDbColumn = "date_created";
+                            timestampState.SynthDbKey = map.hash;
+                            timestampState.LastTimestampCheckUtc = checkedAtUtc;
+                            timestampState.State = !canWriteFilesystem
+                                ? TimestampStates.SynthDbOnly
+                                : !fileTimestampApplied
+                                    ? TimestampStates.Failed
+                                    : filesystemMatches
+                                        ? TimestampStates.Applied
+                                        : TimestampStates.SynthDbOnly;
+                            map.Timestamp = timestampState;
                             timestampStateChanged = true;
 
                             if (scannedCount % 250 == 0)
@@ -1422,19 +1485,32 @@ namespace SRTimestampLib
                                 continue;
                             }
 
-                            DateTime? timestamp = null;
-                            if (apiTimestampsByFileName.TryGetValue(Path.GetFileName(filePath), out var apiTimestamp))
+                            MapItem? apiMap = apiMapsByFileName.TryGetValue(
+                                Path.GetFileName(filePath),
+                                out var apiMapByFileName)
+                                ? apiMapByFileName
+                                : null;
+                            TimestampState timestampState = apiMap != null
+                                ? TimestampSelector.FromContentItem(apiMap, DateTime.UtcNow)
+                                : new TimestampState();
+                            if (apiMap != null)
                             {
-                                timestamp = apiTimestamp;
                                 numFromApi++;
                             }
-                            else
+
+                            SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
+                            ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
+                                archiveInfo,
+                                timestampState.SiteUploadedAtUtc);
+                            DateTime? timestamp = TimestampSelector.Select(
+                                timestampState,
+                                localMappingUtc: null,
+                                synthDbTimestampUtc: null,
+                                archive: archiveTimestamp,
+                                contentId: apiMap?.id ?? 0);
+                            if (timestamp.HasValue)
                             {
-                                timestamp = GetLatestArchiveFileTimestampUtc(filePath);
-                                if (timestamp.HasValue)
-                                {
-                                    numFromArchives++;
-                                }
+                                numFromArchives++;
                             }
 
                             if (timestamp.HasValue)
@@ -1498,7 +1574,7 @@ namespace SRTimestampLib
                 }
             }
 
-            if ((staleMapsRemoved > 0 || archiveCacheChanged || timestampStateChanged) &&
+            if ((staleMapsRemoved > 0 || timestampStateChanged) &&
                 !await db.Save())
             {
                 logger.ErrorLog("Failed to save local database after timestamp cache or missing-map updates");
@@ -1507,8 +1583,143 @@ namespace SRTimestampLib
             logger.DebugLog(
                 $"{(updateSucceeded ? "Finished" : "Stopped")} updating SynthDB timestamps: " +
                 $"{numProcessed} updated, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
-                $"({numFromArchiveCache} cached), missing {missingCount}");
+                $"missing {missingCount}");
         }
+
+        private sealed class SynthDbContentTimestampRow
+        {
+            [Column("id")]
+            public int Id { get; set; }
+
+            [Column("file_name")]
+            public string FileName { get; set; } = "";
+
+            [Column("date_created")]
+            public long? DateCreated { get; set; }
+        }
+
+        /// <summary>
+        /// Writes content timestamps to the SynthDB tables that exist for them. Stages use
+        /// StagesCache; avatars and playlists have no approved table, so they stay tracked only.
+        /// </summary>
+        public int UpdateSynthDbContentTimestamps(
+            IEnumerable<ContentFileRecord> contentFiles,
+            CancellationToken cancellationToken = default)
+        {
+            if (DryRun)
+            {
+                return 0;
+            }
+
+            List<ContentFileRecord> candidates = contentFiles
+                .Where(file =>
+                    file.ContentType == ContentType.Stage &&
+                    file.Timestamp?.DesiredTimestampUtc.HasValue == true &&
+                    File.Exists(file.FilePath))
+                .ToList();
+            if (candidates.Count == 0)
+            {
+                return 0;
+            }
+
+            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB content timestamps"))
+            {
+                return 0;
+            }
+
+            if (!TryBackupSynthDb())
+            {
+                return 0;
+            }
+
+            int updated = 0;
+            try
+            {
+                using var conn = OpenSynthDbForWrite();
+                if (!TableExists(conn, "StagesCache"))
+                {
+                    logger.DebugLog(
+                        "SynthDB has no StagesCache table; stage timestamps stay tracked without a SynthDB write.");
+                    return 0;
+                }
+
+                List<SynthDbContentTimestampRow> rows = conn.Query<SynthDbContentTimestampRow>(
+                    "SELECT id, file_name, date_created FROM StagesCache");
+                var rowsByName = new Dictionary<string, SynthDbContentTimestampRow>(
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (SynthDbContentTimestampRow row in rows)
+                {
+                    if (string.IsNullOrWhiteSpace(row.FileName))
+                    {
+                        continue;
+                    }
+
+                    rowsByName.TryAdd(row.FileName, row);
+                    rowsByName.TryAdd(Path.GetFileName(row.FileName), row);
+                }
+
+                var command = conn.CreateCommand(
+                    "UPDATE StagesCache SET date_created = @date_created " +
+                    "WHERE id = @id AND (date_created IS NULL OR date_created <> @date_created)");
+                conn.RunInTransaction(() =>
+                {
+                    foreach (ContentFileRecord file in candidates)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string fullName = Path.GetFileName(file.FilePath);
+                        string relativeName = Path.GetRelativePath(
+                                FileUtils.SynthCustomContentDir,
+                                file.FilePath)
+                            .Replace(Path.DirectorySeparatorChar, '/');
+                        if (!rowsByName.TryGetValue(relativeName, out var row) &&
+                            !rowsByName.TryGetValue(fullName, out row))
+                        {
+                            logger.DebugLog(
+                                $"No StagesCache row for {fullName}; stage timestamp stays tracked only.");
+                            continue;
+                        }
+
+                        DateTime desired = file.Timestamp!.DesiredTimestampUtc!.Value;
+                        long unixSeconds = (long)(desired - DateTime.UnixEpoch).TotalSeconds;
+                        command.Bind("@date_created", unixSeconds);
+                        command.Bind("@id", row.Id);
+                        int affected = command.ExecuteNonQuery();
+                        file.Timestamp.SynthDbTable = "StagesCache";
+                        file.Timestamp.SynthDbColumn = "date_created";
+                        file.Timestamp.SynthDbKey = row.FileName;
+                        if (affected > 0 || row.DateCreated != unixSeconds)
+                        {
+                            file.Timestamp.SynthDbTimestampUtc = desired;
+                            file.Timestamp.SynthDbTimestampAppliedAtUtc = DateTime.UtcNow;
+                            updated++;
+                        }
+                    }
+
+                    if (!SynthRidersProcessGuard.EnsureNotRunning(
+                            logger,
+                            "update SynthDB content timestamps"))
+                    {
+                        throw new InvalidOperationException(
+                            "SynthRiders started during the content timestamp update.");
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to update SynthDB content timestamps: {e.Message}");
+            }
+
+            return updated;
+        }
+
+        private static bool TableExists(SQLiteConnection connection, string tableName) =>
+            connection.ExecuteScalar<int>(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?",
+                tableName) > 0;
 
         private bool _synthDbBackupCreated;
 
@@ -1547,12 +1758,61 @@ namespace SRTimestampLib
             return connection;
         }
 
+        /// <summary>
+        /// Deletes the SynthDB rows for a map that has moved to a move-only archive folder.
+        /// Copy-only backups keep the active row.
+        /// </summary>
+        public bool DeleteSynthDbRowsForFileName(string fileName, string? hash)
+        {
+            if (string.IsNullOrWhiteSpace(fileName) || DryRun)
+            {
+                return false;
+            }
+            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "delete archived map SynthDB rows"))
+            {
+                return false;
+            }
+            if (!TryBackupSynthDb())
+            {
+                return false;
+            }
+
+            try
+            {
+                using var conn = OpenSynthDbForWrite();
+                int deleted = 0;
+                var byName = conn.CreateCommand("DELETE FROM TracksCache WHERE file_name = @file_name");
+                byName.Bind("@file_name", fileName);
+                deleted += byName.ExecuteNonQuery();
+                if (deleted == 0 && !string.IsNullOrWhiteSpace(hash))
+                {
+                    var byHash = conn.CreateCommand(
+                        "DELETE FROM TracksCache WHERE leaderboard_hash = @hash");
+                    byHash.Bind("@hash", hash);
+                    deleted += byHash.ExecuteNonQuery();
+                }
+
+                if (deleted > 0)
+                {
+                    logger.DebugLog($"Deleted {deleted} SynthDB row(s) for archived map {fileName}");
+                }
+                return true;
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to delete SynthDB rows for archived map {fileName}: {e.Message}");
+                return false;
+            }
+        }
+
         private bool HandleMissingLocalMap(string filePath)
         {
             bool wasArchived = IsArchivedMap(filePath);
+            string? hash = db.GetFromPath(filePath)?.hash;
             bool removed = db.RemoveMapByPath(filePath);
             if (wasArchived)
             {
+                DeleteSynthDbRowsForFileName(Path.GetFileName(filePath), hash);
                 logger.DebugLog($"Removed archived map from active database: {Path.GetFileName(filePath)}");
             }
             else
@@ -1613,7 +1873,7 @@ namespace SRTimestampLib
             string fileName = Path.GetFileName(filePath);
             string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(fileName);
             string extension = Path.GetExtension(fileName);
-            foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
+            foreach (string archiveName in ArchiveFolders.All)
             {
                 string archiveDirectory = Path.Combine(FileUtils.CustomSongsPath, archiveName);
                 if (!Directory.Exists(archiveDirectory))
@@ -2016,6 +2276,17 @@ namespace SRTimestampLib
                                 markerBeatSaberConvert;
 
                             var markerTokens = new List<string>();
+                            var activePublishedVersions = mapId > 0
+                                ? db.GetLocalMapsByIdCopy(mapId)
+                                    .Where(candidate =>
+                                        File.Exists(candidate.FilePath) &&
+                                        !MapVersionHelper.IsArchivePath(candidate.FilePath) &&
+                                        !IsDraftMapFileName(Path.GetFileName(candidate.FilePath)) &&
+                                        (candidate.Published ||
+                                         candidate.WasEverPublished ||
+                                         (candidate.PublicationStatusUnknown && candidate.IsZDistributed)))
+                                    .ToList()
+                                : new List<MapZMetadata>();
                             if (isRemoved)
                             {
                                 markerTokens.Add("REMOVED");
@@ -2043,6 +2314,19 @@ namespace SRTimestampLib
                             {
                                 markerTokens.Add($"v{draftVersion.Groups["version"].Value}");
                             }
+                            if (!isRemoved &&
+                                !isRemovedDraft &&
+                                !isUnpublished &&
+                                !isDraft &&
+                                mapId > 0 &&
+                                activePublishedVersions.Count > 0)
+                            {
+                                bool needsVersion = activePublishedVersions.Count > 1 ||
+                                    MapVersionHelper.HasVersionSuffix(fileName);
+                                markerTokens.Add(needsVersion
+                                    ? $"{mapId} VERSION {MapVersionHelper.GetVersionNumber(fileName)}"
+                                    : mapId.ToString());
+                            }
                             if (isAutomapper)
                             {
                                 markerTokens.Add("AUTOMAPPER");
@@ -2057,6 +2341,8 @@ namespace SRTimestampLib
                                 : "";
                             var existingMarkers = SongMarkerRegex.Matches(track.SongName ?? "")
                                 .Cast<Match>()
+                                .Concat(NumericIdMarkerRegex.Matches(track.SongName ?? "").Cast<Match>())
+                                .OrderBy(match => match.Index)
                                 .Select(match => Regex.Replace(match.Value.Trim(), @"\s+", " "))
                                 .ToList();
                             bool markerChanged = marker.Length == 0
@@ -2077,6 +2363,7 @@ namespace SRTimestampLib
 
                             string baseTitle = fileMetadata?.SongName ?? apiMap?.title ?? track.SongName ?? "";
                             baseTitle = SongMarkerRegex.Replace(baseTitle, " ");
+                            baseTitle = NumericIdMarkerRegex.Replace(baseTitle, " ");
                             baseTitle = Regex.Replace(baseTitle, @"\s+", " ").Trim();
                             if (string.IsNullOrWhiteSpace(baseTitle))
                             {
@@ -2154,13 +2441,7 @@ namespace SRTimestampLib
         {
             complete = Directory.Exists(FileUtils.CustomSongsPath);
             var pathsByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (string directory in new[]
-                     {
-                         FileUtils.CustomSongsPath,
-                         Path.Combine(FileUtils.CustomSongsPath, "OLD_DRAFTS"),
-                         Path.Combine(FileUtils.CustomSongsPath, "OLD_VERSIONS"),
-                         Path.Combine(FileUtils.CustomSongsPath, "UNPUBLISHED")
-                     })
+            foreach (string directory in new[] { FileUtils.CustomSongsPath })
             {
                 if (!Directory.Exists(directory))
                 {
@@ -2197,35 +2478,21 @@ namespace SRTimestampLib
 
             try
             {
-                using var archive = System.IO.Compression.ZipFile.OpenRead(filePath);
-                int id = -1;
-                string? hash = null;
-                string? songName = null;
-                foreach (var entry in archive.Entries)
+                SynthArchiveInfo archive = SynthArchiveReader.Read(
+                    filePath,
+                    contentFilter: SynthArchiveReader.IsMetadataEntry);
+                int id = archive.SynthriderzMetadata?.Id ?? -1;
+                string? hash = archive.SynthriderzMetadata?.Hash;
+                string? songName = archive.BeatmapMetadata?.Name;
+                if (string.IsNullOrWhiteSpace(songName))
                 {
-                    if (entry.Length > MaxMetadataEntryBytes)
+                    songName = archive.Entries
+                        .Select(entry => Path.GetFileName(entry.Name))
+                        .FirstOrDefault(name =>
+                            string.Equals(Path.GetExtension(name), ".ogg", StringComparison.OrdinalIgnoreCase));
+                    if (songName != null)
                     {
-                        continue;
-                    }
-
-                    string entryName = Path.GetFileName(entry.FullName);
-                    if (string.Equals(entryName, "beatmap.meta.json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using var reader = new StreamReader(entry.Open());
-                        var metadata = JObject.Parse(reader.ReadToEnd());
-                        songName = metadata["Name"]?.Value<string>();
-                    }
-                    else if (string.Equals(entryName, "synthriderz.meta.json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using var reader = new StreamReader(entry.Open());
-                        var metadata = JObject.Parse(reader.ReadToEnd());
-                        id = metadata["id"]?.Value<int>() ?? id;
-                        hash = metadata["hash"]?.Value<string>();
-                    }
-                    else if (songName == null &&
-                             string.Equals(Path.GetExtension(entryName), ".ogg", StringComparison.OrdinalIgnoreCase))
-                    {
-                        songName = Path.GetFileNameWithoutExtension(entryName);
+                        songName = Path.GetFileNameWithoutExtension(songName);
                     }
                 }
 

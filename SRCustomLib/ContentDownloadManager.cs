@@ -19,7 +19,8 @@ namespace SRCustomLib
         int Failed,
         int Skipped,
         int Planned,
-        int PolicySkipped);
+        int PolicySkipped,
+        int Refreshed = 0);
 
     /// <summary>
     /// Downloads stages, avatars, and playlists from their bare-array API collections.
@@ -42,19 +43,22 @@ namespace SRCustomLib
         private readonly DownloadPolicy? _downloadPolicy;
         private readonly DownloadPolicyOptions _policyOptions;
         private readonly LocalDatabase? _database;
+        private readonly CustomFileManager? _customFileManager;
 
         public ContentDownloadManager(
             ISRLogHandler logger,
             ContentApiSource? contentApiSource = null,
             DownloadPolicy? downloadPolicy = null,
             DownloadPolicyOptions? policyOptions = null,
-            LocalDatabase? database = null)
+            LocalDatabase? database = null,
+            CustomFileManager? customFileManager = null)
         {
             _logger = logger;
             _contentApiSource = contentApiSource ?? new ContentApiSource();
             _downloadPolicy = downloadPolicy;
             _policyOptions = policyOptions ?? new DownloadPolicyOptions();
             _database = database;
+            _customFileManager = customFileManager;
         }
 
         public async Task<ContentDownloadResult> DownloadAsync(
@@ -64,18 +68,33 @@ namespace SRCustomLib
             CancellationToken cancellationToken,
             int timeoutSec = 60,
             bool bypassPolicy = false,
-            bool recheckRemoved = false)
+            bool recheckRemoved = false,
+            bool updateExistingTimestamps = false)
         {
             if (type == ContentType.Map)
             {
                 throw new ArgumentException("Maps use the map download path", nameof(type));
             }
 
-            List<ContentItem>? items = await _contentApiSource.GetItemsAsync<ContentItem>(
-                type,
-                _logger,
-                cancellationToken,
-                timeoutSec);
+            List<ContentItem>? items = type switch
+            {
+                ContentType.Stage => (await _contentApiSource.GetItemsAsync<StageItem>(
+                    type,
+                    _logger,
+                    cancellationToken,
+                    timeoutSec))?.Cast<ContentItem>().ToList(),
+                ContentType.Avatar => (await _contentApiSource.GetItemsAsync<AvatarItem>(
+                    type,
+                    _logger,
+                    cancellationToken,
+                    timeoutSec))?.Cast<ContentItem>().ToList(),
+                ContentType.Playlist => (await _contentApiSource.GetItemsAsync<PlaylistItem>(
+                    type,
+                    _logger,
+                    cancellationToken,
+                    timeoutSec))?.Cast<ContentItem>().ToList(),
+                _ => null,
+            };
             if (items == null)
             {
                 return new ContentDownloadResult(false, 0, 0, 1, 0, 0, 0);
@@ -84,6 +103,13 @@ namespace SRCustomLib
             if (recheckRemoved)
             {
                 _database?.ClearContentTombstones(type);
+            }
+
+            DateTime fetchedAtUtc = DateTime.UtcNow;
+            foreach (ContentItem item in items.Where(item => item.id > 0))
+            {
+                _database?.RecordContentMetadata(
+                    ContentMetadataSnapshot.FromContentItem(item, type, fetchedAtUtc));
             }
 
             var eligible = items
@@ -101,6 +127,7 @@ namespace SRCustomLib
             int failed = 0;
             int planned = 0;
             int policySkipped = 0;
+            var contentRecords = new List<ContentFileRecord>();
             foreach (ContentItem item in eligible)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -204,6 +231,31 @@ namespace SRCustomLib
                         continue;
                     }
 
+                    TimestampState timestampState = TimestampSelector.FromContentItem(item, DateTime.UtcNow);
+                    DateTime? selectedTimestamp = TimestampSelector.Select(
+                        timestampState,
+                        localMappingUtc: null,
+                        synthDbTimestampUtc: null,
+                        archive: null,
+                        contentId: item.id);
+                    if (selectedTimestamp.HasValue &&
+                        FileUtils.TrySetDateModifiedUtcIfDifferent(
+                            finalPath,
+                            selectedTimestamp.Value,
+                            _logger,
+                            out _))
+                    {
+                        timestampState.FilesystemTimestampUtc = selectedTimestamp;
+                        timestampState.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                        timestampState.State = TimestampStates.Applied;
+                    }
+                    else
+                    {
+                        timestampState.State = selectedTimestamp.HasValue
+                            ? TimestampStates.Failed
+                            : TimestampStates.Tracked;
+                    }
+
                     string? sha256 = await FileUtils.ComputeSha256HexAsync(finalPath);
                     long length = File.Exists(finalPath) ? new FileInfo(finalPath).Length : 0;
                     var existingFiles = _database?.GetContentFilesCopy(type, item.id)
@@ -211,7 +263,7 @@ namespace SRCustomLib
                     bool isPrimary = !existingFiles.Any(file =>
                         file.IsPrimary &&
                         !string.Equals(file.FilePath, finalPath, StringComparison.OrdinalIgnoreCase));
-                    _database?.RecordContentFile(new ContentFileRecord
+                    var contentRecord = new ContentFileRecord
                     {
                         ContentKey = DownloadPolicy.FormatContentKey(type, item.id),
                         VoteIdentityId = VoteIdentityKey.Create(
@@ -229,7 +281,10 @@ namespace SRCustomLib
                         IsPrimary = isPrimary,
                         FirstSeenAtUtc = DateTime.UtcNow,
                         LastSeenAtUtc = DateTime.UtcNow,
-                    });
+                        Timestamp = timestampState,
+                    };
+                    _database?.RecordContentFile(contentRecord);
+                    contentRecords.Add(contentRecord);
                     _database?.ClearContentTombstone(type, item.id);
                     downloaded++;
                 }
@@ -251,6 +306,23 @@ namespace SRCustomLib
                 }
             }
 
+            int refreshed = 0;
+            if (updateExistingTimestamps && !dryRun)
+            {
+                refreshed = RefreshInstalledContentTimestamps(
+                    items,
+                    type,
+                    contentRecords,
+                    cancellationToken);
+            }
+
+            if (!dryRun && _customFileManager != null && contentRecords.Count > 0)
+            {
+                _customFileManager.UpdateSynthDbContentTimestamps(
+                    contentRecords,
+                    cancellationToken);
+            }
+
             return new ContentDownloadResult(
                 failed == 0,
                 eligible.Count,
@@ -258,7 +330,64 @@ namespace SRCustomLib
                 failed,
                 skipped,
                 planned,
-                policySkipped);
+                policySkipped,
+                refreshed);
+        }
+
+        private int RefreshInstalledContentTimestamps(
+            IEnumerable<ContentItem> items,
+            ContentType type,
+            List<ContentFileRecord> contentRecords,
+            CancellationToken cancellationToken)
+        {
+            int refreshed = 0;
+            foreach (ContentItem item in items.Where(item => item.id > 0))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var installedFiles = _database?.GetContentFilesCopy(type, item.id)
+                    ?? new List<ContentFileRecord>();
+                foreach (ContentFileRecord file in installedFiles)
+                {
+                    if (!File.Exists(file.FilePath))
+                    {
+                        continue;
+                    }
+
+                    TimestampState timestampState =
+                        TimestampSelector.FromContentItem(item, DateTime.UtcNow);
+                    DateTime? selectedTimestamp = TimestampSelector.Select(
+                        timestampState,
+                        localMappingUtc: null,
+                        synthDbTimestampUtc: null,
+                        archive: null,
+                        contentId: item.id);
+                    if (selectedTimestamp.HasValue &&
+                        FileUtils.TrySetDateModifiedUtcIfDifferent(
+                            file.FilePath,
+                            selectedTimestamp.Value,
+                            _logger,
+                            out _))
+                    {
+                        timestampState.FilesystemTimestampUtc = selectedTimestamp;
+                        timestampState.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                        timestampState.State = TimestampStates.Applied;
+                        refreshed++;
+                    }
+                    else
+                    {
+                        timestampState.State = selectedTimestamp.HasValue
+                            ? TimestampStates.Failed
+                            : TimestampStates.Tracked;
+                    }
+
+                    file.Timestamp = timestampState;
+                    file.LastSeenAtUtc = DateTime.UtcNow;
+                    _database?.RecordContentFile(file);
+                    contentRecords.Add(file);
+                }
+            }
+
+            return refreshed;
         }
 
         public static string GetTargetDirectory(ContentType type) => type switch

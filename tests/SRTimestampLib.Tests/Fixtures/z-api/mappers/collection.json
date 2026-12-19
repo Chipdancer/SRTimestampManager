@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "id": 1,
+      "beatmap_count": 4,
+      "play_count": 3801,
+      "play_count_daily": 0,
+      "download_count": 90478,
+      "upvote_count": 37,
+      "downvote_count": 9,
+      "vote_diff": 28,
+      "vote_avg": 7,
+      "upvote_avg": 9,
+      "downvote_avg": 2,
+      "download_avg": 22619,
+      "score": "613.3549881",
+      "rating": "0.8449376483101627",
+      "is_curated": false,
+      "is_hot": false,
+      "last_beatmap_at": "2022-07-24T23:31:03.636Z",
+      "curated_qualified_at": null,
+      "user": {
+        "id": 1,
+        "username": "redacted-user"
+      }
+    }
+  ],
+  "count": 1,
+  "total": 619,
+  "page": 1,
+  "pageCount": 619
+}

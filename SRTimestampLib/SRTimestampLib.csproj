@@ -12,6 +12,7 @@
   <ItemGroup>
     <PackageReference Include="MemoryPack" />
     <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="SharpZipLib" />
     <PackageReference Include="sqlite-net-pcl" />
   </ItemGroup>
 

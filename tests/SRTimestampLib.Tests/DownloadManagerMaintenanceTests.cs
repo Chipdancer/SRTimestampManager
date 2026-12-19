@@ -124,6 +124,23 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task SyncUnpublishedCopies_KeepsBackupWhenActiveFileMissing()
+        {
+            var manager = CreateManager();
+            string backupDirectory = Path.Combine(_songsDirectory, ArchiveFolders.Unpublished);
+            Directory.CreateDirectory(backupDirectory);
+            string backupPath = Path.Combine(backupDirectory, "42-song.synth");
+            await File.WriteAllTextAsync(backupPath, "backup");
+
+            await manager.SyncUnpublishedCopies(new[]
+            {
+                new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", published = false },
+            });
+
+            Assert.True(File.Exists(backupPath));
+        }
+
+        [Fact]
         public async Task SyncUnpublishedCopies_DryRunPreviewsWithoutCopying()
         {
             string mapPath = CreateMap("43-song.synth", 43, "hash-43");
@@ -181,7 +198,7 @@ namespace SRTimestampLib.Tests
             await manager.ResolveDuplicateHashConflicts(CancellationToken.None);
 
             Assert.False(File.Exists(firstPath));
-            Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS", "one.synth")));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "REMOVED", "one.synth")));
             Assert.True(File.Exists(secondPath));
             Assert.Equal(2, manager.customFileManager.db.GetFromHash("same-hash")!.id);
             Assert.Equal(2, server.RequestCount);
@@ -206,6 +223,11 @@ namespace SRTimestampLib.Tests
             Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS", "1-v1-song.synth")));
             Assert.Null(manager.customFileManager.db.GetFromPath(oldPath));
             Assert.NotNull(manager.customFileManager.db.GetFromPath(currentPath));
+            Assert.Contains(
+                manager.customFileManager.db.GetMapVersions("map:1"),
+                version => version.FolderState == "OLD_VERSIONS" &&
+                    version.FileName == "1-v1-song.synth" &&
+                    !version.IsActive);
         }
 
         [Fact]

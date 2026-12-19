@@ -10,6 +10,13 @@ internal static class ReportCommand
 
     internal static async Task<int> RunAsync(string[] args, ContentApiSource? mapperSource)
     {
+        if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
+        {
+            Console.Error.WriteLine(passwordError);
+            return 2;
+        }
+        args = commandArgs;
+
         if (args.Length == 0)
         {
             PrintHelp();
@@ -59,6 +66,7 @@ internal static class ReportCommand
                 $"({(tombstone.DoNotCheck ? "do not check" : "recheck allowed")})");
         }
         WriteLocalFiles(database, type, id);
+        WriteTimestampStates(database, type, id);
 
         List<VoteIdentity> identities = database.GetVoteIdentitiesCopy(contentKey);
         List<VoteHistoryBucket> history = database.GetVoteHistoryCopy(contentKey);
@@ -103,6 +111,170 @@ internal static class ReportCommand
         }
         return 0;
     }
+
+    private static void WriteTimestampStates(LocalDatabase database, ContentType type, int id)
+    {
+        if (type == ContentType.Map)
+        {
+            foreach (MapZMetadata map in database.GetLocalMapsByIdCopy(id))
+            {
+                Console.WriteLine($"  file:         {Path.GetFileName(map.FilePath)}");
+                ArchiveDestination destination = GetArchiveDestination(map);
+                Console.WriteLine(
+                    $"  archive:      folder={MapVersionHelper.GetArchiveFolder(map.FilePath)} " +
+                    $"destination={destination.Folder} moveOnly={destination.MoveOnly}");
+                WriteTimestampState(map.Timestamp);
+                WriteArchiveEncryption(map.FilePath);
+            }
+            WriteMapVersionHistory(database, id);
+            return;
+        }
+
+        foreach (ContentFileRecord file in database.GetContentFilesCopy(type, id))
+        {
+            Console.WriteLine($"  file:         {Path.GetFileName(file.FilePath)}");
+            WriteTimestampState(file.Timestamp);
+        }
+    }
+
+    private static ArchiveDestination GetArchiveDestination(MapZMetadata map)
+    {
+        string folder = MapVersionHelper.GetArchiveFolder(map.FilePath);
+        if (string.Equals(folder, ArchiveFolders.OldDrafts, StringComparison.OrdinalIgnoreCase) || map.IsDraft)
+        {
+            return MapArchiveClassifier.Classify(true, MapArchiveState.Draft);
+        }
+        if (string.Equals(folder, ArchiveFolders.Removed, StringComparison.OrdinalIgnoreCase))
+        {
+            return MapArchiveClassifier.Classify(false, MapArchiveState.Removed);
+        }
+        if (string.Equals(folder, ArchiveFolders.Unpublished, StringComparison.OrdinalIgnoreCase))
+        {
+            return MapArchiveClassifier.Classify(false, MapArchiveState.Unpublished);
+        }
+        if (string.Equals(folder, ArchiveFolders.Private, StringComparison.OrdinalIgnoreCase))
+        {
+            return MapArchiveClassifier.Classify(false, MapArchiveState.NeverOnSite);
+        }
+        if (string.Equals(folder, ArchiveFolders.OldVersions, StringComparison.OrdinalIgnoreCase))
+        {
+            return MapArchiveClassifier.Classify(false, MapArchiveState.Superseded);
+        }
+        if (map.HasApiStatus && !map.Published)
+        {
+            return MapArchiveClassifier.Classify(false, MapArchiveState.Unpublished);
+        }
+        return MapArchiveClassifier.Classify(false, MapArchiveState.Active);
+    }
+
+    private static void WriteArchiveEncryption(string filePath)
+    {
+        if (!File.Exists(filePath))
+        {
+            return;
+        }
+
+        try
+        {
+            SynthArchiveInfo archive = SynthArchiveReader.Read(filePath);
+            List<SynthArchiveEntryInfo> encrypted = archive.Entries
+                .Where(entry => entry.Encrypted)
+                .ToList();
+            if (encrypted.Count == 0)
+            {
+                return;
+            }
+
+            string methods = string.Join(
+                ", ",
+                encrypted
+                    .Select(entry => entry.EncryptionMethod ?? "unknown")
+                    .Distinct(StringComparer.OrdinalIgnoreCase));
+            Console.WriteLine(
+                $"  archive enc:  entries={encrypted.Count} methods={methods} " +
+                $"password={archive.PasswordSupplied}");
+        }
+        catch (Exception e) when (e is IOException || e is InvalidDataException)
+        {
+            Console.WriteLine($"  archive enc:  unreadable ({e.GetType().Name})");
+        }
+    }
+
+    private static void WriteMapVersionHistory(LocalDatabase database, int mapId)
+    {
+        string contentKey = DownloadPolicy.FormatContentKey(ContentType.Map, mapId);
+        List<MapVersionRecord> versions = database.GetMapVersions(contentKey)
+            .OrderBy(version => version.FirstSeenAtUtc)
+            .ToList();
+        if (versions.Count == 0)
+        {
+            return;
+        }
+
+        Console.WriteLine("  version history:");
+        foreach (MapVersionRecord version in versions)
+        {
+            Console.WriteLine(
+                $"    {Path.GetFileName(version.FileName)}  {version.FolderState} " +
+                $"active={version.IsActive} v{version.VersionNumber} " +
+                $"first={version.FirstSeenAtUtc:yyyy-MM-dd} last={version.LastSeenAtUtc:yyyy-MM-dd}");
+            foreach (MapVersionEvent entry in database.GetMapVersionHistory(version.VersionId)
+                         .OrderBy(entry => entry.ChangedAtUtc))
+            {
+                Console.WriteLine(
+                    $"      {entry.ChangedAtUtc:yyyy-MM-dd HH:mm} {entry.FromState} -> {entry.ToState}" +
+                    (string.IsNullOrWhiteSpace(entry.Reason) ? "" : $" ({entry.Reason})"));
+            }
+        }
+    }
+
+    private static void WriteTimestampState(TimestampState? timestamp)
+    {
+        if (timestamp == null)
+        {
+            Console.WriteLine("  timestamp:    none recorded");
+            return;
+        }
+
+        string desired = timestamp.DesiredTimestampUtc.HasValue
+            ? $"{timestamp.DesiredTimestampUtc.Value:yyyy-MM-dd HH:mm:ss} UTC"
+            : "unknown";
+        Console.WriteLine($"  timestamp:    {desired} ({timestamp.DesiredTimestampSource})");
+        Console.WriteLine(
+            $"  site times:   published={FormatTimestamp(timestamp.SitePublishedAtUtc)} " +
+            $"updated={FormatTimestamp(timestamp.SiteUpdatedAtUtc)} " +
+            $"created={FormatTimestamp(timestamp.SiteCreatedAtUtc)} " +
+            $"uploaded={FormatTimestamp(timestamp.SiteUploadedAtUtc)}");
+        Console.WriteLine(
+            $"  publication:  unknown={timestamp.PublicationStatusUnknown}");
+        Console.WriteLine(
+            $"  archive:      present={timestamp.ArchiveMetadataPresent} " +
+            $"encrypted={timestamp.ArchiveMetadataEncrypted} " +
+            $"metadata={FormatTimestamp(timestamp.ArchiveMetadataTimestampUtc)} " +
+            $"source={timestamp.ArchiveMetadataSource ?? "-"} " +
+            $"api-match={FormatMatch(timestamp.ArchiveMetadataMatchesApiUploadedAt)} " +
+            $"delta={FormatDelta(timestamp.ArchiveMetadataDeltaSeconds)}");
+        Console.WriteLine(
+            $"  fallback:     {FormatTimestamp(timestamp.ArchiveFallbackTimestampUtc)} " +
+            $"source={timestamp.ArchiveFallbackSource ?? "-"} " +
+            $"entry={timestamp.ArchiveFallbackEntry ?? "-"}");
+        Console.WriteLine(
+            $"  filesystem:   {FormatTimestamp(timestamp.FilesystemTimestampUtc)} " +
+            $"synthdb={FormatTimestamp(timestamp.SynthDbTimestampUtc)} " +
+            $"table={timestamp.SynthDbTable ?? "-"} " +
+            $"column={timestamp.SynthDbColumn ?? "-"} " +
+            $"key={timestamp.SynthDbKey ?? "-"} " +
+            $"state={timestamp.State}");
+    }
+
+    private static string FormatTimestamp(DateTime? value) =>
+        value.HasValue ? $"{value.Value:yyyy-MM-dd HH:mm:ss}" : "-";
+
+    private static string FormatMatch(bool? value) =>
+        value.HasValue ? value.Value.ToString() : "unknown";
+
+    private static string FormatDelta(double? value) =>
+        value.HasValue ? $"{value.Value:0.###}s" : "-";
 
     private static async Task<int> RunSummaryReportAsync(string[] args)
     {
@@ -569,7 +741,11 @@ internal static class ReportCommand
         Console.WriteLine("Usage: srm report <content-key>");
         Console.WriteLine("       srm report <type> <id>");
         Console.WriteLine();
-        Console.WriteLine("Shows cached site versions, vote history buckets, and local map files.");
+        Console.WriteLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
+        Console.WriteLine("and retained map-version history.");
+        Console.WriteLine();
+        Console.WriteLine("Encrypted .synth metadata is read only when a runtime password is supplied:");
+        Console.WriteLine("  --synth-password <value> | --synth-password-file <path>");
         Console.WriteLine();
         Console.WriteLine("Vote history is recorded when content metadata is fetched. Map files are");
         Console.WriteLine("read from the local database for the selected content directory.");

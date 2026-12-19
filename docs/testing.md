@@ -39,18 +39,20 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 hex output and missing-file handling |
 | `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, legacy SQLite JSON-state round trip and backup recovery, restore opt-out, invalid parent |
-| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `LocalDatabaseTests`; normalized tables, columns, primary keys, indexes, cross-file content keys, backup restore, old JSON-state migration |
-| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
-| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records, tombstones, shared/per-installation root selection |
+| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `ReleaseEngineeringTests`, `LocalDatabaseTests`; normalized tables, schema v4, timestamp provenance JSON, content metadata snapshots, map version history, backup restore, old JSON-state migration |
+| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, content metadata snapshots, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
+| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records, timestamps, map versions, tombstones, shared/per-installation root selection |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
 | `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
 | `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, overrides, reasons, schema migration, round trip and corrupt-file fallback |
-| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`; compact mapping, hash fallback, archive fallback, per-file timestamp state, unsupported-root SynthDB-only behavior |
+| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`, `ReleaseEngineeringTests`; compact mapping, hash fallback, metadata-gated archive fallback, provenance, unsupported-root SynthDB-only behavior |
+| `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, documented precedence |
+| `MapVersionHelper` | ✅ | ➖ | ➖ | ➖ | `ReleaseEngineeringTests`; unversioned files are version 1, `vN` parsing, versioned filename construction |
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
 | `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
-| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; uppercase and duplicate-marker cleanup, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, dry run, missing SynthDB, DRAFT IDs |
+| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; uppercase and duplicate-marker cleanup, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
 ### SRCustomLib
@@ -58,8 +60,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, exhaustion, cancellation, permanent failures, streaming, size cap, truncated body |
-| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`; every endpoint, paged/bare-array rules, mapper paging validation, malformed/empty responses, query construction |
-| `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
+| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`, `ZApiFixtureTests`; every endpoint, paged/bare-array rules, individual item routes, captured fixture parsing with no unmapped top-level fields, mapper paging validation, malformed/empty responses, query construction |
+| `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording, installed-content timestamp refresh, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
 | `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with confirmed-missing cache reuse, removed-item tombstones, downloads, superseded-version archiving, identical-archive cleanup, duplicate conflicts, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
@@ -77,7 +79,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm` argument normalization and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, directory-first order |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, stage/avatar/playlist downloads, dry run, policy skips |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
-| `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
+| `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
 | `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, help |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
@@ -116,10 +118,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 71.0% lines (5887/8293), 63.4% branches (3156/4979)
+Overall: 74.2% lines (8113/10931), 64.4% branches (3886/6030)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 343 tests, 73.4% lines / 64.3% branches). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 380 tests, 74.2% lines / 64.4% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates

@@ -186,7 +186,9 @@ namespace SRTimestampLib.Tests
                     var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
                     using (var writer = new StreamWriter(metadataEntry.Open()))
                     {
-                        writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+                        writer.Write(archiveTime.HasValue
+                            ? $"{{\"id\":{id},\"hash\":\"{hash}\",\"uploaded_at\":\"{archiveTime.Value:O}\"}}"
+                            : $"{{\"id\":{id},\"hash\":\"{hash}\"}}");
                     }
 
                     if (archiveTime.HasValue)

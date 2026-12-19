@@ -73,6 +73,8 @@ live in `docs/testing.md`.
 | D59 | Persistent state falls back to a writable directory | Fixed |
 | D60 | Report removed, unpublished, unconfirmed, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
 | D61 | Manager databases use normalized tables linked by content keys and indexed site IDs | Fixed |
+| D62 | Timestamp provenance is recorded and reported per file | Fixed |
+| D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
 
 ## Implementation status
 
@@ -149,6 +151,8 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D59 | Writable persistent-state fallback | Implemented | `FileUtils.GetPersistentFolder` falls back to the temp directory |
 | D60 | Availability report with draft subcategories | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests` |
 | D61 | Relational manager data model | Implemented | `SqliteDatabaseStore`, `SqliteSchemaTests`; normalized tables, keys, indexes, and old JSON-state migration |
+| D62 | Timestamp provenance, metadata snapshots, and version history | Implemented | `TimestampState`, `ContentMetadataSnapshot`, `map_versions`, `srm report` |
+| D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
 
 ## 1. Product and CLI
 
@@ -691,9 +695,23 @@ maps
   beat_saber_convert, automapper
   archive_timestamp_file_length, archive_timestamp_last_write_utc_ticks
   archive_timestamp_utc_ticks, has_cached_archive_timestamp
+  version_number, archive_folder, is_archived
+  is_z_distributed, publication_status_unknown
   timestamp_state, desired_timestamp_utc, filesystem_timestamp_utc
   filesystem_timestamp_set_at_utc, synthdb_timestamp_utc
   synthdb_timestamp_applied_at_utc, last_timestamp_check_utc
+  timestamp_json  -- full provenance record
+
+map_versions
+  version_id (PK), content_key (indexed), site_id (indexed)
+  hash, version_number, file_path (NOCASE), file_name
+  folder_state, is_active
+  first_seen_at_utc, last_seen_at_utc, state_changed_at_utc
+  replaced_by_path
+
+map_version_events
+  version_id (indexed), from_state, to_state
+  changed_at_utc, reason
 
 content_files
   content_key (indexed), file_path (NOCASE)
@@ -702,6 +720,7 @@ content_files
   content_type, content_id (composite index)
   sha256, length, status, is_primary
   first_seen_at_utc, last_seen_at_utc
+  timestamp_json  -- full provenance record
 ```
 
 `api-cache.sqlite` — one shared file:
@@ -747,6 +766,18 @@ content_tombstones
   content_key (indexed)
   removed_at_utc, do_not_check
 
+content_metadata
+  content_key (PK), content_type, site_id, site_version
+  site_hash, published, is_draft
+  beat_saber_convert, automapper
+  title, name, artist, mapper, duration, difficulties
+  filename, filename_original, description
+  youtube_url, cover_url, cover_version
+  download_count, upvote_count, downvote_count, vote_diff
+  score, rating, user_id, username
+  published_at_utc, updated_at_utc, created_at_utc
+  uploaded_at_utc, fetched_at_utc
+
 settings
   key (PK), value
 ```
@@ -756,6 +787,54 @@ values map to columns and all lookup paths have a primary key or index. A save r
 rows in one transaction and refreshes the `.bak` copy. A load reads the normalized tables;
 if the file still contains the old `state` row, it deserializes that row once, saves the new
 schema, and drops `state`.
+
+### D62 — Timestamp provenance and archive metadata
+
+`TimestampState` records where a timestamp came from, not only its value. The selection
+order is: API `published_at`, `updated_at`, `created_at`, `uploaded_at`; validated
+`synthriderz.meta.json` upload timestamp; local mapping; SynthDB `date_created`; the
+most recent date from other files inside the archive, only when
+`synthriderz.meta.json` is absent; then the ID fallback. The `.synth` file mtime is never a
+source.
+
+`ContentMetadataSnapshot` stores the latest site metadata for every content type so a
+missing API response does not erase what was last observed. `map_versions` and
+`map_version_events` are append-only history. `srm report <content-key>` prints the
+provenance, site timestamps, archive validation, filesystem and SynthDB values, archive
+destination, and map version history.
+
+Archive destinations are exclusive. `OLD_DRAFTS`, `OLD_VERSIONS`, and `REMOVED` are
+move-only; `UNPUBLISHED` and `PRIVATE` are copy-only backups that leave the active
+`CustomSongs` file and SynthDB row in place. `MapArchiveClassifier` maps one active file to
+one destination, and `ArchiveCopyManager` keeps at most one copy-only backup per map,
+removing the stale copy when the classification changes. Move-only moves delete the
+`TracksCache` row and keep version history; copy-only backups never index the backup path as
+an active map. Removing or reclassifying a copy-only backup marks its version record
+`deleted` and appends an event.
+
+Encrypted archive entries are read only with a runtime password supplied by
+`--synth-password` or `--synth-password-file`. `SynthArchiveDecryptor` supports standard
+ZipCrypto/AES entries and returns decrypted JSON/BIN streams plus the detected method. The
+password lives in `SynthPasswordStore` for the command only, is never logged or persisted,
+and a missing or wrong password leaves encrypted metadata unavailable. `srm report` prints
+the encrypted entry count and detected method, never the password.
+
+Archive JSON detection accepts `.json` and `.bin`; `beatmap.meta.bin` is UTF-8 JSON and
+`track.data.json` is UTF-16LE JSON with a BOM. Numeric Unix `ModifiedTime` in
+`beatmap.meta.bin` is used as the archive fallback when `synthriderz.meta.json` is absent.
+When the metadata file exists but has no timestamp, other-file dates are not used.
+
+### D63 — Stage SynthDB timestamps
+
+`StagesCache.date_created` is the only approved SynthDB timestamp column for non-map
+content. A stage `ContentFileRecord` writes it by matching `StagesCache.file_name` against
+the full relative path or basename. The write is skipped when the table or row is absent,
+when `DryRun` is set, or while SynthRiders is running. A successful write records
+`SynthDbTable`, `SynthDbColumn`, and `SynthDbKey` on the content file's `TimestampState`.
+
+Avatars and playlists have no approved SynthDB table. Their timestamps stay in the local
+content-file record and are reported without a SynthDB target. `--update-existing-timestamps`
+refreshes installed content files and then writes the stage rows.
 
 ### D33 — Storage capability belongs to the root
 
@@ -806,12 +885,19 @@ that becomes read-only, is remounted, or moves to different storage.
 Files record only their own timestamp values and state:
 
 ```text
-desired_timestamp_utc
-filesystem_timestamp_utc
-filesystem_timestamp_set_at_utc
-synthdb_timestamp_utc
-synthdb_timestamp_applied_at_utc
+desired_timestamp_utc, desired_timestamp_source
+site_uploaded_at_utc, site_published_at_utc
+local_mapping_timestamp_utc, local_mapping_source
+archive_metadata_present, archive_metadata_encrypted
+archive_metadata_timestamp_utc, archive_metadata_source
+archive_metadata_matches_api_uploaded_at, archive_metadata_delta_seconds
+archive_fallback_timestamp_utc, archive_fallback_source, archive_fallback_entry
+archive_fallback_computed_at_utc
+filesystem_timestamp_utc, filesystem_timestamp_set_at_utc
+synthdb_timestamp_utc, synthdb_timestamp_applied_at_utc
+synthdb_table, synthdb_column, synthdb_key
 timestamp_state        -- pending | applied | failed | stale | synthdb_only | unknown
+publication_status_unknown
 last_timestamp_check_utc
 ```
 
@@ -824,9 +910,11 @@ Behavior:
   `synthdb_only`.
 - `unknown`: probe before deciding; do not assume unsupported.
 
-Implemented as `TimestampState` on each `MapZMetadata` entry. The SynthDB update path
-records desired, filesystem, and SynthDB values and marks unsupported roots
-`synthdb_only`.
+Implemented as `TimestampState` on each `MapZMetadata` and `ContentFileRecord`. The
+SynthDB update path records desired, filesystem, and SynthDB values and marks unsupported
+roots `synthdb_only`. `srm report <content-key>` prints the provenance fields, including
+archive metadata, archive fallback, publication uncertainty, and the SynthDB table,
+column, and key used for the write.
 
 ### D35 — Timestamp write policy
 
@@ -840,7 +928,8 @@ Do not decide correctness from filenames. Use content identity, file identity, h
 recorded timestamps.
 
 `--update-existing-timestamps` is the explicit bulk operation for checking and correcting
-existing files.
+existing files. For stages, avatars, and playlists it refreshes installed
+`ContentFileRecord` timestamps and rewrites `StagesCache.date_created` when the row exists.
 
 ### D36 — In-game refresh
 
@@ -1340,6 +1429,11 @@ bare-array endpoints. Maps stay on the paged map path and keep their policy rule
 - Each successful download writes a `ContentFileRecord` with its content key, vote
   identity, role, SHA-256, length, primary flag, and timestamps. `srm report` shows those
   records, including missing local files.
+- Stage timestamps are written to `StagesCache.date_created` by matching
+  `file_name`. Avatars and playlists have no approved SynthDB table, so their timestamps
+  remain in the local content-file record and report as tracked-only.
+- `--update-existing-timestamps` refreshes installed content files without downloading
+  them again.
 - `download` is the single download verb. The `content` namespace is used for
   `srm content recheck`, not for downloads.
 
@@ -1404,14 +1498,17 @@ Product behavior:
 
 ## 15. Current release state
 
-Version 1.9.0 is built, tagged, and published with five archives plus
-`SHA256SUMS.txt`. The follow-up content-identity, tombstone, ManagerRoot, and `.sqlite`
-work is on `main` for the next version. It includes stage, avatar, and playlist downloads, the local download
-policy and `srm policy` commands, daily vote history buckets, `srm report` for maps and
-content, the mapper cache and `srm report mapper`, star/hot mapper policy rules, schema
-versions and migrations, per-file timestamp state with content-root capability probes,
-timestamp-capability refresh after a failed write, empty-filter and short-page fixes, the
-Unity HTTP parity fix, and a writable persistent-state fallback.
+Version 1.12.2 is built and verified as five self-contained archives plus
+`SHA256SUMS.txt` and release notes; publication is the remaining release step. Version
+1.12.1 is the prior published release at `401456e`. The 1.12.2 line includes timestamp
+provenance, `ContentMetadataSnapshot` persistence, normalized schema v4 tables, map
+version history, archive metadata and fallback handling, encrypted `.synth` metadata
+reads, stage/avatar/playlist downloads, the local download policy and `srm policy`
+commands, daily vote history buckets, `srm report` for maps and content, the mapper cache
+and `srm report mapper`, star/hot mapper policy rules, per-file timestamp state with
+content-root capability probes, stage `StagesCache` timestamp writes, timestamp-capability
+refresh after a failed write, empty-filter and short-page fixes, the Unity HTTP parity
+fix, and a writable persistent-state fallback.
 
 The implementation status table above is the source of truth for what remains. The P1
 content-identity, status, tombstone, and ManagerRoot work is implemented. Quest, live mode,

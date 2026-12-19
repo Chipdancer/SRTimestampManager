@@ -1,0 +1,52 @@
+{
+  "data": [
+    {
+      "id": 342,
+      "hash": "fa767fb832322be226db93a82c0ff748dd9ee88628318ba5d51178038af91a82",
+      "title": "Contrast",
+      "artist": " Allen Watts",
+      "mapper": "Fractal",
+      "duration": "02:54",
+      "bpm": "140",
+      "difficulties": [
+        "Master"
+      ],
+      "description": null,
+      "youtube_url": null,
+      "filename": "342-Allen-Watts-Contrast-fractal.synth",
+      "filename_original": "Allen_Watts_-_Contrast.synth",
+      "cover_version": 1,
+      "play_count": 598,
+      "play_count_daily": 0,
+      "download_count": 21323,
+      "upvote_count": 4,
+      "downvote_count": 5,
+      "vote_diff": -1,
+      "score": "-7.4402114",
+      "rating": "0.188775429471914",
+      "published": true,
+      "production_mode": true,
+      "beat_saber_convert": false,
+      "automapper": false,
+      "explicit": false,
+      "ost": false,
+      "published_at": "2019-08-20T12:33:52.889Z",
+      "created_at": "2019-08-20T12:33:43.933Z",
+      "updated_at": "2021-08-10T20:10:18.011Z",
+      "version": 328,
+      "user": {
+        "id": 1,
+        "username": "redacted-user"
+      },
+      "collaborators": [],
+      "download_url": "/api/beatmaps/342/download?hash=fa767fb832322be226db93a82c0ff748dd9ee88628318ba5d51178038af91a82",
+      "cover_url": "/api/beatmaps/342/cover",
+      "preview_url": "redacted",
+      "video_url": "redacted"
+    }
+  ],
+  "count": 1,
+  "total": 4679,
+  "page": 1,
+  "pageCount": 4679
+}

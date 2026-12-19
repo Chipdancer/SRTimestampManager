@@ -71,6 +71,9 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<ContentTombstone> removedContent = new();
 
+        [JsonProperty]
+        private List<ContentMetadataSnapshot> contentMetadata = new();
+
         public ApiCache(ISRLogHandler logger, string? path = null)
         {
             _logger = logger;
@@ -81,6 +84,88 @@ namespace SRTimestampLib
                 _path,
                 Path.GetFullPath(FileUtils.GetApiCachePath()),
                 StringComparison.OrdinalIgnoreCase);
+        }
+
+        public ContentMetadataSnapshot? GetContentMetadata(string contentKey)
+        {
+            lock (_sync)
+            {
+                return contentMetadata.FirstOrDefault(snapshot =>
+                    string.Equals(snapshot.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        public List<ContentMetadataSnapshot> GetContentMetadataCopy()
+        {
+            lock (_sync)
+            {
+                return new List<ContentMetadataSnapshot>(contentMetadata);
+            }
+        }
+
+        public bool RecordContentMetadata(ContentMetadataSnapshot snapshot)
+        {
+            if (string.IsNullOrWhiteSpace(snapshot.ContentKey) || snapshot.SiteId <= 0)
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                ContentMetadataSnapshot? existing = contentMetadata.FirstOrDefault(candidate =>
+                    string.Equals(candidate.ContentKey, snapshot.ContentKey, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    contentMetadata.Add(snapshot);
+                    MarkDirty();
+                    return true;
+                }
+
+                bool changed =
+                    existing.SiteVersion != snapshot.SiteVersion ||
+                    !string.Equals(existing.SiteHash, snapshot.SiteHash, StringComparison.OrdinalIgnoreCase) ||
+                    existing.Published != snapshot.Published ||
+                    existing.IsDraft != snapshot.IsDraft ||
+                    existing.UpdatedAtUtc != snapshot.UpdatedAtUtc ||
+                    existing.FetchedAtUtc != snapshot.FetchedAtUtc;
+                existing.ContentType = snapshot.ContentType;
+                existing.SiteVersion = snapshot.SiteVersion;
+                existing.SiteHash = snapshot.SiteHash;
+                existing.Published = snapshot.Published;
+                existing.IsDraft = snapshot.IsDraft;
+                existing.BeatSaberConvert = snapshot.BeatSaberConvert;
+                existing.Automapper = snapshot.Automapper;
+                existing.Title = snapshot.Title;
+                existing.Name = snapshot.Name;
+                existing.Artist = snapshot.Artist;
+                existing.Mapper = snapshot.Mapper;
+                existing.Duration = snapshot.Duration;
+                existing.Difficulties = snapshot.Difficulties;
+                existing.Filename = snapshot.Filename;
+                existing.FilenameOriginal = snapshot.FilenameOriginal;
+                existing.Description = snapshot.Description;
+                existing.YoutubeUrl = snapshot.YoutubeUrl;
+                existing.CoverUrl = snapshot.CoverUrl;
+                existing.CoverVersion = snapshot.CoverVersion;
+                existing.DownloadCount = snapshot.DownloadCount;
+                existing.UpvoteCount = snapshot.UpvoteCount;
+                existing.DownvoteCount = snapshot.DownvoteCount;
+                existing.VoteDiff = snapshot.VoteDiff;
+                existing.Score = snapshot.Score;
+                existing.Rating = snapshot.Rating;
+                existing.UserId = snapshot.UserId;
+                existing.Username = snapshot.Username;
+                existing.PublishedAtUtc = snapshot.PublishedAtUtc;
+                existing.UpdatedAtUtc = snapshot.UpdatedAtUtc;
+                existing.CreatedAtUtc = snapshot.CreatedAtUtc;
+                existing.UploadedAtUtc = snapshot.UploadedAtUtc;
+                existing.FetchedAtUtc = snapshot.FetchedAtUtc;
+                if (changed)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
         }
 
         public ContentTombstone? GetContentTombstone(ContentType type, int id)
@@ -627,6 +712,7 @@ namespace SRTimestampLib
                             VoteHistory = new List<VoteHistoryBucket>(voteHistory),
                             MapperHistory = new List<MapperSnapshot>(mapperHistory),
                             RemovedContent = new List<ContentTombstone>(removedContent),
+                            ContentMetadata = new List<ContentMetadataSnapshot>(contentMetadata),
                         },
                         _logger);
                     if (writeSucceeded && _dirtyVersion == dirtyVersion)
@@ -660,6 +746,7 @@ namespace SRTimestampLib
             voteHistory = new(snapshot.VoteHistory);
             mapperHistory = new(snapshot.MapperHistory);
             removedContent = new(snapshot.RemovedContent);
+            contentMetadata = new(snapshot.ContentMetadata);
         }
 
         private void ApplyLoadedCache(ApiCache loaded)
@@ -676,6 +763,7 @@ namespace SRTimestampLib
                 VoteHistory = loaded.voteHistory ?? new List<VoteHistoryBucket>(),
                 MapperHistory = loaded.mapperHistory ?? new List<MapperSnapshot>(),
                 RemovedContent = loaded.removedContent ?? new List<ContentTombstone>(),
+                ContentMetadata = loaded.contentMetadata ?? new List<ContentMetadataSnapshot>(),
             });
         }
 

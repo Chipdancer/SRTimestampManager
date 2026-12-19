@@ -62,7 +62,7 @@ By default, SRDownloadAll downloads published maps since the last successful run
 srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
 ```
 
-Content downloads use the bare-array Synthriderz collections (`/api/models/stages`, `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless `--all` (or the matching `--all-stages`, `--all-avatars`, or `--all-playlists`) is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars` folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved into place only after the download completes. A response filename is reduced to a safe basename, and unsupported extensions are rejected.
+Content downloads use the bare-array Synthriderz collections (`/api/models/stages`, `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless `--all` (or the matching `--all-stages`, `--all-avatars`, or `--all-playlists`) is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars` folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved into place only after the download completes. A response filename is reduced to a safe basename, and unsupported extensions are rejected. Stage timestamps are written to `StagesCache.date_created` when the row exists; avatars and playlists stay tracked in the local content-file record. Use `--update-existing-timestamps` to refresh installed content without downloading it again.
 
 ### Download policy
 
@@ -172,7 +172,7 @@ Downloaded files are reconciled against installed content to avoid repeatedly do
 | `--summary` | Reconcile duplicate current versions into `OLD_VERSIONS`, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability; add `--force` to refresh it. |
 | `--force` | With `--summary`, recheck cached unavailable, unpublished/UNCONFIRMED, DRAFT, and `UNPUBLISHED`-folder IDs against SynthRiderz.com. |
 | `--dry-run` | Preview API results and file cleanup without downloading, moving, deleting, or updating local database/cache data. Can be used with `--summary`. |
-| `--update-existing-timestamps` | Check all installed maps; otherwise, only new maps are checked. |
+| `--update-existing-timestamps` | Check all installed maps, or installed content with `--type`, instead of only new files. |
 | `--archive-duplicate-drafts` | For `--all-beatmaps`, explicitly archive drafts that match a published map. This is the default behavior. |
 | `--delete-duplicate-drafts` | For `--all-beatmaps`, delete matching drafts after reporting them. |
 | `--type <stage\|avatar\|playlist>` | Download a non-map content type instead of beatmaps. |
@@ -232,6 +232,25 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
+
+## Version 1.12.2
+
+- Added timestamp provenance: every map and content file records the site timestamps, local mapping, archive metadata and fallback, filesystem value, SynthDB value, source, and state.
+- `srm report <content-key>` prints the timestamp provenance, publication uncertainty, archive metadata source and API match, archive fallback entry, and the SynthDB table, column, and key used for a write.
+- Stage downloads and `--update-existing-timestamps` write `StagesCache.date_created` by `file_name` when the table and row exist. Avatars and playlists have no approved SynthDB table and stay tracked locally.
+- `srm download --type <stage|avatar|playlist> --update-existing-timestamps` refreshes installed content timestamps without downloading the files again.
+- Added `ContentMetadataSnapshot` persistence for maps, stages, avatars, and playlists, and schema v4 tables for content metadata and map version history.
+- Added `.synth` archive metadata reading with `synthriderz.meta.json` validation against API `uploaded_at`; other-file archive dates are only a fallback when that metadata is absent. The `.synth` file mtime is never a timestamp source.
+- Added `srm report <content-key>` timestamp and map-version details.
+- Added map version helpers and SynthDB markers: a single unversioned published map uses `({id})`; multiple or versioned published maps use `({id} VERSION {x})`.
+- Added archive destination classification and copy-only backups: `UNPUBLISHED` and `PRIVATE` keep one backup per map, reclassification removes stale copies, move-only archives delete their SynthDB rows, and `srm report` shows the destination and version history.
+- Added runtime-only encrypted `.synth` metadata reading through `--synth-password` or `--synth-password-file` for `download`, `content`, `report`, and `fix`; missing or wrong passwords fail closed.
+- Copy-only backup reclassification and deletion now record a `deleted` version state with history.
+- `srm report` shows encrypted archive entry counts and the detected encryption method without printing the password.
+- Archive parsing handles `beatmap.meta.bin` JSON, UTF-16 `track.data.json`, and numeric `ModifiedTime` fallback timestamps.
+- SynthDB song-name updates reuse the archive reader, so encrypted maps and `.bin` metadata are read without loading audio entries.
+- Added release-engineering tests for schema v4, archive metadata, timestamp precedence, version parsing, archive copy/move behavior, SynthDB row deletion, encrypted archive metadata, and captured Z API fixtures.
+- `srm report summary` and `srm report availability` accept repeatable `--only` and `--hide`/`--exclude` category filters.
 
 ## Version 1.12.1
 

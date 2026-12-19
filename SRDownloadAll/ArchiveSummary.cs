@@ -17,30 +17,41 @@ internal static class ArchiveSummary
     private const string MetadataFileName = "synthriderz.meta.json";
     private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
 
-    public static List<MapZMetadata> GetUnpublishedMaps(string customSongsDirectory)
-    {
-        string unpublishedDirectory = Path.Combine(customSongsDirectory, "UNPUBLISHED");
-        var maps = new List<MapZMetadata>();
-        if (!Directory.Exists(unpublishedDirectory))
-        {
-            return maps;
-        }
+    public static List<MapZMetadata> GetUnpublishedMaps(string customSongsDirectory) =>
+        ReadBackupMaps(customSongsDirectory, ArchiveFolders.Unpublished);
 
-        try
+    public static List<MapZMetadata> GetBackupMaps(string customSongsDirectory) =>
+        ReadBackupMaps(customSongsDirectory, ArchiveFolders.Unpublished, ArchiveFolders.Private);
+
+    private static List<MapZMetadata> ReadBackupMaps(
+        string customSongsDirectory,
+        params string[] folders)
+    {
+        var maps = new List<MapZMetadata>();
+        foreach (string folder in folders)
         {
-            foreach (string filePath in Directory.GetFiles(unpublishedDirectory, "*.synth"))
+            string directory = Path.Combine(customSongsDirectory, folder);
+            if (!Directory.Exists(directory))
             {
-                TryReadMetadata(filePath, out int? metadataId, out string? hash);
-                int? id = metadataId ?? GetIdFromFileName(filePath);
-                maps.Add(new MapZMetadata(id ?? -1, hash ?? "", filePath));
+                continue;
             }
-        }
-        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-        {
-            ConsoleOutput.WriteLine(
-                $"Failed to read unpublished map IDs: {e.Message}",
-                ConsoleColor.Red,
-                isError: true);
+
+            try
+            {
+                foreach (string filePath in Directory.GetFiles(directory, "*.synth"))
+                {
+                    TryReadMetadata(filePath, out int? metadataId, out string? hash);
+                    int? id = metadataId ?? GetIdFromFileName(filePath);
+                    maps.Add(new MapZMetadata(id ?? -1, hash ?? "", filePath));
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                ConsoleOutput.WriteLine(
+                    $"Failed to read backup map IDs from {folder}: {e.Message}",
+                    ConsoleColor.Red,
+                    isError: true);
+            }
         }
 
         return maps;
@@ -186,8 +197,8 @@ internal static class ArchiveSummary
     private static bool IsArchivePath(string filePath)
     {
         string folder = Path.GetFileName(Path.GetDirectoryName(filePath) ?? "");
-        return string.Equals(folder, "OLD_VERSIONS", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(folder, "OLD_DRAFTS", StringComparison.OrdinalIgnoreCase);
+        return ArchiveFolders.All.Any(candidate =>
+            string.Equals(folder, candidate, StringComparison.OrdinalIgnoreCase));
     }
 
     private static List<(string Path, string Folder, bool IsCurrent)> EnumerateFiles(string customSongsDirectory)
@@ -195,7 +206,7 @@ internal static class ArchiveSummary
         var files = new List<(string Path, string Folder, bool IsCurrent)>();
         files.AddRange(Directory.GetFiles(customSongsDirectory, "*.synth")
             .Select(path => (path, "CustomSongs", true)));
-        foreach (string subdirectory in new[] { "OLD_DRAFTS", "OLD_VERSIONS", "UNPUBLISHED" })
+        foreach (string subdirectory in ArchiveFolders.All)
         {
             string directoryPath = Path.Combine(customSongsDirectory, subdirectory);
             if (Directory.Exists(directoryPath))
@@ -615,15 +626,24 @@ internal static class ArchiveSummary
         List<(string Path, string Folder, bool IsCurrent)> files)
     {
         var activeMapsById = maps
-            .Where(map => map.IsCurrent || string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase))
+            .Where(map => map.IsCurrent)
             .GroupBy(map => map.Id)
             .ToDictionary(group => group.Key, group => group.ToList());
+        foreach (var backup in maps
+                     .Where(map => !map.IsCurrent && ArchiveFolders.IsCopyOnly(map.Folder))
+                     .GroupBy(map => map.Id))
+        {
+            if (!activeMapsById.ContainsKey(backup.Key))
+            {
+                activeMapsById[backup.Key] = backup.ToList();
+            }
+        }
         var knownPaths = maps.Select(map => Path.GetFullPath(map.Path))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         int unidentifiedCurrentCount = files.Count(file =>
             file.IsCurrent && !knownPaths.Contains(Path.GetFullPath(file.Path)));
         int unidentifiedUnpublishedCount = files.Count(file =>
-            string.Equals(file.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) &&
+            ArchiveFolders.IsCopyOnly(file.Folder) &&
             !knownPaths.Contains(Path.GetFullPath(file.Path)));
         int draftCount = 0;
         int unpublishedCount = unidentifiedUnpublishedCount;
@@ -653,7 +673,7 @@ internal static class ArchiveSummary
                 .FirstOrDefault();
             bool isUnpublished = cachedStatus != null
                 ? !cachedStatus.Published
-                : group.Any(map => string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase));
+                : group.Any(map => ArchiveFolders.IsCopyOnly(map.Folder));
             bool wasPublished = cachedStatus?.Published == true ||
                 group.Any(map => map.WasEverPublished);
             bool isConfirmedAvailable = localDb.IsApiMapConfirmedAvailable(mapId);
@@ -787,8 +807,9 @@ internal static class ArchiveSummary
     }
 
     private static int GetLocationPriority(ArchiveFile map) =>
-        map.IsCurrent ? 2 :
-        string.Equals(map.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        map.IsCurrent ? 3 :
+        ArchiveFolders.IsCopyOnly(map.Folder) ? 2 :
+        ArchiveFolders.IsMoveOnly(map.Folder) ? 1 : 0;
 
     private static bool TryReadMetadata(string filePath, out int? id, out string? hash)
     {

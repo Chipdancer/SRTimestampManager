@@ -8,6 +8,13 @@ internal static class ContentCommand
 {
     internal static async Task<int> RunAsync(string[] args)
     {
+        if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
+        {
+            Console.Error.WriteLine(passwordError);
+            return 2;
+        }
+        args = commandArgs;
+
         if (args.Length > 0 && args[0].Equals("recheck", StringComparison.OrdinalIgnoreCase))
         {
             if (args.Any(IsHelpOption))
@@ -31,6 +38,7 @@ internal static class ContentCommand
         bool dryRun = false;
         bool verbose = false;
         bool recheckRemoved = false;
+        bool updateExistingTimestamps = false;
         bool invalidArguments = false;
         var policyOptions = new DownloadPolicyOptions();
         for (int i = 0; i < args.Length; i++)
@@ -79,6 +87,10 @@ internal static class ContentCommand
             else if (arg.Equals("--recheck-removed", StringComparison.OrdinalIgnoreCase))
             {
                 recheckRemoved = true;
+            }
+            else if (arg.Equals("--update-existing-timestamps", StringComparison.OrdinalIgnoreCase))
+            {
+                updateExistingTimestamps = true;
             }
             else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
             {
@@ -134,18 +146,24 @@ internal static class ContentCommand
         DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
+        var customFileManager = new CustomFileManager(logger)
+        {
+            DryRun = dryRun,
+        };
         var manager = new ContentDownloadManager(
             logger,
             downloadPolicy: new DownloadPolicy(policyStore.Settings),
             policyOptions: policyOptions,
-            database: database);
+            database: database,
+            customFileManager: customFileManager);
         ContentDownloadResult result = await manager.DownloadAsync(
             contentType,
             includeUnpublished,
             dryRun,
             cancellation.Token,
             bypassPolicy: bypassPolicy,
-            recheckRemoved: recheckRemoved);
+            recheckRemoved: recheckRemoved,
+            updateExistingTimestamps: updateExistingTimestamps);
         if (!dryRun)
         {
             await database.Save();
@@ -163,7 +181,7 @@ internal static class ContentCommand
             Console.WriteLine(
                 $"Downloaded {result.Downloaded} of {result.Found} {contentType} item(s); " +
                 $"{result.Failed} failed; {result.Skipped} unpublished skipped; " +
-                $"{result.PolicySkipped} policy skipped.");
+                $"{result.PolicySkipped} policy skipped; {result.Refreshed} timestamp(s) refreshed.");
             if (result.Downloaded > 0)
             {
                 Console.WriteLine("Downloads complete.");
@@ -348,8 +366,12 @@ internal static class ContentCommand
         Console.WriteLine("      Bypass policy for this run and record why.");
         Console.WriteLine("  --recheck-removed");
         Console.WriteLine("      Check items that were previously confirmed removed.");
+        Console.WriteLine("  --update-existing-timestamps");
+        Console.WriteLine("      Refresh filesystem and SynthDB timestamps for installed content.");
         Console.WriteLine("  --verbose");
         Console.WriteLine("      Show request and file details.");
+        Console.WriteLine("  --synth-password <value> | --synth-password-file <path>");
+        Console.WriteLine("      Read encrypted .synth metadata with a runtime-only password. Use one option.");
         Console.WriteLine("  [directory]");
         Console.WriteLine("      SynthRidersUC content root. Defaults to the detected installation.");
         Console.WriteLine();

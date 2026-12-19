@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -16,6 +17,13 @@ namespace SRCustomLib
     /// Builds Synthriderz collection and item URLs and reads their paged responses. Maps,
     /// stages, avatars, and playlists share the same envelope and differ only by endpoint.
     /// </summary>
+    public readonly record struct ContentItemResult<T>(
+        bool Success,
+        bool NotFound,
+        T? Item,
+        HttpStatusCode? StatusCode)
+        where T : class;
+
     public sealed class ContentApiSource
     {
         public const string DefaultBaseUrl = "https://synthriderz.com";
@@ -87,6 +95,72 @@ namespace SRCustomLib
             {
                 logger.ErrorLog($"Failed to deserialize {type} items: {e.Message}");
                 return null;
+            }
+        }
+
+        public Task<ContentItemResult<T>> GetItemAsync<T>(
+            ContentType type,
+            int id,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            int timeoutSec = 3)
+            where T : class
+        {
+            if (id <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(id));
+            }
+
+            return GetItemAsync<T>(
+                GetItemUri(type, id),
+                $"{type} {id}",
+                logger,
+                cancellationToken,
+                timeoutSec);
+        }
+
+        public static async Task<ContentItemResult<T>> GetItemAsync<T>(
+            Uri requestUri,
+            string label,
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            int timeoutSec = 3)
+            where T : class
+        {
+            using var response = await HttpUtils.Instance.GetAsync(
+                requestUri,
+                timeoutSec,
+                logger,
+                cancellationToken);
+            if (response == null)
+            {
+                return new ContentItemResult<T>(false, false, null, null);
+            }
+
+            if (response.StatusCode == HttpStatusCode.NotFound ||
+                response.StatusCode == HttpStatusCode.Gone)
+            {
+                return new ContentItemResult<T>(false, true, null, response.StatusCode);
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.ErrorLog($"Failed to get {label}: HTTP {(int)response.StatusCode}");
+                return new ContentItemResult<T>(false, false, null, response.StatusCode);
+            }
+
+            try
+            {
+                string rawItem = await response.Content.ReadAsStringAsync(cancellationToken);
+                T? item = JsonConvert.DeserializeObject<T>(rawItem);
+                return item == null
+                    ? new ContentItemResult<T>(false, false, null, response.StatusCode)
+                    : new ContentItemResult<T>(true, false, item, response.StatusCode);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to deserialize {label}: {e.Message}");
+                return new ContentItemResult<T>(false, false, null, response.StatusCode);
             }
         }
 

@@ -20,5 +20,6 @@ namespace SRTimestampLib.Models
         public bool IsPrimary { get; set; }
         public DateTime FirstSeenAtUtc { get; set; }
         public DateTime LastSeenAtUtc { get; set; }
+        public TimestampState? Timestamp { get; set; }
     }
 }

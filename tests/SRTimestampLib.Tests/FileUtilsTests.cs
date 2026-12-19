@@ -7,6 +7,7 @@ using Xunit;
 
 namespace SRTimestampLib.Tests
 {
+    [Collection("FileUtils")]
     public sealed class FileUtilsTests : IDisposable
     {
         private readonly string _directory;

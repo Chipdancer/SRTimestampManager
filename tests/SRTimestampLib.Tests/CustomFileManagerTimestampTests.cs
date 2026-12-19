@@ -72,7 +72,7 @@ namespace SRTimestampLib.Tests
                 var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
                 using (var writer = new StreamWriter(metadataEntry.Open()))
                 {
-                    writer.Write("{\"id\":12421,\"hash\":\"draft-hash\"}");
+                    writer.Write("{\"id\":12421,\"hash\":\"draft-hash\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
                 }
 
                 var beatmapEntry = archive.CreateEntry("beatmap.meta.json");
@@ -115,7 +115,7 @@ namespace SRTimestampLib.Tests
                 var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
                 using (var writer = new StreamWriter(metadataEntry.Open()))
                 {
-                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
                 }
 
                 var beatmapEntry = archive.CreateEntry("beatmap.meta.json");
@@ -149,6 +149,27 @@ namespace SRTimestampLib.Tests
                 File.SetLastAccessTimeUtc(mapPath, untouchedAccessTime);
                 await manager.ApplyLocalMappings(mappings);
                 Assert.Equal(untouchedAccessTime, File.GetLastAccessTimeUtc(mapPath), TimeSpan.FromSeconds(1));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
+        public async Task ParseLocalMap_RecordsUnknownPublicationStatusForZMetadata()
+        {
+            var (synthRoot, mapPath) = CreateSynthMap();
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                MapZMetadata? metadata = await CustomFileManager.ParseLocalMap(mapPath, _logger);
+
+                Assert.NotNull(metadata);
+                Assert.True(metadata.IsZDistributed);
+                Assert.True(metadata.PublicationStatusUnknown);
+                Assert.True(metadata.Timestamp?.PublicationStatusUnknown);
             }
             finally
             {
@@ -196,7 +217,7 @@ namespace SRTimestampLib.Tests
                 var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
                 using (var writer = new StreamWriter(metadataEntry.Open()))
                 {
-                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
                 }
 
                 var beatmapEntry = archive.CreateEntry("beatmap.meta.json");
@@ -229,7 +250,7 @@ namespace SRTimestampLib.Tests
                 manager.db.TryAddMap(mapMetadata, _logger);
                 await manager.UpdateSynthDBTimestamps(
                     apiMaps: null,
-                    useArchiveFallback: true,
+                    scanUnindexed: true,
                     filePathsToUpdate: new[] { mapPath });
             }
             finally
@@ -272,7 +293,7 @@ namespace SRTimestampLib.Tests
                 var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
                 using (var writer = new StreamWriter(metadataEntry.Open()))
                 {
-                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
                 }
 
                 var beatmapEntry = archive.CreateEntry("beatmap.meta.json");
@@ -312,7 +333,7 @@ namespace SRTimestampLib.Tests
 
                 await manager.UpdateSynthDBTimestamps(
                     apiMaps: null,
-                    useArchiveFallback: true,
+                    scanUnindexed: true,
                     filePathsToUpdate: new[] { mapPath });
             }
             finally
@@ -358,7 +379,7 @@ namespace SRTimestampLib.Tests
 
                 await manager.UpdateSynthDBTimestamps(
                     apiMaps: null,
-                    useArchiveFallback: false,
+                    scanUnindexed: false,
                     filePathsToUpdate: new[] { mapPath });
             }
             finally
@@ -402,7 +423,7 @@ namespace SRTimestampLib.Tests
 
                 await manager.UpdateSynthDBTimestamps(
                     apiMaps: null,
-                    useArchiveFallback: true,
+                    scanUnindexed: true,
                     filePathsToUpdate: new[] { mapPath },
                     cancellationToken: cancellation.Token);
             }
@@ -430,7 +451,7 @@ namespace SRTimestampLib.Tests
             {
                 var entry = archive.CreateEntry("synthriderz.meta.json");
                 using var writer = new StreamWriter(entry.Open());
-                writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                writer.Write("{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
             }
 
             File.SetLastWriteTimeUtc(mapPath, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));

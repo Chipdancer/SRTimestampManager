@@ -206,43 +206,28 @@ namespace SRCustomLib
                 return (null, false);
             }
 
-            try
+            ContentItemResult<MapItem> result = await ContentApiSource.GetItemAsync<MapItem>(
+                new Uri($"{MapPageUrl}/{id}"),
+                $"beatmap {id}",
+                logger,
+                cancellationToken,
+                GET_PAGE_TIMEOUT_SEC);
+            if (result.NotFound)
             {
-                var requestUri = new Uri($"{MapPageUrl}/{id}");
-                using var response = await HttpUtils.Instance.GetAsync(requestUri, GET_PAGE_TIMEOUT_SEC, logger, cancellationToken);
-                if (response == null)
-                {
-                    return (null, null);
-                }
-
-                if (response.StatusCode == HttpStatusCode.NotFound || response.StatusCode == HttpStatusCode.Gone)
-                {
-                    _unavailableBeatmapIds.TryAdd(id, 0);
-                    return (null, false);
-                }
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    logger.ErrorLog($"Failed to get beatmap {id}: HTTP {(int)response.StatusCode}");
-                    return (null, null);
-                }
-
-                var rawMap = await response.Content.ReadAsStringAsync();
-                var map = JsonConvert.DeserializeObject<MapItem>(rawMap);
-                if (map == null || map.id != id)
-                {
-                    logger.ErrorLog($"Failed to read beatmap {id}: API response did not contain the requested beatmap");
-                    return (null, null);
-                }
-
-                CacheApiMaps(new[] { map });
-                return (map, true);
+                _unavailableBeatmapIds.TryAdd(id, 0);
+                return (null, false);
             }
-            catch (System.Exception e)
+            if (!result.Success || result.Item == null || result.Item.id != id)
             {
-                logger.ErrorLog($"Failed to deserialize beatmap {id}: {e.Message}");
+                if (result.StatusCode.HasValue)
+                {
+                    logger.ErrorLog($"Failed to read beatmap {id}: HTTP {(int)result.StatusCode.Value}");
+                }
                 return (null, null);
             }
+
+            CacheApiMaps(new[] { result.Item });
+            return (result.Item, true);
         }
 
         private void CacheApiMaps(IEnumerable<MapItem> maps)
@@ -261,6 +246,8 @@ namespace SRCustomLib
                     map.automapper |= existing.automapper;
                 }
                 _mapsByIdCache[map.id] = map;
+                customFileManager.db?.RecordContentMetadata(
+                    ContentMetadataSnapshot.FromContentItem(map, ContentType.Map, DateTime.UtcNow));
             }
             customFileManager.CacheApiMapMetadata(mapList);
         }
@@ -336,10 +323,7 @@ namespace SRCustomLib
                 int movedCount = 0;
                 foreach (var unavailable in unavailableMaps)
                 {
-                    if (string.Equals(
-                        Path.GetFileName(Path.GetDirectoryName(unavailable.FilePath)),
-                        "OLD_VERSIONS",
-                        StringComparison.OrdinalIgnoreCase))
+                    if (MapVersionHelper.IsArchivePath(unavailable.FilePath))
                     {
                         continue;
                     }
@@ -353,7 +337,7 @@ namespace SRCustomLib
                     {
                         LogWarning(
                             $"Beatmap ID {unavailable.id} is no longer available from the API; " +
-                            $"dry run: would move '{unavailable.FilePath}' to OLD_VERSIONS.");
+                            $"dry run: would move '{unavailable.FilePath}' to {ArchiveFolders.Removed}.");
                         continue;
                     }
 
@@ -370,13 +354,13 @@ namespace SRCustomLib
                         replacementMap = null;
                     }
 
-                    if (MoveFileToArchive(unavailable.FilePath, "OLD_VERSIONS", replacementMap))
+                    if (MoveFileToArchive(unavailable.FilePath, ArchiveFolders.Removed, replacementMap))
                     {
                         movedCount++;
                         databaseChanged |= updatesDatabase;
                         LogWarning(
                             $"Beatmap ID {unavailable.id} is no longer available from the API; " +
-                            $"moved '{Path.GetFileName(unavailable.FilePath)}' to OLD_VERSIONS.");
+                            $"moved '{Path.GetFileName(unavailable.FilePath)}' to {ArchiveFolders.Removed}.");
                         if (updatesDatabase && replacementMap != null)
                         {
                             LogWarning(
@@ -390,11 +374,19 @@ namespace SRCustomLib
                 {
                     string existingApiFilename = existingAvailability.Map?.filename ?? "(unknown filename)";
                     string duplicateApiFilename = duplicateAvailability.Map?.filename ?? "(unknown filename)";
+                    string existingDestination = IsDraftFileName(conflict.Existing.FilePath)
+                        ? ArchiveFolders.OldDrafts
+                        : ArchiveFolders.OldVersions;
+                    string duplicateDestination = IsDraftFileName(conflict.Duplicate.FilePath)
+                        ? ArchiveFolders.OldDrafts
+                        : ArchiveFolders.OldVersions;
                     LogWarning(
-                        $"Both beatmap IDs {conflict.Existing.id} and {conflict.Duplicate.id} are still available from the API " +
-                        $"(API filenames: '{existingApiFilename}' and '{duplicateApiFilename}'). No files were moved. " +
-                        "Recommendation: keep the intended/current version and move the unwanted copy to OLD_VERSIONS. " +
-                        "If both copies are intentional, leave them in place. " +
+                        $"Duplicate hash '{conflict.Existing.hash}' is ambiguous: both beatmap IDs " +
+                        $"{conflict.Existing.id} and {conflict.Duplicate.id} are still available from the API " +
+                        $"(API filenames: '{existingApiFilename}' and '{duplicateApiFilename}'). " +
+                        "No automatic change was made because both copies may be intentional. " +
+                        $"If one is unwanted, move the existing copy to {existingDestination} or the duplicate " +
+                        $"copy to {duplicateDestination}. " +
                         $"Existing: '{conflict.Existing.FilePath}'; duplicate: '{conflict.Duplicate.FilePath}'.");
                 }
                 else if (existingAvailability.IsAvailable == null || duplicateAvailability.IsAvailable == null)
@@ -981,6 +973,13 @@ namespace SRCustomLib
                             published: false,
                             beatSaberConvert: false,
                             automapper: false);
+                        if (File.Exists(map.FilePath))
+                        {
+                            string destination = IsDraftFileName(map.FilePath)
+                                ? ArchiveFolders.OldDrafts
+                                : ArchiveFolders.Removed;
+                            MoveFileToArchive(map.FilePath, destination);
+                        }
                     }
                     customFileManager.db.MarkContentRemoved(
                         ContentType.Map,
@@ -1298,42 +1297,32 @@ namespace SRCustomLib
             return filesChanged;
         }
 
-        public async Task SyncUnpublishedCopies(IEnumerable<MapItem> apiMaps)
+        public Task SyncUnpublishedCopies(IEnumerable<MapItem> apiMaps)
         {
             var maps = apiMaps.Where(map => map.id > 0).ToList();
             if (maps.Count == 0)
             {
-                return;
+                return Task.CompletedTask;
             }
 
-            string unpublishedDirectory = Path.Combine(FileUtils.CustomSongsPath, "UNPUBLISHED");
-            if (customFileManager.DryRun)
+            var requests = new List<ArchiveCopyRequest>();
+            foreach (MapItem map in maps)
             {
-                PreviewUnpublishedCopies(maps, unpublishedDirectory);
-                return;
-            }
-
-            var copiesById = await GetUnpublishedCopiesById(unpublishedDirectory);
-
-            foreach (var map in maps)
-            {
-                if (map.published)
-                {
-                    DeleteUnpublishedCopies(map.id, copiesById);
-                    continue;
-                }
-
-                var localMap = customFileManager.db.GetLocalMapsByIdCopy(map.id).FirstOrDefault(local =>
-                    ((!string.IsNullOrEmpty(map.hash) &&
-                      string.Equals(local.hash, map.hash, StringComparison.OrdinalIgnoreCase)) ||
-                     (!string.IsNullOrEmpty(map.filename) &&
-                      string.Equals(Path.GetFileName(local.FilePath), map.filename, StringComparison.OrdinalIgnoreCase))));
-                if (localMap == null || !File.Exists(localMap.FilePath))
+                var localMap = FindLocalMapForApiMap(map);
+                string sourcePath = localMap != null && File.Exists(localMap.FilePath)
+                    ? localMap.FilePath
+                    : "";
+                if (sourcePath.Length == 0 && !map.published)
                 {
                     continue;
                 }
-
-                StoreUnpublishedCopy(map.id, localMap.FilePath, unpublishedDirectory, copiesById);
+                requests.Add(new ArchiveCopyRequest(
+                    map.id,
+                    sourcePath,
+                    MapArchiveClassifier.Classify(
+                        isDraft: false,
+                        map.published ? MapArchiveState.Active : MapArchiveState.Unpublished),
+                    map.hash ?? ""));
             }
 
             var publishedIdentities = maps
@@ -1342,15 +1331,68 @@ namespace SRCustomLib
                 .Where(identity => identity.HasValue)
                 .Select(identity => identity!.Value)
                 .ToHashSet();
-            foreach (var unpublishedMap in maps.Where(map => !map.published))
+            foreach (MapItem unpublishedMap in maps.Where(map => !map.published))
             {
                 var identity = GetBeatmapIdentity(unpublishedMap);
                 if (identity.HasValue && publishedIdentities.Contains(identity.Value))
                 {
-                    DeleteUnpublishedCopies(unpublishedMap.id, copiesById);
+                    requests.Add(new ArchiveCopyRequest(
+                        unpublishedMap.id,
+                        "",
+                        ArchiveDestination.None,
+                        unpublishedMap.hash ?? ""));
                 }
             }
+
+            new ArchiveCopyManager(FileUtils.CustomSongsPath, logger, customFileManager.db)
+            {
+                DryRun = customFileManager.DryRun,
+            }.Reconcile(requests);
+            return Task.CompletedTask;
         }
+
+        /// <summary>
+        /// Copies local maps that have never appeared on the site into PRIVATE. Maps with
+        /// Z metadata or a cached API status are not private.
+        /// </summary>
+        public Task SyncPrivateCopies(IEnumerable<MapItem> apiMaps)
+        {
+            var apiIds = apiMaps
+                .Where(map => map.id > 0)
+                .Select(map => map.id)
+                .ToHashSet();
+            var requests = customFileManager.db.GetLocalMapsCopy()
+                .Where(map =>
+                    map.id > 0 &&
+                    File.Exists(map.FilePath) &&
+                    !map.IsArchived &&
+                    !MapVersionHelper.IsArchivePath(map.FilePath) &&
+                    !apiIds.Contains(map.id) &&
+                    !IsDraftFileName(map.FilePath) &&
+                    !map.HasApiStatus &&
+                    !ZDistributionDetector.IsZDistributed(map.FilePath, map.id, map.hash))
+                .Select(map => new ArchiveCopyRequest(
+                    map.id,
+                    map.FilePath,
+                    MapArchiveClassifier.Classify(false, MapArchiveState.NeverOnSite),
+                    map.hash))
+                .ToList();
+
+            new ArchiveCopyManager(FileUtils.CustomSongsPath, logger, customFileManager.db)
+            {
+                DryRun = customFileManager.DryRun,
+            }.Reconcile(requests);
+            return Task.CompletedTask;
+        }
+
+        private MapZMetadata? FindLocalMapForApiMap(MapItem map) =>
+            customFileManager.db.GetLocalMapsByIdCopy(map.id).FirstOrDefault(local =>
+                !local.IsArchived &&
+                !MapVersionHelper.IsArchivePath(local.FilePath) &&
+                ((!string.IsNullOrEmpty(map.hash) &&
+                  string.Equals(local.hash, map.hash, StringComparison.OrdinalIgnoreCase)) ||
+                 (!string.IsNullOrEmpty(map.filename) &&
+                  string.Equals(Path.GetFileName(local.FilePath), map.filename, StringComparison.OrdinalIgnoreCase))));
 
         public async Task ArchiveSupersededInstalledVersions(IEnumerable<MapItem> apiMaps)
         {
@@ -1862,20 +1904,44 @@ namespace SRCustomLib
                 }
 
                 await Task.Yield();
-                DateTime? fileTimestampUtc = apiTimestampUtc;
-                if (!fileTimestampUtc.HasValue)
-                {
-                    fileTimestampUtc = customFileManager.GetArchiveFileTimestampUtc(finalPath);
-                    if (fileTimestampUtc.HasValue)
-                    {
-                        logger.DebugLog(
-                            $"Using archive timestamp {fileTimestampUtc.Value:O} for {Path.GetFileName(finalPath)}");
-                    }
-                }
+                TimestampState timestampState = map != null
+                    ? TimestampSelector.FromContentItem(map, DateTime.UtcNow)
+                    : new TimestampState();
+                SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(finalPath);
+                ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
+                    archiveInfo,
+                    timestampState.SiteUploadedAtUtc);
+                DateTime? fileTimestampUtc = TimestampSelector.Select(
+                    timestampState,
+                    localMappingUtc: null,
+                    synthDbTimestampUtc: null,
+                    archive: archiveTimestamp,
+                    contentId: map?.id ?? 0);
 
                 if (fileTimestampUtc.HasValue)
                 {
                     FileUtils.TrySetDateModifiedUtcIfDifferent(finalPath, fileTimestampUtc.Value, logger);
+                    timestampState.FilesystemTimestampUtc = fileTimestampUtc;
+                    timestampState.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                    timestampState.State = TimestampStates.Applied;
+                }
+                else
+                {
+                    timestampState.State = TimestampStates.Tracked;
+                }
+
+                MapZMetadata? downloadedMap = customFileManager.db.GetFromPath(finalPath);
+                if (downloadedMap != null)
+                {
+                    downloadedMap.Timestamp = timestampState;
+                    downloadedMap.IsZDistributed = ZDistributionDetector.IsZDistributed(
+                        finalPath,
+                        downloadedMap.id,
+                        downloadedMap.hash);
+                    downloadedMap.VersionNumber = MapVersionHelper.GetVersionNumber(finalPath);
+                    downloadedMap.ArchiveFolder = MapVersionHelper.GetArchiveFolder(finalPath);
+                    downloadedMap.IsArchived = false;
+                    timestampState.PublicationStatusUnknown = downloadedMap.PublicationStatusUnknown;
                 }
 
                 return true;
@@ -1937,6 +2003,32 @@ namespace SRCustomLib
                                 : $"Failed to remove archived map database entry: {existingMap.FilePath}");
                         return false;
                     }
+
+                    DateTime now = DateTime.UtcNow;
+                    string contentKey = DownloadPolicy.FormatContentKey(ContentType.Map, existingMap.id);
+                    int version = MapVersionHelper.GetVersionNumber(fullSourcePath);
+                    customFileManager.db.RecordMapVersion(new MapVersionRecord
+                    {
+                        VersionId = $"{contentKey}:{existingMap.hash}:v{version}",
+                        ContentKey = contentKey,
+                        SiteId = existingMap.id,
+                        Hash = existingMap.hash,
+                        VersionNumber = version,
+                        FilePath = Path.GetFullPath(destinationPath),
+                        FileName = Path.GetFileName(destinationPath),
+                        FolderState = folderName,
+                        IsActive = false,
+                        FirstSeenAtUtc = now,
+                        LastSeenAtUtc = now,
+                        StateChangedAtUtc = now,
+                    }, $"moved to {folderName}");
+
+                    if (ArchiveFolders.IsMoveOnly(folderName))
+                    {
+                        customFileManager.DeleteSynthDbRowsForFileName(
+                            Path.GetFileName(fullSourcePath),
+                            existingMap.hash);
+                    }
                 }
 
                 return true;
@@ -1948,13 +2040,8 @@ namespace SRCustomLib
             }
         }
 
-        private static int GetFileNameVersion(string fileName)
-        {
-            var match = Regex.Match(Path.GetFileName(fileName), @"(?:^|[-_])v(?<version>\d+)(?:[-_.]|$)", RegexOptions.IgnoreCase);
-            return match.Success && int.TryParse(match.Groups["version"].Value, out var version)
-                ? version
-                : -1;
-        }
+        private static int GetFileNameVersion(string fileName) =>
+            MapVersionHelper.GetVersionNumber(fileName);
 
         private void RefreshLocalDatabaseHashes()
         {

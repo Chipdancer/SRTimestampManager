@@ -18,6 +18,13 @@ public class SRDownloadAll
 
     public static async Task RunAsync(string[] args)
     {
+        if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
+        {
+            WriteError(passwordError!);
+            return;
+        }
+        args = commandArgs;
+
         if (args.Any(IsHelpOption))
         {
             PrintHelp();
@@ -365,6 +372,7 @@ public class SRDownloadAll
         await zRepo.ResolveDuplicateHashConflicts(cancellationToken);
         await zRepo.ArchiveSupersededInstalledVersions(apiMaps);
         await zRepo.SyncUnpublishedCopies(apiMaps);
+        await zRepo.SyncPrivateCopies(apiMaps);
         if (downloadAllBeatmaps)
         {
             var draftDuplicates = zRepo.FindDownloadedDraftsWithPublishedMatches(apiMaps);
@@ -393,7 +401,7 @@ public class SRDownloadAll
         }
         await customFileManager.UpdateSynthDBTimestamps(
             apiMaps,
-            useArchiveFallback: true,
+            scanUnindexed: true,
             filePathsToUpdate: updateExistingTimestamps ? null : newlyAddedMapPaths,
             cancellationToken: cancellationToken);
         await customFileManager.UpdateSynthDBMapSongNames(
@@ -528,6 +536,8 @@ public class SRDownloadAll
         WriteHelpLine("  Preview API results without changing files, SynthDB, or caches.");
         WriteHelpLine("--update-existing-timestamps");
         WriteHelpLine("  Check timestamps for all installed maps (normally only new maps are checked).");
+        WriteHelpLine("--synth-password <value> | --synth-password-file <path>");
+        WriteHelpLine("  Read encrypted .synth metadata with a runtime-only password. Use one option.");
         WriteHelpLine("--archive-duplicate-drafts | --delete-duplicate-drafts");
         WriteHelpLine("  For --all-beatmaps, archive duplicate drafts by default or delete them.");
         WriteHelpLine("--verbose");

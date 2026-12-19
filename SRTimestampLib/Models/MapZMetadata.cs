@@ -23,6 +23,11 @@ namespace SRTimestampLib.Models
         public long ArchiveTimestampUtcTicks;
         public bool HasCachedArchiveTimestamp;
         public TimestampState? Timestamp;
+        public int VersionNumber = 1;
+        public string? ArchiveFolder;
+        public bool IsArchived;
+        public bool IsZDistributed;
+        public bool PublicationStatusUnknown;
 
         public MapZMetadata(int id, string hash, string filePath)
         {

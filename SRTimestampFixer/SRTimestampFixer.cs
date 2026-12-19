@@ -11,6 +11,13 @@ namespace SRTimestampFixer
 
         public static async Task RunAsync(string[] args)
         {
+            if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
+            {
+                Console.Error.WriteLine(passwordError);
+                return;
+            }
+            args = commandArgs;
+
             if (args.Any(IsHelpOption))
             {
                 PrintHelp();
@@ -70,7 +77,7 @@ namespace SRTimestampFixer
         {
             Console.WriteLine("srm fix - apply saved timestamp corrections to local custom songs.");
             Console.WriteLine();
-            Console.WriteLine("Usage: srm fix [SynthRidersUC-directory]");
+            Console.WriteLine("Usage: srm fix [SynthRidersUC-directory] [--synth-password <value>|--synth-password-file <path>]");
             Console.WriteLine("       SRTimestampFixer [SynthRidersUC-directory]   # legacy alias");
             Console.WriteLine("       srm fix --help | -h | /?");
             Console.WriteLine();

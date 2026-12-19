@@ -11,6 +11,7 @@ using SRTimestampLib;
 using SRTimestampLib.Models;
 using SynthRiderzManager;
 using Xunit;
+using SharpZip = ICSharpCode.SharpZipLib.Zip;
 
 namespace SRTimestampLib.Tests
 {
@@ -179,6 +180,123 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task Srm_ReportRejectsMissingSynthPasswordValue()
+        {
+            using var capture = new ConsoleCapture();
+            Assert.Equal(2, await Program.RunAsync(new[] { "report", "--synth-password" }));
+            Assert.Contains("Missing value for --synth-password", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_ReportShowsArchiveEncryptionAndPasswordState()
+        {
+            SynthPasswordStore.Reset();
+            string mapPath = Path.Combine(_contentRoot, "CustomSongs", "4242-encrypted.synth");
+            using (var file = File.Create(mapPath))
+            using (var zip = new SharpZip.ZipOutputStream(file))
+            {
+                zip.Password = "fixture-password";
+                WriteZipEntry(
+                    zip,
+                    "synthriderz.meta.json",
+                    "{\"id\":4242,\"hash\":\"hash-4242\"}");
+                WriteZipEntry(zip, "track.data.json", "{}");
+            }
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(4242, "hash-4242", mapPath), new TestLogger());
+            Assert.True(await database.Save());
+
+            try
+            {
+                using var capture = new ConsoleCapture();
+                Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:4242" }));
+                Assert.Contains("archive enc:  entries=", capture.Out);
+                Assert.Contains("methods=unknown password=False", capture.Out);
+
+                capture.Clear();
+                Assert.Equal(0, await Program.RunAsync(new[]
+                {
+                    "report", "map:4242", "--synth-password", "fixture-password",
+                }));
+                Assert.Contains("methods=ZipCrypto password=True", capture.Out);
+            }
+            finally
+            {
+                SynthPasswordStore.Reset();
+            }
+        }
+
+        [Fact]
+        public async Task Srm_ReportShowsArchiveDestinationAndVersionHistory()
+        {
+            string mapPath = CreateSynthMap("42-song.synth", 42, "hash-42");
+            DateTime seen = new DateTime(2026, 12, 14, 1, 0, 0, DateTimeKind.Utc);
+            DateTime desired = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc);
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                PublicationStatusUnknown = true,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = desired,
+                    DesiredTimestampSource = TimestampSources.SynthriderzMetaUploadedAt,
+                    SiteUploadedAtUtc = desired,
+                    ArchiveMetadataPresent = true,
+                    ArchiveMetadataTimestampUtc = desired,
+                    ArchiveMetadataSource = TimestampSources.SynthriderzMetaUploadedAt,
+                    ArchiveMetadataMatchesApiUploadedAt = true,
+                    ArchiveMetadataDeltaSeconds = 0,
+                    ArchiveFallbackTimestampUtc = desired.AddDays(-1),
+                    ArchiveFallbackSource = TimestampSources.ArchiveFallbackLatest,
+                    ArchiveFallbackEntry = "beatmap.meta.bin",
+                    FilesystemTimestampUtc = desired,
+                    SynthDbTimestampUtc = desired,
+                    SynthDbTable = "TracksCache",
+                    SynthDbColumn = "date_created",
+                    SynthDbKey = "hash-42",
+                    PublicationStatusUnknown = true,
+                    State = TimestampStates.Applied,
+                },
+            }, new TestLogger());
+            database.RecordMapVersion(new MapVersionRecord
+            {
+                VersionId = "map:42:hash-42:v1",
+                ContentKey = "map:42",
+                SiteId = 42,
+                Hash = "hash-42",
+                VersionNumber = 1,
+                FilePath = mapPath,
+                FileName = "42-song.synth",
+                FolderState = ArchiveFolders.Active,
+                IsActive = true,
+                FirstSeenAtUtc = seen,
+                LastSeenAtUtc = seen,
+                StateChangedAtUtc = seen,
+            }, "test");
+            Assert.True(await database.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:42" }));
+
+            Assert.Contains("archive:      folder=active destination=active moveOnly=False", capture.Out);
+            Assert.Contains("publication:  unknown=True", capture.Out);
+            Assert.Contains(
+                "archive:      present=True encrypted=False metadata=2023-07-06 15:20:40 " +
+                "source=synthriderz_meta_uploaded_at api-match=True delta=0s",
+                capture.Out);
+            Assert.Contains(
+                "fallback:     2023-07-05 15:20:40 source=archive_fallback_latest " +
+                "entry=beatmap.meta.bin",
+                capture.Out);
+            Assert.Contains(
+                "filesystem:   2023-07-06 15:20:40 synthdb=2023-07-06 15:20:40 " +
+                "table=TracksCache column=date_created key=hash-42 state=applied",
+                capture.Out);
+            Assert.Contains("version history:", capture.Out);
+            Assert.Contains("42-song.synth  active active=True v1", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_ContentRecheckRejectsMissingContentId()
         {
             using var capture = new ConsoleCapture();
@@ -200,6 +318,7 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { "download", "--type", "stage", "--help" }));
             Assert.Contains("srm download", capture.Out);
+            Assert.Contains("--update-existing-timestamps", capture.Out);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type" }));
@@ -963,6 +1082,18 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Usage: srm report summary", capture.Out);
             Assert.Contains("--only", capture.Out);
             Assert.Contains("--hide", capture.Out);
+        }
+
+        private static void WriteZipEntry(
+            SharpZip.ZipOutputStream zip,
+            string name,
+            string content)
+        {
+            var entry = new SharpZip.ZipEntry(name);
+            zip.PutNextEntry(entry);
+            byte[] bytes = System.Text.Encoding.UTF8.GetBytes(content);
+            zip.Write(bytes, 0, bytes.Length);
+            zip.CloseEntry();
         }
 
         private string CreateSynthMap(

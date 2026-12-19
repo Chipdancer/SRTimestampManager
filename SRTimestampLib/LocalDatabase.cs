@@ -30,6 +30,12 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<ContentFileRecord> contentFiles = new();
 
+        [JsonIgnore]
+        private List<MapVersionRecord> mapVersions = new();
+
+        [JsonIgnore]
+        private List<MapVersionEvent> mapVersionEvents = new();
+
         [JsonProperty]
         public int SchemaVersion { get; private set; }
 
@@ -126,6 +132,7 @@ namespace SRTimestampLib
                     return true;
                 }
 
+                string timestampBefore = JsonConvert.SerializeObject(existing.Timestamp);
                 bool changed =
                     existing.Sha256 != record.Sha256 ||
                     existing.Length != record.Length ||
@@ -140,11 +147,134 @@ namespace SRTimestampLib
                 existing.VoteIdentityId = record.VoteIdentityId;
                 existing.FileRole = record.FileRole;
                 existing.LastSeenAtUtc = record.LastSeenAtUtc;
+                existing.Timestamp = record.Timestamp;
+                bool timestampChanged = timestampBefore != JsonConvert.SerializeObject(existing.Timestamp);
+                if (changed || timestampChanged)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
+        }
+
+        public bool RecordContentMetadata(ContentMetadataSnapshot snapshot) =>
+            _apiCache.RecordContentMetadata(snapshot);
+
+        public ContentMetadataSnapshot? GetContentMetadata(string contentKey) =>
+            _apiCache.GetContentMetadata(contentKey);
+
+        public List<ContentMetadataSnapshot> GetContentMetadataCopy() =>
+            _apiCache.GetContentMetadataCopy();
+
+        public bool RecordMapVersion(MapVersionRecord record, string? reason = null)
+        {
+            if (string.IsNullOrWhiteSpace(record.VersionId) ||
+                string.IsNullOrWhiteSpace(record.FilePath))
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                MapVersionRecord? existing = mapVersions.FirstOrDefault(version =>
+                    string.Equals(version.VersionId, record.VersionId, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    mapVersions.Add(record);
+                    mapVersionEvents.Add(new MapVersionEvent
+                    {
+                        VersionId = record.VersionId,
+                        FromState = "",
+                        ToState = record.FolderState,
+                        ChangedAtUtc = record.StateChangedAtUtc,
+                        Reason = reason,
+                    });
+                    MarkDirty();
+                    return true;
+                }
+
+                bool changed =
+                    !string.Equals(existing.FolderState, record.FolderState, StringComparison.OrdinalIgnoreCase) ||
+                    existing.IsActive != record.IsActive ||
+                    !string.Equals(existing.ReplacedByPath, record.ReplacedByPath, StringComparison.OrdinalIgnoreCase);
+                if (changed)
+                {
+                    mapVersionEvents.Add(new MapVersionEvent
+                    {
+                        VersionId = record.VersionId,
+                        FromState = existing.FolderState,
+                        ToState = record.FolderState,
+                        ChangedAtUtc = record.StateChangedAtUtc,
+                        Reason = reason,
+                    });
+                }
+                existing.ContentKey = record.ContentKey;
+                existing.SiteId = record.SiteId;
+                existing.Hash = record.Hash;
+                existing.VersionNumber = record.VersionNumber;
+                existing.FilePath = record.FilePath;
+                existing.FileName = record.FileName;
+                existing.FolderState = record.FolderState;
+                existing.IsActive = record.IsActive;
+                existing.LastSeenAtUtc = record.LastSeenAtUtc;
+                existing.StateChangedAtUtc = record.StateChangedAtUtc;
+                existing.ReplacedByPath = record.ReplacedByPath;
                 if (changed)
                 {
                     MarkDirty();
                 }
                 return changed;
+            }
+        }
+
+        public List<MapVersionRecord> GetMapVersions(string contentKey)
+        {
+            lock (_sync)
+            {
+                return mapVersions
+                    .Where(version => string.Equals(version.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+        }
+
+        public bool MarkMapVersionDeleted(string filePath, DateTime changedAtUtc)
+        {
+            string fullPath = Path.GetFullPath(filePath);
+            lock (_sync)
+            {
+                MapVersionRecord? record = mapVersions.FirstOrDefault(version =>
+                    string.Equals(
+                        Path.GetFullPath(version.FilePath),
+                        fullPath,
+                        StringComparison.OrdinalIgnoreCase));
+                if (record == null)
+                {
+                    return false;
+                }
+
+                mapVersionEvents.Add(new MapVersionEvent
+                {
+                    VersionId = record.VersionId,
+                    FromState = record.FolderState,
+                    ToState = ArchiveFolders.Deleted,
+                    ChangedAtUtc = changedAtUtc,
+                    Reason = "copy-only backup removed",
+                });
+                record.FolderState = ArchiveFolders.Deleted;
+                record.IsActive = false;
+                record.StateChangedAtUtc = changedAtUtc;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public List<MapVersionEvent> GetMapVersionHistory(string versionId)
+        {
+            lock (_sync)
+            {
+                return mapVersionEvents
+                    .Where(entry => string.Equals(entry.VersionId, versionId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
             }
         }
 
@@ -560,6 +690,15 @@ namespace SRTimestampLib
                 {
                     logger.DebugLog($"Adding map {Path.GetFileNameWithoutExtension(mapMeta.FilePath)}");
                 }
+                mapMeta.IsZDistributed |= ZDistributionDetector.IsZDistributed(
+                    mapMeta.FilePath,
+                    mapMeta.id,
+                    mapMeta.hash);
+                mapMeta.PublicationStatusUnknown |= !mapMeta.HasApiStatus && mapMeta.IsZDistributed;
+                if (mapMeta.VersionNumber <= 0)
+                {
+                    mapMeta.VersionNumber = MapVersionHelper.GetVersionNumber(mapMeta.FilePath);
+                }
                 localMapPathLookup.Add(mapMeta.FilePath, mapMeta);
                 localMapHashLookup.Add(mapMeta.hash, mapMeta);
                 localMapMetadata.Add(mapMeta);
@@ -742,6 +881,8 @@ namespace SRTimestampLib
         {
             localMapMetadata = snapshot.Maps ?? new List<MapZMetadata>();
             contentFiles = snapshot.ContentFiles ?? new List<ContentFileRecord>();
+            mapVersions = snapshot.MapVersions ?? new List<MapVersionRecord>();
+            mapVersionEvents = snapshot.MapVersionEvents ?? new List<MapVersionEvent>();
             ContentRoot = snapshot.ContentRoot;
             int storedVersion = snapshot.SchemaVersion;
             SchemaVersion = StateSchema.Migrate(storedVersion);
@@ -761,6 +902,8 @@ namespace SRTimestampLib
                 Maps = localDb.localMapMetadata ?? new List<MapZMetadata>(),
                 ContentFiles = localDb.contentFiles ?? new List<ContentFileRecord>(),
                 ContentRoot = localDb.ContentRoot,
+                MapVersions = new List<MapVersionRecord>(localDb.mapVersions ?? new List<MapVersionRecord>()),
+                MapVersionEvents = new List<MapVersionEvent>(localDb.mapVersionEvents ?? new List<MapVersionEvent>()),
                 SchemaVersion = localDb.SchemaVersion,
             });
         }
@@ -882,6 +1025,8 @@ namespace SRTimestampLib
                                 Maps = new List<MapZMetadata>(localMapMetadata),
                                 ContentFiles = new List<ContentFileRecord>(contentFiles),
                                 ContentRoot = ContentRoot,
+                                MapVersions = new List<MapVersionRecord>(mapVersions),
+                                MapVersionEvents = new List<MapVersionEvent>(mapVersionEvents),
                                 SchemaVersion = SchemaVersion,
                             },
                             logger);

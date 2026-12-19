@@ -8,6 +8,7 @@ using SQLite;
 using SRTimestampLib;
 using SRTimestampLib.Models;
 using Xunit;
+using SharpZip = ICSharpCode.SharpZipLib.Zip;
 
 namespace SRTimestampLib.Tests
 {
@@ -70,9 +71,9 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("Song (AUTOMAPPER)", ReadSongName());
+            Assert.Equal("Song (42 AUTOMAPPER)", ReadSongName());
             Assert.Contains(
-                "(AUTOMAPPER)",
+                "(42 AUTOMAPPER)",
                 manager.db.GetSongMarkersForFileName("42-song.synth"));
         }
 
@@ -129,7 +130,7 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("Song (AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
+            Assert.Equal("Song (47 AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
             MapZMetadata map = manager.db.GetFromPath(mapPath)!;
             Assert.True(map.BeatSaberConvert);
             Assert.True(map.Automapper);
@@ -254,7 +255,7 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
+            Assert.Equal("Song (53 AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
         }
 
         [Fact]
@@ -351,6 +352,27 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_ReadsEncryptedBeatmapMetadata()
+        {
+            CreateSynthDb("42-song.synth", "hash-42", "Placeholder");
+            string mapPath = CreateEncryptedMap("42-song.synth", 42, "hash-42");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+            SynthPasswordStore.Set("fixture-password");
+            try
+            {
+                await manager.UpdateSynthDBMapSongNames(
+                    new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth" } });
+
+                Assert.Equal("Song (42)", ReadSongName());
+            }
+            finally
+            {
+                SynthPasswordStore.Reset();
+            }
+        }
+
+        [Fact]
         public void GetDraftTrackMapIds_ReadsOnlyDraftRows()
         {
             CreateSynthDb("DRAFT-77-v1-song.synth", "hash-77", "Draft");
@@ -367,6 +389,64 @@ namespace SRTimestampLib.Tests
             var manager = new CustomFileManager(_logger);
 
             Assert.Equal(new[] { 77 }, manager.GetDraftTrackMapIds().OrderBy(id => id));
+        }
+
+        [Fact]
+        public void DeleteSynthDbRowsForFileName_RemovesMoveOnlyArchiveRows()
+        {
+            CreateSynthDb("42-song.synth", "hash-42", "Song");
+            var manager = new CustomFileManager(_logger);
+
+            Assert.True(manager.DeleteSynthDbRowsForFileName("42-song.synth", "hash-42"));
+
+            Assert.Equal(0, CountTracks());
+        }
+
+        [Fact]
+        public void UpdateSynthDbContentTimestamps_WritesStagesCacheDateCreated()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE StagesCache (" +
+                    "id INTEGER PRIMARY KEY, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO StagesCache (id, file_name, date_created) VALUES (1, ?, ?)",
+                    "CustomStages/Test.stage",
+                    1700000000);
+            }
+
+            DateTime expected = new(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc);
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = expected,
+                    DesiredTimestampSource = TimestampSources.SitePublishedAt,
+                },
+            };
+            var manager = new CustomFileManager(_logger);
+
+            int updated = manager.UpdateSynthDbContentTimestamps(new[] { record });
+
+            Assert.Equal(1, updated);
+            Assert.Equal(expected, record.Timestamp!.SynthDbTimestampUtc);
+            Assert.Equal("StagesCache", record.Timestamp.SynthDbTable);
+            Assert.Equal("date_created", record.Timestamp.SynthDbColumn);
+            Assert.Equal("CustomStages/Test.stage", record.Timestamp.SynthDbKey);
+            using var read = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            Assert.Equal(
+                (long)(expected - DateTime.UnixEpoch).TotalSeconds,
+                read.ExecuteScalar<long>("SELECT date_created FROM StagesCache WHERE id = 1"));
+            Assert.True(File.Exists(FileUtils.SynthDBPath + ".srm.bak"));
         }
 
         private string CreateMap(string fileName, int id, string hash)
@@ -386,6 +466,28 @@ namespace SRTimestampLib.Tests
             }
 
             return path;
+        }
+
+        private string CreateEncryptedMap(string fileName, int id, string hash)
+        {
+            string path = Path.Combine(_songsDirectory, fileName);
+            using (var file = File.Create(path))
+            using (var zip = new SharpZip.ZipOutputStream(file))
+            {
+                zip.Password = "fixture-password";
+                WriteZipEntry(zip, "synthriderz.meta.json", $"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+                WriteZipEntry(zip, "beatmap.meta.json", "{\"Name\":\"Song\"}");
+            }
+            return path;
+        }
+
+        private static void WriteZipEntry(SharpZip.ZipOutputStream zip, string name, string content)
+        {
+            var entry = new SharpZip.ZipEntry(name);
+            zip.PutNextEntry(entry);
+            byte[] payload = System.Text.Encoding.UTF8.GetBytes(content);
+            zip.Write(payload, 0, payload.Length);
+            zip.CloseEntry();
         }
 
         private static void CreateSynthDb(string fileName, string hash, string songName)

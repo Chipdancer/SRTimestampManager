@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json;
 using SQLite;
 using SRTimestampLib.Models;
 
@@ -15,6 +16,8 @@ namespace SRTimestampLib
         public List<MapZMetadata> Maps { get; set; } = new();
         public List<ContentFileRecord> ContentFiles { get; set; } = new();
         public ContentRootState? ContentRoot { get; set; }
+        public List<MapVersionRecord> MapVersions { get; set; } = new();
+        public List<MapVersionEvent> MapVersionEvents { get; set; } = new();
         public int SchemaVersion { get; set; }
     }
 
@@ -30,6 +33,7 @@ namespace SRTimestampLib
         public List<VoteHistoryBucket> VoteHistory { get; set; } = new();
         public List<MapperSnapshot> MapperHistory { get; set; } = new();
         public List<ContentTombstone> RemovedContent { get; set; } = new();
+        public List<ContentMetadataSnapshot> ContentMetadata { get; set; } = new();
     }
 
     /// <summary>
@@ -66,6 +70,16 @@ namespace SRTimestampLib
                     ContentFiles = connection.Query<ContentFileRow>("SELECT * FROM content_files")
                         .Select(ToContentFileRecord)
                         .ToList(),
+                    MapVersions = TableExists(connection, "map_versions")
+                        ? connection.Query<MapVersionRow>("SELECT * FROM map_versions")
+                            .Select(ToMapVersionRecord)
+                            .ToList()
+                        : new List<MapVersionRecord>(),
+                    MapVersionEvents = TableExists(connection, "map_version_events")
+                        ? connection.Query<MapVersionEventRow>("SELECT * FROM map_version_events")
+                            .Select(ToMapVersionEvent)
+                            .ToList()
+                        : new List<MapVersionEvent>(),
                 };
             }
             catch (Exception e)
@@ -93,6 +107,8 @@ namespace SRTimestampLib
                         connection.Execute("DELETE FROM maps");
                         connection.Execute("DELETE FROM content_files");
                         connection.Execute("DELETE FROM content_roots");
+                        connection.Execute("DELETE FROM map_versions");
+                        connection.Execute("DELETE FROM map_version_events");
 
                         List<MapRow> maps = snapshot.Maps.Select(ToMapRow).ToList();
                         if (maps.Count > 0)
@@ -111,6 +127,15 @@ namespace SRTimestampLib
                         if (snapshot.ContentRoot != null)
                         {
                             connection.Insert(ToContentRootRow(snapshot.ContentRoot));
+                        }
+
+                        if (snapshot.MapVersions.Count > 0)
+                        {
+                            connection.InsertAll(snapshot.MapVersions.Select(ToMapVersionRow));
+                        }
+                        if (snapshot.MapVersionEvents.Count > 0)
+                        {
+                            connection.InsertAll(snapshot.MapVersionEvents.Select(ToMapVersionEventRow));
                         }
 
                         connection.Execute(
@@ -161,6 +186,11 @@ namespace SRTimestampLib
                     RemovedContent = connection.Query<ContentTombstoneRow>("SELECT * FROM content_tombstones")
                         .Select(ToContentTombstone)
                         .ToList(),
+                    ContentMetadata = TableExists(connection, "content_metadata")
+                        ? connection.Query<ContentMetadataRow>("SELECT * FROM content_metadata")
+                            .Select(ToContentMetadataSnapshot)
+                            .ToList()
+                        : new List<ContentMetadataSnapshot>(),
                 };
 
                 foreach (ApiMapAvailabilityRow row in connection.Query<ApiMapAvailabilityRow>(
@@ -217,6 +247,7 @@ namespace SRTimestampLib
                         connection.Execute("DELETE FROM vote_history");
                         connection.Execute("DELETE FROM mapper_snapshots");
                         connection.Execute("DELETE FROM content_tombstones");
+                        connection.Execute("DELETE FROM content_metadata");
                         connection.Execute("DELETE FROM settings");
 
                         DateTime observedAtUtc = DateTime.UtcNow;
@@ -269,6 +300,10 @@ namespace SRTimestampLib
                         if (snapshot.RemovedContent.Count > 0)
                         {
                             connection.InsertAll(snapshot.RemovedContent.Select(ToContentTombstoneRow));
+                        }
+                        if (snapshot.ContentMetadata.Count > 0)
+                        {
+                            connection.InsertAll(snapshot.ContentMetadata.Select(ToContentMetadataRow));
                         }
 
                         connection.Execute(
@@ -359,6 +394,12 @@ namespace SRTimestampLib
                 "archive_timestamp_last_write_utc_ticks INTEGER NOT NULL DEFAULT 0, " +
                 "archive_timestamp_utc_ticks INTEGER NOT NULL DEFAULT 0, " +
                 "has_cached_archive_timestamp INTEGER NOT NULL DEFAULT 0, " +
+                "version_number INTEGER NOT NULL DEFAULT 1, " +
+                "archive_folder TEXT, " +
+                "is_archived INTEGER NOT NULL DEFAULT 0, " +
+                "is_z_distributed INTEGER NOT NULL DEFAULT 0, " +
+                "publication_status_unknown INTEGER NOT NULL DEFAULT 0, " +
+                "timestamp_json TEXT, " +
                 "timestamp_state TEXT, " +
                 "desired_timestamp_utc TEXT, " +
                 "filesystem_timestamp_utc TEXT, " +
@@ -383,6 +424,7 @@ namespace SRTimestampLib
                 "is_primary INTEGER NOT NULL DEFAULT 0, " +
                 "first_seen_at_utc TEXT NOT NULL, " +
                 "last_seen_at_utc TEXT NOT NULL, " +
+                "timestamp_json TEXT, " +
                 "PRIMARY KEY(content_key, file_path))");
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_content_files_content_key " +
@@ -393,6 +435,47 @@ namespace SRTimestampLib
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_content_files_content_id " +
                 "ON content_files(content_type, content_id)");
+
+            EnsureColumn(connection, "maps", "version_number", "INTEGER NOT NULL DEFAULT 1");
+            EnsureColumn(connection, "maps", "archive_folder", "TEXT");
+            EnsureColumn(connection, "maps", "is_archived", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "maps", "is_z_distributed", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "maps", "publication_status_unknown", "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "maps", "timestamp_json", "TEXT");
+            EnsureColumn(connection, "content_files", "timestamp_json", "TEXT");
+
+            connection.Execute(
+                "CREATE TABLE IF NOT EXISTS map_versions (" +
+                "version_id TEXT PRIMARY KEY, " +
+                "content_key TEXT NOT NULL, " +
+                "site_id INTEGER NOT NULL, " +
+                "hash TEXT NOT NULL, " +
+                "version_number INTEGER NOT NULL, " +
+                "file_path TEXT NOT NULL COLLATE NOCASE, " +
+                "file_name TEXT NOT NULL, " +
+                "folder_state TEXT NOT NULL, " +
+                "is_active INTEGER NOT NULL, " +
+                "first_seen_at_utc TEXT NOT NULL, " +
+                "last_seen_at_utc TEXT NOT NULL, " +
+                "state_changed_at_utc TEXT NOT NULL, " +
+                "replaced_by_path TEXT, " +
+                "UNIQUE(content_key, hash, version_number, file_path))");
+            connection.Execute(
+                "CREATE INDEX IF NOT EXISTS idx_map_versions_content_key " +
+                "ON map_versions(content_key)");
+            connection.Execute(
+                "CREATE INDEX IF NOT EXISTS idx_map_versions_site_id " +
+                "ON map_versions(site_id)");
+            connection.Execute(
+                "CREATE TABLE IF NOT EXISTS map_version_events (" +
+                "version_id TEXT NOT NULL, " +
+                "from_state TEXT NOT NULL, " +
+                "to_state TEXT NOT NULL, " +
+                "changed_at_utc TEXT NOT NULL, " +
+                "reason TEXT)");
+            connection.Execute(
+                "CREATE INDEX IF NOT EXISTS idx_map_version_events_version_id " +
+                "ON map_version_events(version_id)");
         }
 
         private static void EnsureApiCacheSchema(SQLiteConnection connection)
@@ -485,9 +568,71 @@ namespace SRTimestampLib
                 "CREATE INDEX IF NOT EXISTS idx_content_tombstones_content_key " +
                 "ON content_tombstones(content_key)");
             connection.Execute(
+                "CREATE TABLE IF NOT EXISTS content_metadata (" +
+                "content_key TEXT PRIMARY KEY, " +
+                "content_type TEXT NOT NULL, " +
+                "site_id INTEGER NOT NULL, " +
+                "site_version INTEGER NOT NULL, " +
+                "site_hash TEXT, " +
+                "published INTEGER NOT NULL, " +
+                "is_draft INTEGER NOT NULL, " +
+                "beat_saber_convert INTEGER NOT NULL, " +
+                "automapper INTEGER NOT NULL, " +
+                "title TEXT, " +
+                "name TEXT, " +
+                "artist TEXT, " +
+                "mapper TEXT, " +
+                "duration TEXT, " +
+                "difficulties TEXT, " +
+                "filename TEXT, " +
+                "filename_original TEXT, " +
+                "description TEXT, " +
+                "youtube_url TEXT, " +
+                "cover_url TEXT, " +
+                "cover_version INTEGER NOT NULL, " +
+                "download_count INTEGER NOT NULL, " +
+                "upvote_count INTEGER NOT NULL, " +
+                "downvote_count INTEGER NOT NULL, " +
+                "vote_diff INTEGER NOT NULL, " +
+                "score TEXT, " +
+                "rating TEXT, " +
+                "user_id INTEGER NOT NULL, " +
+                "username TEXT, " +
+                "published_at_utc TEXT, " +
+                "updated_at_utc TEXT, " +
+                "created_at_utc TEXT, " +
+                "uploaded_at_utc TEXT, " +
+                "fetched_at_utc TEXT NOT NULL)");
+            connection.Execute(
+                "CREATE INDEX IF NOT EXISTS idx_content_metadata_type_site " +
+                "ON content_metadata(content_type, site_id)");
+            connection.Execute(
+                "CREATE INDEX IF NOT EXISTS idx_content_metadata_updated " +
+                "ON content_metadata(updated_at_utc)");
+            connection.Execute(
                 "CREATE TABLE IF NOT EXISTS settings (" +
                 "key TEXT PRIMARY KEY, " +
                 "value TEXT NOT NULL)");
+        }
+
+        private static void EnsureColumn(
+            SQLiteConnection connection,
+            string tableName,
+            string columnName,
+            string definition)
+        {
+            bool exists = connection.Query<ColumnInfoRow>($"PRAGMA table_info({tableName})")
+                .Any(column => string.Equals(column.Name, columnName, StringComparison.OrdinalIgnoreCase));
+            if (!exists)
+            {
+                connection.Execute($"ALTER TABLE {tableName} ADD COLUMN {columnName} {definition}");
+            }
+        }
+
+        private sealed class ColumnInfoRow
+        {
+            [Column("name")]
+            public string Name { get; set; } = "";
         }
 
         private static void TryBackup(string path, ISRLogHandler logger)
@@ -534,6 +679,12 @@ namespace SRTimestampLib
             ArchiveTimestampLastWriteUtcTicks = map.ArchiveTimestampLastWriteUtcTicks,
             ArchiveTimestampUtcTicks = map.ArchiveTimestampUtcTicks,
             HasCachedArchiveTimestamp = map.HasCachedArchiveTimestamp,
+            VersionNumber = map.VersionNumber,
+            ArchiveFolder = map.ArchiveFolder,
+            IsArchived = map.IsArchived,
+            IsZDistributed = map.IsZDistributed,
+            PublicationStatusUnknown = map.PublicationStatusUnknown,
+            TimestampJson = SerializeTimestamp(map.Timestamp),
             TimestampState = map.Timestamp?.State,
             DesiredTimestampUtc = ToDb(map.Timestamp?.DesiredTimestampUtc),
             FilesystemTimestampUtc = ToDb(map.Timestamp?.FilesystemTimestampUtc),
@@ -555,7 +706,12 @@ namespace SRTimestampLib
             ArchiveTimestampLastWriteUtcTicks = row.ArchiveTimestampLastWriteUtcTicks,
             ArchiveTimestampUtcTicks = row.ArchiveTimestampUtcTicks,
             HasCachedArchiveTimestamp = row.HasCachedArchiveTimestamp,
-            Timestamp = row.TimestampState == null
+            VersionNumber = row.VersionNumber > 0 ? row.VersionNumber : 1,
+            ArchiveFolder = row.ArchiveFolder,
+            IsArchived = row.IsArchived,
+            IsZDistributed = row.IsZDistributed,
+            PublicationStatusUnknown = row.PublicationStatusUnknown,
+            Timestamp = DeserializeTimestamp(row.TimestampJson) ?? (row.TimestampState == null
                 ? null
                 : new TimestampState
                 {
@@ -566,7 +722,7 @@ namespace SRTimestampLib
                     SynthDbTimestampUtc = FromDb(row.SynthDbTimestampUtc),
                     SynthDbTimestampAppliedAtUtc = FromDb(row.SynthDbTimestampAppliedAtUtc),
                     LastTimestampCheckUtc = FromDb(row.LastTimestampCheckUtc),
-                },
+                }),
         };
 
         private static ContentFileRow ToContentFileRow(ContentFileRecord record) => new()
@@ -583,6 +739,7 @@ namespace SRTimestampLib
             IsPrimary = record.IsPrimary,
             FirstSeenAtUtc = ToDb(record.FirstSeenAtUtc),
             LastSeenAtUtc = ToDb(record.LastSeenAtUtc),
+            TimestampJson = SerializeTimestamp(record.Timestamp),
         };
 
         private static ContentFileRecord ToContentFileRecord(ContentFileRow row) => new()
@@ -601,6 +758,7 @@ namespace SRTimestampLib
             IsPrimary = row.IsPrimary,
             FirstSeenAtUtc = FromDb(row.FirstSeenAtUtc) ?? DateTime.MinValue,
             LastSeenAtUtc = FromDb(row.LastSeenAtUtc) ?? DateTime.MinValue,
+            Timestamp = DeserializeTimestamp(row.TimestampJson),
         };
 
         private static ContentRootRow ToContentRootRow(ContentRootState state) => new()
@@ -761,6 +919,156 @@ namespace SRTimestampLib
             DoNotCheck = row.DoNotCheck,
         };
 
+        private static string? SerializeTimestamp(TimestampState? timestamp) =>
+            timestamp == null ? null : JsonConvert.SerializeObject(timestamp);
+
+        private static TimestampState? DeserializeTimestamp(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return null;
+            }
+
+            try
+            {
+                return JsonConvert.DeserializeObject<TimestampState>(json);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static MapVersionRow ToMapVersionRow(MapVersionRecord record) => new()
+        {
+            VersionId = record.VersionId,
+            ContentKey = record.ContentKey,
+            SiteId = record.SiteId,
+            Hash = record.Hash,
+            VersionNumber = record.VersionNumber,
+            FilePath = record.FilePath,
+            FileName = record.FileName,
+            FolderState = record.FolderState,
+            IsActive = record.IsActive,
+            FirstSeenAtUtc = ToDb(record.FirstSeenAtUtc),
+            LastSeenAtUtc = ToDb(record.LastSeenAtUtc),
+            StateChangedAtUtc = ToDb(record.StateChangedAtUtc),
+            ReplacedByPath = record.ReplacedByPath,
+        };
+
+        private static MapVersionRecord ToMapVersionRecord(MapVersionRow row) => new()
+        {
+            VersionId = row.VersionId,
+            ContentKey = row.ContentKey,
+            SiteId = row.SiteId,
+            Hash = row.Hash,
+            VersionNumber = row.VersionNumber,
+            FilePath = row.FilePath,
+            FileName = row.FileName,
+            FolderState = row.FolderState,
+            IsActive = row.IsActive,
+            FirstSeenAtUtc = FromDb(row.FirstSeenAtUtc) ?? DateTime.MinValue,
+            LastSeenAtUtc = FromDb(row.LastSeenAtUtc) ?? DateTime.MinValue,
+            StateChangedAtUtc = FromDb(row.StateChangedAtUtc) ?? DateTime.MinValue,
+            ReplacedByPath = row.ReplacedByPath,
+        };
+
+        private static MapVersionEventRow ToMapVersionEventRow(MapVersionEvent record) => new()
+        {
+            VersionId = record.VersionId,
+            FromState = record.FromState,
+            ToState = record.ToState,
+            ChangedAtUtc = ToDb(record.ChangedAtUtc),
+            Reason = record.Reason,
+        };
+
+        private static MapVersionEvent ToMapVersionEvent(MapVersionEventRow row) => new()
+        {
+            VersionId = row.VersionId,
+            FromState = row.FromState,
+            ToState = row.ToState,
+            ChangedAtUtc = FromDb(row.ChangedAtUtc) ?? DateTime.MinValue,
+            Reason = row.Reason,
+        };
+
+        private static ContentMetadataRow ToContentMetadataRow(ContentMetadataSnapshot snapshot) => new()
+        {
+            ContentKey = snapshot.ContentKey,
+            ContentType = snapshot.ContentType.ToString(),
+            SiteId = snapshot.SiteId,
+            SiteVersion = snapshot.SiteVersion,
+            SiteHash = snapshot.SiteHash,
+            Published = snapshot.Published,
+            IsDraft = snapshot.IsDraft,
+            BeatSaberConvert = snapshot.BeatSaberConvert,
+            Automapper = snapshot.Automapper,
+            Title = snapshot.Title,
+            Name = snapshot.Name,
+            Artist = snapshot.Artist,
+            Mapper = snapshot.Mapper,
+            Duration = snapshot.Duration,
+            Difficulties = snapshot.Difficulties,
+            Filename = snapshot.Filename,
+            FilenameOriginal = snapshot.FilenameOriginal,
+            Description = snapshot.Description,
+            YoutubeUrl = snapshot.YoutubeUrl,
+            CoverUrl = snapshot.CoverUrl,
+            CoverVersion = snapshot.CoverVersion,
+            DownloadCount = snapshot.DownloadCount,
+            UpvoteCount = snapshot.UpvoteCount,
+            DownvoteCount = snapshot.DownvoteCount,
+            VoteDiff = snapshot.VoteDiff,
+            Score = snapshot.Score,
+            Rating = snapshot.Rating,
+            UserId = snapshot.UserId,
+            Username = snapshot.Username,
+            PublishedAtUtc = ToDb(snapshot.PublishedAtUtc),
+            UpdatedAtUtc = ToDb(snapshot.UpdatedAtUtc),
+            CreatedAtUtc = ToDb(snapshot.CreatedAtUtc),
+            UploadedAtUtc = ToDb(snapshot.UploadedAtUtc),
+            FetchedAtUtc = ToDb(snapshot.FetchedAtUtc),
+        };
+
+        private static ContentMetadataSnapshot ToContentMetadataSnapshot(ContentMetadataRow row) => new()
+        {
+            ContentKey = row.ContentKey,
+            ContentType = Enum.TryParse(row.ContentType, ignoreCase: true, out ContentType type)
+                ? type
+                : ContentType.Map,
+            SiteId = row.SiteId,
+            SiteVersion = row.SiteVersion,
+            SiteHash = row.SiteHash,
+            Published = row.Published,
+            IsDraft = row.IsDraft,
+            BeatSaberConvert = row.BeatSaberConvert,
+            Automapper = row.Automapper,
+            Title = row.Title,
+            Name = row.Name,
+            Artist = row.Artist,
+            Mapper = row.Mapper,
+            Duration = row.Duration,
+            Difficulties = row.Difficulties,
+            Filename = row.Filename,
+            FilenameOriginal = row.FilenameOriginal,
+            Description = row.Description,
+            YoutubeUrl = row.YoutubeUrl,
+            CoverUrl = row.CoverUrl,
+            CoverVersion = row.CoverVersion,
+            DownloadCount = row.DownloadCount,
+            UpvoteCount = row.UpvoteCount,
+            DownvoteCount = row.DownvoteCount,
+            VoteDiff = row.VoteDiff,
+            Score = row.Score,
+            Rating = row.Rating,
+            UserId = row.UserId,
+            Username = row.Username,
+            PublishedAtUtc = FromDb(row.PublishedAtUtc),
+            UpdatedAtUtc = FromDb(row.UpdatedAtUtc),
+            CreatedAtUtc = FromDb(row.CreatedAtUtc),
+            UploadedAtUtc = FromDb(row.UploadedAtUtc),
+            FetchedAtUtc = FromDb(row.FetchedAtUtc) ?? DateTime.MinValue,
+        };
+
         [Table("maps")]
         private sealed class MapRow
         {
@@ -792,6 +1100,18 @@ namespace SRTimestampLib
             public long ArchiveTimestampUtcTicks { get; set; }
             [Column("has_cached_archive_timestamp")]
             public bool HasCachedArchiveTimestamp { get; set; }
+            [Column("version_number")]
+            public int VersionNumber { get; set; }
+            [Column("archive_folder")]
+            public string? ArchiveFolder { get; set; }
+            [Column("is_archived")]
+            public bool IsArchived { get; set; }
+            [Column("is_z_distributed")]
+            public bool IsZDistributed { get; set; }
+            [Column("publication_status_unknown")]
+            public bool PublicationStatusUnknown { get; set; }
+            [Column("timestamp_json")]
+            public string? TimestampJson { get; set; }
             [Column("timestamp_state")]
             public string? TimestampState { get; set; }
             [Column("desired_timestamp_utc")]
@@ -862,6 +1182,8 @@ namespace SRTimestampLib
             public string FirstSeenAtUtc { get; set; } = "";
             [Column("last_seen_at_utc")]
             public string LastSeenAtUtc { get; set; } = "";
+            [Column("timestamp_json")]
+            public string? TimestampJson { get; set; }
         }
 
         [Table("api_map_availability")]
@@ -981,6 +1303,125 @@ namespace SRTimestampLib
             public string ObservedAtUtc { get; set; } = "";
             [Column("last_observed_at_utc")]
             public string LastObservedAtUtc { get; set; } = "";
+        }
+
+        [Table("map_versions")]
+        private sealed class MapVersionRow
+        {
+            [PrimaryKey, Column("version_id")]
+            public string VersionId { get; set; } = "";
+            [Column("content_key")]
+            public string ContentKey { get; set; } = "";
+            [Column("site_id")]
+            public int SiteId { get; set; }
+            [Column("hash")]
+            public string Hash { get; set; } = "";
+            [Column("version_number")]
+            public int VersionNumber { get; set; }
+            [Column("file_path")]
+            public string FilePath { get; set; } = "";
+            [Column("file_name")]
+            public string FileName { get; set; } = "";
+            [Column("folder_state")]
+            public string FolderState { get; set; } = "";
+            [Column("is_active")]
+            public bool IsActive { get; set; }
+            [Column("first_seen_at_utc")]
+            public string FirstSeenAtUtc { get; set; } = "";
+            [Column("last_seen_at_utc")]
+            public string LastSeenAtUtc { get; set; } = "";
+            [Column("state_changed_at_utc")]
+            public string StateChangedAtUtc { get; set; } = "";
+            [Column("replaced_by_path")]
+            public string? ReplacedByPath { get; set; }
+        }
+
+        [Table("map_version_events")]
+        private sealed class MapVersionEventRow
+        {
+            [Column("version_id")]
+            public string VersionId { get; set; } = "";
+            [Column("from_state")]
+            public string FromState { get; set; } = "";
+            [Column("to_state")]
+            public string ToState { get; set; } = "";
+            [Column("changed_at_utc")]
+            public string ChangedAtUtc { get; set; } = "";
+            [Column("reason")]
+            public string? Reason { get; set; }
+        }
+
+        [Table("content_metadata")]
+        private sealed class ContentMetadataRow
+        {
+            [PrimaryKey, Column("content_key")]
+            public string ContentKey { get; set; } = "";
+            [Column("content_type")]
+            public string ContentType { get; set; } = "";
+            [Column("site_id")]
+            public int SiteId { get; set; }
+            [Column("site_version")]
+            public int SiteVersion { get; set; }
+            [Column("site_hash")]
+            public string? SiteHash { get; set; }
+            [Column("published")]
+            public bool Published { get; set; }
+            [Column("is_draft")]
+            public bool IsDraft { get; set; }
+            [Column("beat_saber_convert")]
+            public bool BeatSaberConvert { get; set; }
+            [Column("automapper")]
+            public bool Automapper { get; set; }
+            [Column("title")]
+            public string? Title { get; set; }
+            [Column("name")]
+            public string? Name { get; set; }
+            [Column("artist")]
+            public string? Artist { get; set; }
+            [Column("mapper")]
+            public string? Mapper { get; set; }
+            [Column("duration")]
+            public string? Duration { get; set; }
+            [Column("difficulties")]
+            public string? Difficulties { get; set; }
+            [Column("filename")]
+            public string? Filename { get; set; }
+            [Column("filename_original")]
+            public string? FilenameOriginal { get; set; }
+            [Column("description")]
+            public string? Description { get; set; }
+            [Column("youtube_url")]
+            public string? YoutubeUrl { get; set; }
+            [Column("cover_url")]
+            public string? CoverUrl { get; set; }
+            [Column("cover_version")]
+            public int CoverVersion { get; set; }
+            [Column("download_count")]
+            public int DownloadCount { get; set; }
+            [Column("upvote_count")]
+            public int UpvoteCount { get; set; }
+            [Column("downvote_count")]
+            public int DownvoteCount { get; set; }
+            [Column("vote_diff")]
+            public int VoteDiff { get; set; }
+            [Column("score")]
+            public string? Score { get; set; }
+            [Column("rating")]
+            public string? Rating { get; set; }
+            [Column("user_id")]
+            public int UserId { get; set; }
+            [Column("username")]
+            public string? Username { get; set; }
+            [Column("published_at_utc")]
+            public string? PublishedAtUtc { get; set; }
+            [Column("updated_at_utc")]
+            public string? UpdatedAtUtc { get; set; }
+            [Column("created_at_utc")]
+            public string? CreatedAtUtc { get; set; }
+            [Column("uploaded_at_utc")]
+            public string? UploadedAtUtc { get; set; }
+            [Column("fetched_at_utc")]
+            public string FetchedAtUtc { get; set; } = "";
         }
 
         [Table("content_tombstones")]
