@@ -113,13 +113,47 @@ internal static class ReportCommand
         }
 
         bool refresh = false;
+        bool onlySpecified = false;
         string? synthDir = null;
-        foreach (string arg in args)
+        var selectedCategories = new HashSet<AvailabilityCategory>(
+            Enum.GetValues<AvailabilityCategory>());
+        for (int index = 0; index < args.Length; index++)
         {
+            string arg = args[index];
             if (arg.Equals("--force", StringComparison.OrdinalIgnoreCase) ||
                 arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
             {
                 refresh = true;
+                continue;
+            }
+            if (TryReadCategoryOption(arg, args, ref index, "--only", out string? onlyValue) ||
+                TryReadCategoryOption(arg, args, ref index, "--hide", out onlyValue) ||
+                TryReadCategoryOption(arg, args, ref index, "--exclude", out onlyValue))
+            {
+                bool isOnly = arg.StartsWith("--only", StringComparison.OrdinalIgnoreCase);
+                if (onlyValue == null ||
+                    !TryParseCategories(onlyValue, out HashSet<AvailabilityCategory> categories))
+                {
+                    Console.Error.WriteLine(
+                        onlyValue == null
+                            ? $"Missing value for {arg}."
+                            : $"Unknown availability category in '{onlyValue}'.");
+                    PrintSummaryHelp();
+                    return 2;
+                }
+                if (isOnly)
+                {
+                    if (!onlySpecified)
+                    {
+                        selectedCategories.Clear();
+                        onlySpecified = true;
+                    }
+                    selectedCategories.UnionWith(categories);
+                }
+                else
+                {
+                    selectedCategories.ExceptWith(categories);
+                }
                 continue;
             }
             if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
@@ -209,36 +243,161 @@ internal static class ReportCommand
 
         Console.WriteLine($"Scanned {report.ScannedFiles} current beatmap(s).");
         Console.WriteLine();
-        Console.WriteLine(
-            $"Beatmaps no longer available on the site: {report.Removed.Count}");
-        WriteAvailabilityEntries(report.Removed, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine($"Unpublished beatmaps: {report.Unpublished.Count}");
-        WriteAvailabilityEntries(report.Unpublished, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine(
-            $"Unconfirmed previously published beatmaps: {report.Unconfirmed.Count}");
-        WriteAvailabilityEntries(report.Unconfirmed, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine(
-            $"Availability not checked: {report.Unknown.Count}");
-        WriteAvailabilityEntries(report.Unknown, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine(
-            $"Unpublished draft beatmaps: {report.UnpublishedDrafts.Count}");
-        WriteAvailabilityEntries(report.UnpublishedDrafts, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine(
-            $"Draft beatmaps with a published version (archive): {report.DraftsWithPublishedVersion.Count}");
-        WriteAvailabilityEntries(report.DraftsWithPublishedVersion, includeId: true);
-        Console.WriteLine();
-        Console.WriteLine($"Private drafts (no Z properties): {report.PrivateDrafts.Count}");
-        WriteAvailabilityEntries(report.PrivateDrafts, includeId: false);
-        Console.WriteLine();
-        Console.WriteLine(
-            $"Beatmaps never available on the site (not Z): {report.NeverOnSite.Count}");
-        WriteAvailabilityEntries(report.NeverOnSite, includeId: false);
+        if (selectedCategories.Count == 0)
+        {
+            Console.WriteLine("No availability categories selected.");
+            return 0;
+        }
+
+        foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
+        {
+            if (!selectedCategories.Contains(definition.Category))
+            {
+                continue;
+            }
+
+            List<MapAvailabilityEntry> entries = definition.Select(report);
+            Console.WriteLine($"{definition.Heading}: {entries.Count}");
+            WriteAvailabilityEntries(entries, definition.IncludeId);
+            Console.WriteLine();
+        }
         return 0;
+    }
+
+    private static bool TryReadCategoryOption(
+        string arg,
+        string[] args,
+        ref int index,
+        string option,
+        out string? value)
+    {
+        value = null;
+        if (arg.Equals(option, StringComparison.OrdinalIgnoreCase))
+        {
+            if (index + 1 >= args.Length)
+            {
+                return true;
+            }
+            value = args[++index];
+            return true;
+        }
+
+        string prefix = option + "=";
+        if (arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            value = arg[prefix.Length..];
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseCategories(
+        string value,
+        out HashSet<AvailabilityCategory> categories)
+    {
+        categories = new HashSet<AvailabilityCategory>();
+        foreach (string token in value.Split(
+            new[] { ',', ';' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (token.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                categories.UnionWith(Enum.GetValues<AvailabilityCategory>());
+                continue;
+            }
+
+            AvailabilityCategoryDefinition? definition = AvailabilityCategories.FirstOrDefault(
+                entry => entry.Names.Contains(token, StringComparer.OrdinalIgnoreCase));
+            if (definition == null)
+            {
+                return false;
+            }
+            categories.Add(definition.Category);
+        }
+        return categories.Count > 0;
+    }
+
+    private static readonly AvailabilityCategoryDefinition[] AvailabilityCategories =
+    {
+        new(
+            AvailabilityCategory.Removed,
+            "removed",
+            new[] { "missing", "gone" },
+            "Beatmaps no longer available on the site",
+            report => report.Removed,
+            IncludeId: true),
+        new(
+            AvailabilityCategory.Unpublished,
+            "unpublished",
+            Array.Empty<string>(),
+            "Unpublished beatmaps",
+            report => report.Unpublished,
+            IncludeId: true),
+        new(
+            AvailabilityCategory.Unconfirmed,
+            "unconfirmed",
+            Array.Empty<string>(),
+            "Unconfirmed previously published beatmaps",
+            report => report.Unconfirmed,
+            IncludeId: true),
+        new(
+            AvailabilityCategory.Unchecked,
+            "unchecked",
+            new[] { "unknown", "not-checked" },
+            "Availability not checked",
+            report => report.Unknown,
+            IncludeId: true),
+        new(
+            AvailabilityCategory.UnpublishedDrafts,
+            "unpublished-drafts",
+            new[] { "drafts" },
+            "Unpublished draft beatmaps",
+            report => report.UnpublishedDrafts,
+            IncludeId: true),
+        new(
+            AvailabilityCategory.DraftsWithPublishedVersion,
+            "drafts-with-published",
+            new[] { "archive" },
+            "Draft beatmaps with a published version (archive)",
+            report => report.DraftsWithPublishedVersion,
+            IncludeId: true),
+        new(
+            AvailabilityCategory.PrivateDrafts,
+            "private-drafts",
+            new[] { "private" },
+            "Private drafts (no Z properties)",
+            report => report.PrivateDrafts,
+            IncludeId: false),
+        new(
+            AvailabilityCategory.NeverOnSite,
+            "never-on-site",
+            new[] { "not-z" },
+            "Beatmaps never available on the site (not Z)",
+            report => report.NeverOnSite,
+            IncludeId: false),
+    };
+
+    private enum AvailabilityCategory
+    {
+        Removed,
+        Unpublished,
+        Unconfirmed,
+        Unchecked,
+        UnpublishedDrafts,
+        DraftsWithPublishedVersion,
+        PrivateDrafts,
+        NeverOnSite,
+    }
+
+    private sealed record AvailabilityCategoryDefinition(
+        AvailabilityCategory Category,
+        string Key,
+        string[] Aliases,
+        string Heading,
+        Func<MapAvailabilityReport, List<MapAvailabilityEntry>> Select,
+        bool IncludeId)
+    {
+        public string[] Names { get; } = new[] { Key }.Concat(Aliases).ToArray();
     }
 
     private static void WriteAvailabilityEntries(
@@ -422,8 +581,8 @@ internal static class ReportCommand
         Console.WriteLine("  srm report mapper --refresh");
         Console.WriteLine();
         Console.WriteLine("Summary reports:");
-        Console.WriteLine("  srm report summary [--force] [directory]");
-        Console.WriteLine("  srm report availability [--force] [directory]");
+        Console.WriteLine("  srm report summary [--force] [--only|--hide categories] [directory]");
+        Console.WriteLine("  srm report availability [--force] [--only|--hide categories] [directory]");
         Console.WriteLine();
         Console.WriteLine("Mapper reports:");
         Console.WriteLine("  srm report mapper [--refresh]");
@@ -432,8 +591,10 @@ internal static class ReportCommand
 
     private static void PrintSummaryHelp()
     {
-        Console.WriteLine("Usage: srm report summary [--force] [SynthRidersUC-directory]");
-        Console.WriteLine("       srm report availability [--force] [SynthRidersUC-directory]");
+        Console.WriteLine(
+            "Usage: srm report summary [--force] [--only|--hide categories] [SynthRidersUC-directory]");
+        Console.WriteLine(
+            "       srm report availability [--force] [--only|--hide categories] [SynthRidersUC-directory]");
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
         Console.WriteLine("  - maps no longer available on the site");
@@ -444,6 +605,12 @@ internal static class ReportCommand
         Console.WriteLine("  - drafts with a published version (archive)");
         Console.WriteLine("  - private drafts with no Z properties");
         Console.WriteLine("  - maps that were never available on the site");
+        Console.WriteLine();
+        Console.WriteLine("Categories: removed, unpublished, unconfirmed, unchecked,");
+        Console.WriteLine("  unpublished-drafts, drafts-with-published, private-drafts, never-on-site.");
+        Console.WriteLine("--only selects categories; --hide (or --exclude) suppresses them. Both");
+        Console.WriteLine("accept comma-separated names and may be repeated. 'all' selects every category.");
+        Console.WriteLine("Filters affect the report only; --force still rechecks every current map ID.");
         Console.WriteLine();
         Console.WriteLine("Without --force, uses cached availability and removed tombstones and does not");
         Console.WriteLine("make network requests. --force rechecks every current map ID and updates the cache.");

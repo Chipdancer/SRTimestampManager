@@ -924,8 +924,45 @@ namespace SRTimestampLib.Tests
             Assert.DoesNotContain("12-was-on-site", capture.Out);
 
             capture.Clear();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--only", "removed,unchecked" }));
+            Assert.Contains("Beatmaps no longer available on the site: 3", capture.Out);
+            Assert.Contains("Availability not checked: 1", capture.Out);
+            Assert.DoesNotContain("Unpublished beatmaps:", capture.Out);
+            Assert.DoesNotContain("Private drafts", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--hide", "removed", "--exclude", "unchecked" }));
+            Assert.DoesNotContain("Beatmaps no longer available on the site", capture.Out);
+            Assert.DoesNotContain("Availability not checked", capture.Out);
+            Assert.Contains("Unpublished beatmaps: 2", capture.Out);
+            Assert.Contains("Private drafts (no Z properties): 1", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--only=removed", "--hide=removed" }));
+            Assert.Contains("Scanned 14 current beatmap(s).", capture.Out);
+            Assert.Contains("No availability categories selected.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(
+                2,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--only", "not-a-category" }));
+            Assert.Contains("Unknown availability category", capture.Error);
+
+            capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));
             Assert.Contains("Usage: srm report summary", capture.Out);
+            Assert.Contains("--only", capture.Out);
+            Assert.Contains("--hide", capture.Out);
         }
 
         private string CreateSynthMap(

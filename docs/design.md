@@ -1373,9 +1373,12 @@ categories separately:
 
 Without `--force`, the report uses cached availability and tombstones and does not make
 network requests. `--force` rechecks every current map ID, including files that are not in
-the local database, and updates the availability cache before reporting. Archived folders
-are not scanned. A file that cannot be read as a beatmap archive is skipped rather than
-guessed. SynthDB song names use `(REMOVED)` for maps that were once
+the local database, and updates the availability cache before reporting. `--only` selects
+categories and `--hide`/`--exclude` suppresses them; both accept comma-separated names and
+may be repeated. The category keys are `removed`, `unpublished`, `unconfirmed`,
+`unchecked`, `unpublished-drafts`, `drafts-with-published`, `private-drafts`, and
+`never-on-site`; `all` selects every category. Archived folders are not scanned. A file
+that cannot be read as a beatmap archive is skipped rather than guessed. SynthDB song names use `(REMOVED)` for maps that were once
 published and are now confirmed missing. Removed drafts use `(REMOVED DRAFT 12308 v3)`.
 Marker keywords are uppercase, duplicate markers collapse into one suffix, and full scans
 delete `TracksCache` rows whose files are no longer present.

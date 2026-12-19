@@ -115,6 +115,19 @@ availability and tombstones and does not make network requests. With `--force`, 
 rechecks every current map ID, including files that are not in the local database, and
 updates the cache before reporting.
 
+Use `--only` to select categories and `--hide` (or `--exclude`) to suppress them. Both
+accept comma-separated names and may be repeated. Category names are `removed`,
+`unpublished`, `unconfirmed`, `unchecked`, `unpublished-drafts`,
+`drafts-with-published`, `private-drafts`, and `never-on-site`; `all` selects every
+category. For example:
+
+```text
+srm report availability --only removed,unchecked
+srm report availability --hide private-drafts --hide never-on-site
+```
+
+The filters affect output only; `--force` still rechecks every current map ID.
+
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
 Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
