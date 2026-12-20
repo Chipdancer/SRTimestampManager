@@ -767,6 +767,74 @@ namespace SRTimestampLib
             await writer.WriteAsync(updatedMetadata.ToString(Formatting.None));
         }
 
+        /// <summary>
+        /// Adds synthriderz.meta.json when a downloaded archive is missing it. Existing
+        /// metadata is left untouched so an old version keeps its own site hash.
+        /// </summary>
+        public static async Task<bool> EnsureMapMetadataAsync(
+            string filePath,
+            int id,
+            string hash,
+            ISRLogHandler logger)
+        {
+            if (id <= 0 || string.IsNullOrWhiteSpace(hash))
+            {
+                return false;
+            }
+
+            bool hasOriginalTime = FileUtils.TryGetDateModifiedUtc(
+                filePath,
+                logger,
+                out DateTime originalDateModifiedUtc);
+            try
+            {
+                using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
+                {
+                    bool hasMetadata = archive.Entries.Any(entry =>
+                        string.Equals(
+                            Path.GetFileName(entry.FullName),
+                            "synthriderz.meta.json",
+                            StringComparison.OrdinalIgnoreCase));
+                    if (hasMetadata)
+                    {
+                        return true;
+                    }
+                }
+
+                await CreateMapMetadata(
+                    filePath,
+                    "synthriderz.meta.json",
+                    new MapItem { id = id, hash = hash });
+                logger.DebugLog(
+                    $"Created missing synthriderz.meta.json for {Path.GetFileName(filePath)} " +
+                    $"with ID {id}.");
+                return true;
+            }
+            catch (InvalidDataException)
+            {
+                FileUtils.QuarantineFile(filePath, "invalid zip archive", logger);
+                return false;
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog(
+                    $"Failed to create synthriderz.meta.json for " +
+                    $"{Path.GetFileNameWithoutExtension(filePath)}: {e.Message}");
+                return false;
+            }
+            finally
+            {
+                if (hasOriginalTime && File.Exists(filePath))
+                {
+                    FileUtils.TrySetDateModifiedUtcIfDifferent(
+                        filePath,
+                        originalDateModifiedUtc,
+                        logger);
+                }
+            }
+        }
+
         private static async Task CreateMapMetadata(
             string filePath,
             string metadataFileName,

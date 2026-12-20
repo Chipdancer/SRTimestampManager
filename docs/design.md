@@ -908,7 +908,10 @@ The map installer therefore also reuses a current file when its embedded metadat
 hash already match the API, even if its size differs from the CDN listing. If a local map
 has the right Z ID and size but an unknown filename, install renames it to the CDN filename
 instead of downloading a duplicate. Draft files with a published, unpublished, or removed
-version are archived under `OLD_DRAFTS`; non-draft superseded versions use `OLD_VERSIONS`. `--overwrite` forces a new copy. API
+version are archived under `OLD_DRAFTS`; non-draft superseded versions use `OLD_VERSIONS`.
+If a CDN archive has no `synthriderz.meta.json`, install creates one before registration.
+The current version uses the API hash; an archived version uses the file SHA-256 because its
+site hash is not available. `--overwrite` forces a new copy. API
 downloads use the same partial-file move but have no listing size or ETag, so an existing
 file is skipped by name.
 

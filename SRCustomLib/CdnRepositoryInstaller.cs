@@ -794,6 +794,22 @@ namespace SRCustomLib
             if (existing == null && _files.db.GetFromPath(path) == null)
             {
                 MapItem? mapForMetadata = action.IsCurrent ? action.Status.Map : null;
+                string? metadataHash = mapForMetadata?.hash;
+                if (string.IsNullOrWhiteSpace(metadataHash))
+                {
+                    metadataHash = await FileUtils.ComputeSha256HexAsync(path, cancellationToken);
+                }
+                if (string.IsNullOrWhiteSpace(metadataHash) ||
+                    !await CustomFileManager.EnsureMapMetadataAsync(
+                        path,
+                        action.File.MapId,
+                        metadataHash,
+                        _logger))
+                {
+                    _logger.ErrorLog($"Failed to register installed CDN file {path}");
+                    return;
+                }
+
                 if (!await _files.AddLocalMap(path, mapForMetadata))
                 {
                     _logger.ErrorLog($"Failed to register installed CDN file {path}");

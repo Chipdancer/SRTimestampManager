@@ -340,6 +340,55 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task InstallAsync_CreatesMissingMetadataForArchivedFile()
+        {
+            string v1Key = "beatmaps/42/42-v1-song.synth";
+            string v2Key = "beatmaps/42/42-v2-song.synth";
+            byte[] v1 = CreateArchiveWithoutMetadata();
+            byte[] v2 = CreateArchive(42, "hash-42-v2");
+            Directory.CreateDirectory(Path.Combine(_customSongs, ArchiveFolders.OldVersions));
+            string oldPath = Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key));
+            File.WriteAllBytes(oldPath, v1);
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v2Key)), v2);
+            MapItem map = CreateMap(42, v2Key, published: true, isDraft: false);
+            map.hash = "hash-42-v2";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
+                },
+                latestVersionOnly: false);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Empty(_logger.ErrorMessages);
+            Assert.Equal(0, result.Downloaded);
+            using (var archive = ZipFile.OpenRead(oldPath))
+            {
+                ZipArchiveEntry? metadata = archive.Entries.FirstOrDefault(entry =>
+                    string.Equals(
+                        entry.FullName,
+                        "synthriderz.meta.json",
+                        StringComparison.OrdinalIgnoreCase));
+                Assert.NotNull(metadata);
+                using var reader = new StreamReader(metadata!.Open());
+                string json = reader.ReadToEnd();
+                Assert.Contains("\"id\":42", json);
+                Assert.Matches("\"hash\":\"[0-9a-f]{64}\"", json);
+            }
+
+            var database = new LocalDatabase(_logger);
+            Assert.True(await database.LoadExisting());
+            Assert.Equal(2, database.GetLocalMapsByIdCopy(42).Count);
+        }
+
+        [Fact]
         public async Task InstallAsync_RenamesUnknownLocalMapToCdnFileName()
         {
             string key = "beatmaps/846/846-Baby-Shark.synth";
@@ -697,6 +746,19 @@ namespace SRTimestampLib.Tests
                     using var writer = new StreamWriter(beatmap.Open());
                     writer.Write($"{{\"ModifiedTime\":\"{beatmapModified}\"}}");
                 }
+            }
+
+            return stream.ToArray();
+        }
+
+        private static byte[] CreateArchiveWithoutMetadata()
+        {
+            using var stream = new MemoryStream();
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                ZipArchiveEntry entry = archive.CreateEntry("song.txt");
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write("song");
             }
 
             return stream.ToArray();

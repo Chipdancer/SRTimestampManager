@@ -274,8 +274,10 @@ The CDN bucket currently exposes `beatmaps/`, `models/stages/`, and `events/`. I
 
 `srm cdn install` places content in the live library and updates `library.sqlite` and
 timestamps. A local map with the right Z ID and size but an unknown filename is renamed to
-the CDN filename instead of being downloaded as a duplicate. `srm cdn mirror` builds an
-archive tree and never writes to `CustomSongs`, `CustomStages`, `CustomAvatars`,
+the CDN filename instead of being downloaded as a duplicate. If a CDN archive is missing
+`synthriderz.meta.json`, install creates it: the API hash is used for the current version,
+and the file SHA-256 is used as a local identity for archived versions. `srm cdn mirror`
+builds an archive tree and never writes to `CustomSongs`, `CustomStages`, `CustomAvatars`,
 `CustomPlaylists`, SynthDB, or `library.sqlite`.
 
 ### How mirror works
@@ -456,6 +458,15 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.2
+
+- Fixed CDN archives that are missing `synthriderz.meta.json`. Install now creates the
+  metadata before registration: current versions use the API hash, and archived versions
+  use the file SHA-256 as a local identity. This handles the confirmed `3738-v2` CDN edge
+  case instead of failing registration on every run.
+- Added a regression test that installs an archived CDN file with no metadata and verifies
+  the created `id`/`hash` and both map versions in `library.sqlite`.
 
 ## Version 1.14.1
 
