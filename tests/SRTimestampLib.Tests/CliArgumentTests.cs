@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using SRCustomLib;
 using SRTimestampLib;
+using SynthRiderzManager;
 using Xunit;
 
 namespace SRTimestampLib.Tests
@@ -9,6 +10,36 @@ namespace SRTimestampLib.Tests
     [Collection("FileUtils")]
     public sealed class CliArgumentTests
     {
+        [Fact]
+        public void NormalizeArguments_MovesALeadingDirectoryToTheEnd()
+        {
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "srtimestamp-cli-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                Assert.Equal(
+                    new[] { "download", "--since", "week", directory },
+                    Program.NormalizeArguments(new[] { directory, "download", "--since", "week" }));
+                Assert.Equal(
+                    new[] { "cdn", "install", directory },
+                    Program.NormalizeArguments(new[] { directory, "cdn", "install" }));
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void NormalizeArguments_LeavesCommandFirstArgumentsUnchanged()
+        {
+            string[] arguments = { "download", @"C:\SynthRidersUC", "--since", "week" };
+
+            Assert.Same(arguments, Program.NormalizeArguments(arguments));
+        }
+
         [Theory]
         [InlineData("42", 42, 42)]
         [InlineData("100-500", 100, 500)]

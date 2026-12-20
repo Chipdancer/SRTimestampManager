@@ -22,10 +22,17 @@ srm --version
 
 ## Synth Riders custom content directory
 
-Commands that accept `[directory]` use the platform default when it is omitted. Pass the
-directory after the command, for example `srm download "C:\...\SynthRidersUC"`. The CLI
-accepts a `SynthRidersUC` folder, a parent that contains one, or a `CustomSongs` folder,
-and resolves the modern or legacy layout automatically.
+Commands that accept `[directory]` use the platform default when it is omitted. The
+directory may appear before the command, after it, or anywhere among its options:
+
+```text
+srm "C:\...\SynthRidersUC" download --since week
+srm download "C:\...\SynthRidersUC" --since week
+srm download --since week "C:\...\SynthRidersUC"
+```
+
+The CLI accepts a `SynthRidersUC` folder, a parent that contains one, or a `CustomSongs`
+folder, and resolves the modern or legacy layout automatically.
 
 | Platform | Default locations, checked in order |
 | --- | --- |
@@ -344,6 +351,13 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.13.1
+
+- The optional `[directory]` may now appear anywhere on the command line, including before
+  the command or between options. `Program.NormalizeArguments` moves a leading directory
+  after the command, and `srm content recheck` accepts the directory before or after the
+  content key.
+
 ## Version 1.13.0
 
 This release intentionally breaks the old CLI surface. There are no command aliases and no
@@ -566,7 +580,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.13.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.13.1
 ```
 
 Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the timestamp tools: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

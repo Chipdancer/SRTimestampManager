@@ -93,7 +93,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | Decision | Capability | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
 | D01 | Product name and `srm` CLI | Implemented | `srm/Program.cs`, `CliFunctionalTests` |
-| D02 | No command or flag aliases | Implemented | `srm` help and `CliFunctionalTests`; standalone executables remain separate builds |
+| D02 | No command or flag aliases; directory may appear anywhere | Implemented | `srm` help, `Program.NormalizeArguments`, and `CliFunctionalTests`; standalone executables remain separate builds |
 | D03 | One shared core | Implemented desktop; Quest adapter deferred | `SRTimestampLib`, `SRCustomLib`, `srm`; Quest adapter not started |
 | D04 | Five self-contained archives | Implemented | `scripts/Publish-Release.ps1`, package CI |
 | D05 | Version only in `Directory.Build.props` | Implemented | Build and release scripts read it |
@@ -183,8 +183,10 @@ srm --help
 ### D02 — No command or flag aliases
 
 The CLI has one name for each command and option. There are no legacy command aliases,
-no flag aliases, no directory-before-command order, and no `/?` help alias. Standalone
-executables remain separate builds, but `srm` is the supported interface.
+no flag aliases, and no `/?` help alias. The optional `[directory]` may appear before the
+command or anywhere among its options; `Program.NormalizeArguments` moves a leading
+directory after the command. Standalone executables remain separate builds, but `srm` is
+the supported interface.
 
 ### D03 — One shared core
 

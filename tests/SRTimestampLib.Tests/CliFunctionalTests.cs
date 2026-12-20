@@ -95,6 +95,38 @@ namespace SRTimestampLib.Tests
 
 
         [Fact]
+        public async Task Srm_AcceptsADirectoryBeforeTheCommand()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "download", "--help" }));
+            Assert.Contains("Map selection", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "cdn", "install", "--help" }));
+            Assert.Contains("srm cdn", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_ContentRecheckAcceptsADirectoryBeforeTheContentKey()
+        {
+            var database = new LocalDatabase(new TestLogger());
+            database.MarkContentRemoved(
+                ContentType.Stage,
+                6,
+                new DateTime(2026, 12, 17, 3, 0, 0, DateTimeKind.Utc));
+            Assert.True(await database.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "content", "recheck", _contentRoot, "stage:6",
+            }));
+
+            Assert.Contains("Cleared removed tombstone for Stage:6", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_CdnHelpAndArgumentValidationAreHandled()
         {
             using var capture = new ConsoleCapture();

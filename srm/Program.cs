@@ -17,6 +17,8 @@ internal static class Program
             return 0;
         }
 
+        args = NormalizeArguments(args);
+
         if (args[0].Equals("help", StringComparison.OrdinalIgnoreCase))
         {
             return await RunHelpAsync(args.Skip(1).ToArray());
@@ -80,6 +82,30 @@ internal static class Program
                 return 2;
         }
     }
+
+    internal static string[] NormalizeArguments(string[] args)
+    {
+        if (args.Length < 2 || IsCommand(args[0]) || !LooksLikeDirectory(args[0]))
+        {
+            return args;
+        }
+
+        if (!IsCommand(args[1]) && !args[1].Equals("help", StringComparison.OrdinalIgnoreCase))
+        {
+            return args;
+        }
+
+        return args.Skip(1).Append(args[0]).ToArray();
+    }
+
+    private static bool LooksLikeDirectory(string arg) =>
+        Directory.Exists(arg) ||
+        arg == "." ||
+        arg == ".." ||
+        arg.StartsWith("~", StringComparison.Ordinal) ||
+        arg.Contains(Path.DirectorySeparatorChar) ||
+        arg.Contains(Path.AltDirectorySeparatorChar) ||
+        arg.Contains('\\');
 
     private static bool IsCommand(string arg) =>
         arg.Equals("download", StringComparison.OrdinalIgnoreCase) ||

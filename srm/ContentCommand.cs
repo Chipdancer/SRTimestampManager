@@ -205,17 +205,22 @@ internal static class ContentCommand
             {
                 verbose = true;
             }
-            else if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
+            else if (arg.StartsWith("-", StringComparison.Ordinal))
             {
                 return InvalidRecheckArguments();
             }
-            else if (contentKey == null)
+            else if (contentKey == null &&
+                     DownloadPolicy.TryParseContentKey(arg, out _, out _))
             {
                 contentKey = arg;
             }
-            else
+            else if (synthDir == null)
             {
                 synthDir = arg;
+            }
+            else
+            {
+                return InvalidRecheckArguments();
             }
         }
 
