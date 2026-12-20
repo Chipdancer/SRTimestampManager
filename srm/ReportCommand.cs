@@ -283,6 +283,7 @@ internal static class ReportCommand
         }
 
         bool refresh = false;
+        bool verbose = false;
         bool onlySpecified = false;
         string? synthDir = null;
         var selectedCategories = new HashSet<AvailabilityCategory>(
@@ -293,6 +294,11 @@ internal static class ReportCommand
             if (arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
             {
                 refresh = true;
+                continue;
+            }
+            if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
+            {
+                verbose = true;
                 continue;
             }
             if (TryReadCategoryOption(arg, args, ref index, "--only", out string? onlyValue) ||
@@ -345,7 +351,7 @@ internal static class ReportCommand
 
         var logger = new SRLogHandler
         {
-            Verbose = false
+            Verbose = verbose
         };
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
@@ -417,6 +423,8 @@ internal static class ReportCommand
             return 0;
         }
 
+        Console.WriteLine($"Directory: {FileUtils.CustomSongsPath}");
+        Console.WriteLine();
         foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
         {
             if (!selectedCategories.Contains(definition.Category))
@@ -424,9 +432,13 @@ internal static class ReportCommand
                 continue;
             }
 
-            List<MapAvailabilityEntry> entries = definition.Select(report);
+            List<MapAvailabilityEntry> entries = definition.Select(report)
+                .OrderBy(entry => entry.SiteId.HasValue ? 0 : 1)
+                .ThenBy(entry => entry.SiteId ?? int.MaxValue)
+                .ThenBy(entry => entry.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
             Console.WriteLine($"{definition.Heading}: {entries.Count}");
-            WriteAvailabilityEntries(entries, definition.IncludeId);
+            WriteAvailabilityEntries(entries);
             Console.WriteLine();
         }
         return 0;
@@ -492,57 +504,49 @@ internal static class ReportCommand
             "removed",
             new[] { "missing", "gone" },
             "Beatmaps no longer available on the site",
-            report => report.Removed,
-            IncludeId: true),
+            report => report.Removed),
         new(
             AvailabilityCategory.Unpublished,
             "unpublished",
             Array.Empty<string>(),
             "Unpublished beatmaps",
-            report => report.Unpublished,
-            IncludeId: true),
+            report => report.Unpublished),
         new(
             AvailabilityCategory.Unconfirmed,
             "unconfirmed",
             Array.Empty<string>(),
             "Unconfirmed previously published beatmaps",
-            report => report.Unconfirmed,
-            IncludeId: true),
+            report => report.Unconfirmed),
         new(
             AvailabilityCategory.Unchecked,
             "unchecked",
             new[] { "unknown", "not-checked" },
             "Availability not checked",
-            report => report.Unknown,
-            IncludeId: true),
+            report => report.Unknown),
         new(
             AvailabilityCategory.UnpublishedDrafts,
             "unpublished-drafts",
             new[] { "drafts" },
             "Unpublished draft beatmaps",
-            report => report.UnpublishedDrafts,
-            IncludeId: true),
+            report => report.UnpublishedDrafts),
         new(
             AvailabilityCategory.DraftsWithPublishedVersion,
             "drafts-with-published",
             new[] { "archive" },
             "Draft beatmaps with a published version (archive)",
-            report => report.DraftsWithPublishedVersion,
-            IncludeId: true),
+            report => report.DraftsWithPublishedVersion),
         new(
             AvailabilityCategory.PrivateDrafts,
             "private-drafts",
             new[] { "private" },
             "Private drafts (no Z properties)",
-            report => report.PrivateDrafts,
-            IncludeId: false),
+            report => report.PrivateDrafts),
         new(
             AvailabilityCategory.NeverOnSite,
             "never-on-site",
             new[] { "not-z" },
             "Beatmaps never available on the site (not Z)",
-            report => report.NeverOnSite,
-            IncludeId: false),
+            report => report.NeverOnSite),
     };
 
     private enum AvailabilityCategory
@@ -562,15 +566,12 @@ internal static class ReportCommand
         string Key,
         string[] Aliases,
         string Heading,
-        Func<MapAvailabilityReport, List<MapAvailabilityEntry>> Select,
-        bool IncludeId)
+        Func<MapAvailabilityReport, List<MapAvailabilityEntry>> Select)
     {
         public string[] Names { get; } = new[] { Key }.Concat(Aliases).ToArray();
     }
 
-    private static void WriteAvailabilityEntries(
-        List<MapAvailabilityEntry> entries,
-        bool includeId)
+    private static void WriteAvailabilityEntries(List<MapAvailabilityEntry> entries)
     {
         if (entries.Count == 0)
         {
@@ -580,11 +581,19 @@ internal static class ReportCommand
 
         foreach (MapAvailabilityEntry entry in entries)
         {
-            string prefix = includeId
-                ? $"ID {entry.SiteId?.ToString() ?? "?"}: "
-                : "";
-            Console.WriteLine($"  {prefix}{entry.FilePath}");
+            string prefix = entry.SiteId.HasValue &&
+                !FileNameContainsId(entry.FileName, entry.SiteId.Value)
+                    ? $"ID {entry.SiteId.Value}: "
+                    : "";
+            Console.WriteLine($"  {prefix}{entry.FileName}");
         }
+    }
+
+    private static bool FileNameContainsId(string fileName, int id)
+    {
+        string idText = id.ToString();
+        return fileName.StartsWith($"{idText}-", StringComparison.OrdinalIgnoreCase) ||
+            fileName.StartsWith($"DRAFT-{idText}-", StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<int> RunMapperReportAsync(
@@ -760,7 +769,7 @@ internal static class ReportCommand
         Console.WriteLine("Subcommands");
         Console.WriteLine("  srm report <type>:<id>");
         Console.WriteLine("  srm report mapper [username|user-id] [--refresh]");
-        Console.WriteLine("  srm report summary [--refresh] [--only <categories>] [--exclude <categories>] [directory]");
+        Console.WriteLine("  srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
         Console.WriteLine("Examples");
         Console.WriteLine("  srm report map:342");
@@ -772,7 +781,7 @@ internal static class ReportCommand
     private static void PrintSummaryHelp()
     {
         Console.WriteLine(
-            "Usage: srm report summary [--refresh] [--only <categories>] [--exclude <categories>] [directory]");
+            "Usage: srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
         Console.WriteLine("  - maps no longer available on the site");

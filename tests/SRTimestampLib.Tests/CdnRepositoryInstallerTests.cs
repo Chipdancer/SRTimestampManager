@@ -170,6 +170,38 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task InstallAsync_PublishedMapRoutesOldDraftToOldDrafts()
+        {
+            string draftKey = "beatmaps/42/DRAFT-42-v1-song.synth";
+            string publishedKey = "beatmaps/42/42-v2-song.synth";
+            byte[] draft = CreateArchive(42, "hash-42-v1");
+            byte[] published = CreateArchive(42, "hash-42-v2");
+            MapItem map = CreateMap(42, publishedKey, published: true, isDraft: false);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((publishedKey, published), (draftKey, draft)));
+            server.Enqueue(200, draft);
+            server.Enqueue(200, published);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
+                },
+                latestVersionOnly: false);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldDrafts,
+                Path.GetFileName(draftKey))));
+            Assert.False(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(draftKey))));
+        }
+
+        [Fact]
         public async Task InstallAsync_DraftRoutesCurrentToCustomSongsAndOldToOldDrafts()
         {
             string v1Key = "beatmaps/77/DRAFT-77-v1-song.synth";
@@ -277,6 +309,166 @@ namespace SRTimestampLib.Tests
             Assert.Equal(
                 new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc),
                 File.GetLastWriteTimeUtc(removedV2));
+        }
+
+        [Fact]
+        public async Task InstallAsync_ReusesMetadataRepairedFileWithDifferentSize()
+        {
+            string key = "beatmaps/42/42-song.synth";
+            byte[] cdnPayload = CreateArchive(42, "hash-42");
+            byte[] repairedLocal = CreateArchive(
+                42,
+                "hash-42",
+                beatmapModified: "2024-01-01T00:00:00Z");
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(key)), repairedLocal);
+            MapItem map = CreateMap(42, key, published: true, isDraft: false);
+            map.hash = "hash-42";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((key, cdnPayload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, server.RequestCount);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, result.FilesReused);
+        }
+
+        [Fact]
+        public async Task InstallAsync_RenamesUnknownLocalMapToCdnFileName()
+        {
+            string key = "beatmaps/846/846-Baby-Shark.synth";
+            byte[] payload = CreateArchive(846, "hash-846");
+            string unknownPath = Path.Combine(
+                _customSongs,
+                "Unknown-Removed-Baby-Shark.synth");
+            File.WriteAllBytes(unknownPath, payload);
+            MapItem map = CreateMap(846, key, published: true, isDraft: false);
+            map.hash = "hash-846";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((key, payload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [846] = new CdnContentStatus(846, CdnPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, server.RequestCount);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, result.FilesMoved);
+            Assert.False(File.Exists(unknownPath));
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_SameHashVersionsKeepCurrentIndexed()
+        {
+            string v1Key = "beatmaps/42/42-v1-song.synth";
+            string v2Key = "beatmaps/42/42-v2-song.synth";
+            byte[] payload = CreateArchive(42, "hash-42");
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v1Key)), payload);
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v2Key)), payload);
+            MapItem map = CreateMap(42, v2Key, published: true, isDraft: false);
+            map.hash = "hash-42";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, payload), (v1Key, payload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
+                },
+                latestVersionOnly: false);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Empty(_logger.ErrorMessages);
+            Assert.DoesNotContain(_logger.DebugMessages, message =>
+                message.Contains("Duplicate map hash", StringComparison.Ordinal));
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key))));
+            var database = new LocalDatabase(_logger);
+            Assert.True(await database.LoadExisting());
+            Assert.NotNull(database.GetFromPath(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.Null(database.GetFromPath(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_SameHashDraftVersionsKeepCurrentIndexed()
+        {
+            string v1Key = "beatmaps/77/DRAFT-77-v1-song.synth";
+            string v2Key = "beatmaps/77/DRAFT-77-v2-song.synth";
+            byte[] payload = CreateArchive(77, "hash-77");
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v1Key)), payload);
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v2Key)), payload);
+            MapItem map = CreateMap(77, v2Key, published: true, isDraft: true);
+            map.hash = "hash-77";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, payload), (v1Key, payload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [77] = new CdnContentStatus(77, CdnPublication.Draft, map),
+                },
+                latestVersionOnly: false,
+                includeDrafts: true);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Empty(_logger.ErrorMessages);
+            Assert.DoesNotContain(_logger.DebugMessages, message =>
+                message.Contains("Duplicate map hash", StringComparison.Ordinal));
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldDrafts,
+                Path.GetFileName(v1Key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_SameHashRemovedVersionsDoNotFailRegistration()
+        {
+            string v1Key = "beatmaps/99/99-v1-song.synth";
+            string v2Key = "beatmaps/99/99-v2-song.synth";
+            byte[] payload = CreateArchive(99, "hash-99");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, payload), (v1Key, payload)));
+            server.Enqueue(200, payload);
+            server.Enqueue(200, payload);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [99] = new CdnContentStatus(99, CdnPublication.Removed, null),
+                },
+                latestVersionOnly: false);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Empty(_logger.ErrorMessages);
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.Removed,
+                Path.GetFileName(v1Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.Removed,
+                Path.GetFileName(v2Key))));
         }
 
         [Fact]

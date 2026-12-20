@@ -70,6 +70,8 @@ namespace SRCustomLib
         private readonly ISRLogHandler _logger;
         private readonly CdnBulkDownloader _downloader;
         private int _ignoredCandidates;
+        private readonly HashSet<string> _claimedLocalPaths = new(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<int, List<string>>? _renamableFilesById;
 
         public CdnRepositoryInstaller(
             CdnCatalog catalog,
@@ -91,6 +93,8 @@ namespace SRCustomLib
             ValidateOptions(options);
             string root = Path.GetFullPath(options.CustomSongsRoot);
             _ignoredCandidates = 0;
+            _claimedLocalPaths.Clear();
+            _renamableFilesById = null;
             await _files.db.Load();
 
             IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListBeatmapFilesAsync(
@@ -186,13 +190,15 @@ namespace SRCustomLib
                 {
                     string folder = GetTargetFolder(status, file, current);
                     string targetPath = GetTargetPath(root, folder, file.FileName);
+                    bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
                     string? existingPath = await FindExistingCopyAsync(
                         root,
                         file,
                         targetPath,
                         options,
+                        status,
+                        isCurrent,
                         cancellationToken);
-                    bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
                     bool needsUnpublishedCopy =
                         status.Publication == CdnPublication.Unpublished &&
                         string.Equals(folder, ArchiveFolders.Active, StringComparison.OrdinalIgnoreCase) &&
@@ -210,7 +216,9 @@ namespace SRCustomLib
 
             actions = actions
                 .OrderBy(action => action.File.MapId)
-                .ThenBy(action => action.IsCurrent ? 0 : 1)
+                // Move archived versions before registering the active version. Otherwise
+                // TryAddMap sees two active copies with the same hash and drops the active one.
+                .ThenBy(action => action.IsCurrent ? 1 : 0)
                 .ThenBy(action => action.File.VersionNumber)
                 .ThenBy(action => action.File.FileName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -439,6 +447,10 @@ namespace SRCustomLib
                     return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldDrafts;
                 case CdnPublication.Unpublished:
                 case CdnPublication.Published:
+                    if (IsDraftFile(status.MapId, file.FileName))
+                    {
+                        return ArchiveFolders.OldDrafts;
+                    }
                     return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldVersions;
                 case CdnPublication.Removed:
                     return IsDraftFile(status.MapId, file.FileName)
@@ -464,6 +476,8 @@ namespace SRCustomLib
             CdnContentFile file,
             string targetPath,
             CdnRepositoryOptions options,
+            CdnContentStatus status,
+            bool isCurrent,
             CancellationToken cancellationToken)
         {
             if (options.Overwrite)
@@ -488,6 +502,18 @@ namespace SRCustomLib
                 long length = new FileInfo(candidate).Length;
                 if (file.Size > 0 && length != file.Size)
                 {
+                    // srm repairs stale synthriderz.meta.json in place, which changes the
+                    // zip size. Reuse that file when its metadata already matches the API.
+                    if (!options.VerifyEtag &&
+                        isCurrent &&
+                        await LocalMetadataMatchesApiAsync(candidate, status.Map, cancellationToken))
+                    {
+                        _logger.DebugLog(
+                            $"Reusing metadata-repaired CDN file {candidate}; its size {length:N0} " +
+                            $"differs from the CDN size {file.Size:N0}.");
+                        return candidate;
+                    }
+
                     _ignoredCandidates++;
                     continue;
                 }
@@ -505,7 +531,140 @@ namespace SRCustomLib
                 return candidate;
             }
 
+            return await FindRenamableLocalCopyAsync(
+                root,
+                file,
+                options,
+                status,
+                isCurrent,
+                cancellationToken);
+        }
+
+        private async Task<string?> FindRenamableLocalCopyAsync(
+            string root,
+            CdnContentFile file,
+            CdnRepositoryOptions options,
+            CdnContentStatus status,
+            bool isCurrent,
+            CancellationToken cancellationToken)
+        {
+            if (options.Overwrite || !isCurrent)
+            {
+                return null;
+            }
+
+            _renamableFilesById ??= await BuildRenamableFilesByIdAsync(root, cancellationToken);
+            if (!_renamableFilesById.TryGetValue(file.MapId, out List<string>? candidates))
+            {
+                return null;
+            }
+
+            foreach (string candidate in candidates)
+            {
+                if (_claimedLocalPaths.Contains(candidate) || !File.Exists(candidate))
+                {
+                    continue;
+                }
+
+                long length = new FileInfo(candidate).Length;
+                bool sizeMatches = file.Size <= 0 || length == file.Size;
+                if (!sizeMatches &&
+                    !await LocalMetadataMatchesApiAsync(candidate, status.Map, cancellationToken))
+                {
+                    continue;
+                }
+
+                if (options.VerifyEtag &&
+                    !await CdnBulkDownloader.VerifyEtagAsync(
+                        candidate,
+                        file.ETag,
+                        cancellationToken))
+                {
+                    continue;
+                }
+
+                _claimedLocalPaths.Add(candidate);
+                _logger.DebugLog(
+                    $"Renaming local map '{candidate}' to CDN filename '{file.FileName}'.");
+                return candidate;
+            }
+
             return null;
+        }
+
+        private async Task<Dictionary<int, List<string>>> BuildRenamableFilesByIdAsync(
+            string root,
+            CancellationToken cancellationToken)
+        {
+            var result = new Dictionary<int, List<string>>();
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(
+                             root,
+                             "*.synth",
+                             SearchOption.TopDirectoryOnly))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (TryGetLeadingMapId(Path.GetFileName(path), out _))
+                    {
+                        continue;
+                    }
+
+                    MapZMetadata? metadata = await CustomFileManager.ParseLocalMap(
+                        path,
+                        _logger,
+                        mapFromZ: null);
+                    if (metadata == null || metadata.id <= 0)
+                    {
+                        continue;
+                    }
+
+                    if (!result.TryGetValue(metadata.id, out List<string>? paths))
+                    {
+                        paths = new List<string>();
+                        result[metadata.id] = paths;
+                    }
+                    paths.Add(path);
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                _logger.DebugLog($"Could not scan for renamable local maps: {e.Message}");
+            }
+
+            return result;
+        }
+
+        private static bool TryGetLeadingMapId(string fileName, out int id)
+        {
+            string name = Path.GetFileNameWithoutExtension(fileName);
+            if (name.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase))
+            {
+                name = name["DRAFT-".Length..];
+            }
+
+            int separator = name.IndexOf('-');
+            string idText = separator >= 0 ? name[..separator] : name;
+            return int.TryParse(idText, out id) && id > 0;
+        }
+
+        private async Task<bool> LocalMetadataMatchesApiAsync(
+            string path,
+            MapItem? apiMap,
+            CancellationToken cancellationToken)
+        {
+            if (apiMap == null || apiMap.id <= 0 || string.IsNullOrWhiteSpace(apiMap.hash))
+            {
+                return false;
+            }
+
+            MapZMetadata? metadata = await CustomFileManager.ParseLocalMap(
+                path,
+                _logger,
+                mapFromZ: null);
+            return metadata != null &&
+                metadata.id == apiMap.id &&
+                string.Equals(metadata.hash, apiMap.hash, StringComparison.OrdinalIgnoreCase);
         }
 
         private bool PlaceExisting(string sourcePath, string targetPath, bool copyOnly)

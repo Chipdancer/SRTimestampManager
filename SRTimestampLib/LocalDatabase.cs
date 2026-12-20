@@ -677,35 +677,31 @@ namespace SRTimestampLib
 
                 if (localMapHashLookup.TryGetValue(mapMeta.hash, out var existingMap))
                 {
-                    if (existingMap.id == mapMeta.id &&
-                        IsPathWithinDirectory(mapMeta.FilePath, FileUtils.CustomSongsPath) &&
-                        !IsPathWithinDirectory(existingMap.FilePath, FileUtils.CustomSongsPath))
+                    if (existingMap.id == mapMeta.id)
                     {
-                        if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
+                        bool newIsActive = !MapVersionHelper.IsArchivePath(mapMeta.FilePath);
+                        bool existingIsActive = !MapVersionHelper.IsArchivePath(existingMap.FilePath);
+                        if (newIsActive && !existingIsActive)
                         {
-                            logger.DebugLog(
-                                $"Replaced database path '{existingMap.FilePath}' with '{mapMeta.FilePath}' " +
-                                $"for beatmap ID {mapMeta.id}.");
-                            return true;
-                        }
-                    }
+                            if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
+                            {
+                                logger.DebugLog(
+                                    $"Replaced archived database entry '{existingMap.FilePath}' with active file '{mapMeta.FilePath}' " +
+                                    $"for beatmap ID {mapMeta.id}.");
+                                return true;
+                            }
 
-                    if (string.Equals(
-                        Path.GetFileName(Path.GetDirectoryName(existingMap.FilePath)),
-                        "OLD_VERSIONS",
-                        StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
-                        {
-                            logger.DebugLog(
-                                $"Replaced archived database entry '{existingMap.FilePath}' with active file '{mapMeta.FilePath}' " +
-                                $"for hash '{mapMeta.hash}'.");
-                            return true;
+                            logger.ErrorLog(
+                                $"Failed to replace archived database entry '{existingMap.FilePath}' with active file '{mapMeta.FilePath}'.");
+                            return false;
                         }
 
-                        logger.ErrorLog(
-                            $"Failed to replace archived database entry '{existingMap.FilePath}' with active file '{mapMeta.FilePath}'.");
-                        return false;
+                        // Versions of the same map often share a hash. Keep the first
+                        // index entry and let the version history record the other file.
+                        logger.DebugLog(
+                            $"Duplicate hash for beatmap ID {mapMeta.id}; keeping existing entry " +
+                            $"'{existingMap.FilePath}' and not indexing '{mapMeta.FilePath}'.");
+                        return true;
                     }
 
                     string conflictKey = $"{existingMap.FilePath}\0{mapMeta.FilePath}";
@@ -759,9 +755,6 @@ namespace SRTimestampLib
                 return true;
             }
         }
-
-        private static bool IsPathWithinDirectory(string filePath, string directoryPath) =>
-            FileUtils.IsPathInside(directoryPath, filePath);
 
         /// Remove maps that aren't in the list of hashes
         public void RemoveMissingHashes(HashSet<string> savedHashes)

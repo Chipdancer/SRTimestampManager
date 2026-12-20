@@ -902,7 +902,13 @@ match the downloaded length before the file moves into place. `--verify-etag` al
 a single-part MD5 ETag. For installed stages, avatars, and playlists, the MD5 is cached in
 `content_files.md5` and reused only while the stored `length` and
 `last_write_time_utc_ticks` still match the file. An existing final file with the same size
-is skipped, so an interrupted run resumes without a separate database. `--overwrite` forces a new copy. API
+is skipped, so an interrupted run resumes without a separate database. Map files are
+different: `srm` repairs stale `synthriderz.meta.json` in place, which changes the zip size.
+The map installer therefore also reuses a current file when its embedded metadata ID and
+hash already match the API, even if its size differs from the CDN listing. If a local map
+has the right Z ID and size but an unknown filename, install renames it to the CDN filename
+instead of downloading a duplicate. Draft files with a published, unpublished, or removed
+version are archived under `OLD_DRAFTS`; non-draft superseded versions use `OLD_VERSIONS`. `--overwrite` forces a new copy. API
 downloads use the same partial-file move but have no listing size or ETag, so an existing
 file is skipped by name.
 

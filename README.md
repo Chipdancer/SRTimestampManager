@@ -142,7 +142,7 @@ path, platform, or partial-file safety checks.
 ```text
 srm report <type>:<id>
 srm report mapper [username|user-id] [--refresh]
-srm report summary [--refresh] [--only <categories>] [--exclude <categories>] [directory]
+srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]
 ```
 
 Vote history is a local cache of publicly visible vote values. Each time map or content
@@ -158,7 +158,9 @@ beatmaps, drafts with a published version (archive candidates), private drafts w
 properties, and local maps that were never available on the site. Without `--refresh`, the
 report uses cached availability and tombstones and makes no network requests. With
 `--refresh`, it rechecks every current map ID, including files that are not in the local
-database, and updates the cache before reporting.
+database, and updates the cache before reporting. `--verbose` enables detailed request and
+scan logs. The report prints the scanned directory once, lists filenames under each
+category, and sorts entries numerically by Z ID.
 
 Use `--only` to select categories and `--exclude` to suppress them. Both accept
 comma-separated names and may be repeated. Category names are `removed`, `unpublished`,
@@ -271,8 +273,10 @@ The CDN bucket currently exposes `beatmaps/`, `models/stages/`, and `events/`. I
 `r2.synthriderz.com`, but the older CDN copies remain listable and mirrorable.
 
 `srm cdn install` places content in the live library and updates `library.sqlite` and
-timestamps. `srm cdn mirror` builds an archive tree and never writes to `CustomSongs`,
-`CustomStages`, `CustomAvatars`, `CustomPlaylists`, SynthDB, or `library.sqlite`.
+timestamps. A local map with the right Z ID and size but an unknown filename is renamed to
+the CDN filename instead of being downloaded as a duplicate. `srm cdn mirror` builds an
+archive tree and never writes to `CustomSongs`, `CustomStages`, `CustomAvatars`,
+`CustomPlaylists`, SynthDB, or `library.sqlite`.
 
 ### How mirror works
 
@@ -452,6 +456,25 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.1
+
+- Fixed repeated CDN downloads for maps whose `synthriderz.meta.json` was repaired by
+  `srm`. A current map whose embedded metadata already matches the API is now reused even
+  when its zip size differs from the CDN listing.
+- Fixed `--all-versions` duplicate-hash registration for versions of the same map.
+  Archived versions are moved and registered before the active version, and same-ID hash
+  duplicates no longer prevent the active file from being indexed across published, draft,
+  unpublished, and removed maps.
+- Draft files that have a published, unpublished, or removed version now go to
+  `OLD_DRAFTS` instead of `OLD_VERSIONS` or the active folder.
+- `srm cdn install` now renames a local map to the CDN filename when the Z ID and size
+  match but the local filename is unknown, avoiding a duplicate download.
+- `srm report summary` prints the scanned directory once, lists filenames under each
+  category, sorts entries numerically by Z ID, and accepts `--verbose` with the optional
+  directory before the command.
+- Updated the CDN and testing documentation for the new reuse, rename, archive, and report
+  output rules.
 
 ## Version 1.14.0
 
