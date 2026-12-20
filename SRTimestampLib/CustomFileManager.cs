@@ -59,7 +59,7 @@ namespace SRTimestampLib
             @"^(?:DRAFT-)?(?<id>\d+)-",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex SongMarkerRegex = new(
-            @"\s*\((?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT|VERSION)\b[^)]*\)",
+            @"\((?:[^()]*\b(?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT|VERSION)\b[^()]*)\)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex NumericIdMarkerRegex = new(
             @"\s*\(\d+\)\s*$",
@@ -119,7 +119,39 @@ namespace SRTimestampLib
         }
 
         public List<MapItem> GetCachedApiMapMetadata() =>
-            _apiMapMetadata.Values.OrderBy(map => map.id).ToList();
+            _apiMapMetadata.Values
+                .Select(ApplyContentOverride)
+                .OrderBy(map => map.id)
+                .ToList();
+
+        public List<MapItem> GetCachedApiMapMetadataFromCache() =>
+            db.GetContentMetadataCopy()
+                .Where(snapshot => snapshot.ContentType == ContentType.Map && snapshot.SiteId > 0)
+                .Select(snapshot => snapshot.ToMapItem())
+                .GroupBy(map => map.id)
+                .Select(group => group.First())
+                .OrderBy(map => map.id)
+                .ToList();
+
+        private MapItem ApplyContentOverride(MapItem map)
+        {
+            MapItem copy = map.Clone();
+            ContentOverride? contentOverride = db.GetContentOverride(ContentType.Map, map.id);
+            if (contentOverride == null)
+            {
+                return copy;
+            }
+
+            if (!string.IsNullOrWhiteSpace(contentOverride.Title))
+            {
+                copy.title = contentOverride.Title;
+            }
+            if (!string.IsNullOrWhiteSpace(contentOverride.Mapper))
+            {
+                copy.mapper = contentOverride.Mapper;
+            }
+            return copy;
+        }
 
         public HashSet<int> GetDraftTrackMapIds()
         {
@@ -999,19 +1031,32 @@ namespace SRTimestampLib
                 .Where(snapshot => !string.IsNullOrWhiteSpace(snapshot.SiteHash))
                 .GroupBy(snapshot => snapshot.SiteHash!, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-            ContentMetadataSnapshot? GetCachedMetadata(int mapId, string? hash)
+            ContentMetadataSnapshot? GetCachedMetadata(
+                int mapId,
+                string? hash,
+                string? fileName)
             {
+                string baseName = Path.GetFileName(fileName ?? "");
+                bool MatchesInstalledFile(ContentMetadataSnapshot snapshot) =>
+                    string.IsNullOrWhiteSpace(snapshot.Filename) ||
+                    string.IsNullOrWhiteSpace(baseName) ||
+                    string.Equals(
+                        Path.GetFileName(snapshot.Filename),
+                        baseName,
+                        StringComparison.OrdinalIgnoreCase);
+
                 if (mapId > 0)
                 {
                     ContentMetadataSnapshot? byId = db.GetContentMetadata(
                         DownloadPolicy.FormatContentKey(ContentType.Map, mapId));
-                    if (byId != null)
+                    if (byId != null && MatchesInstalledFile(byId))
                     {
                         return byId;
                     }
                 }
                 return !string.IsNullOrWhiteSpace(hash) &&
-                    cachedMetadataByHash.TryGetValue(hash, out ContentMetadataSnapshot? byHash)
+                    cachedMetadataByHash.TryGetValue(hash, out ContentMetadataSnapshot? byHash) &&
+                    MatchesInstalledFile(byHash)
                     ? byHash
                     : null;
             }
@@ -1079,7 +1124,10 @@ namespace SRTimestampLib
                         int localMapId = localMap.id > 0
                             ? localMap.id
                             : GetMapIdFromFileName(localMap.FilePath);
-                        ContentMetadataSnapshot? cachedMetadata = GetCachedMetadata(localMapId, localMap.hash);
+                        ContentMetadataSnapshot? cachedMetadata = GetCachedMetadata(
+                            localMapId,
+                            localMap.hash,
+                            localMap.FilePath);
                         var timestampState = new TimestampState
                         {
                             SitePublishedAtUtc = cachedMetadata?.PublishedAtUtc,
@@ -1109,10 +1157,14 @@ namespace SRTimestampLib
                             timestampState.SiteUploadedAtUtc.HasValue ||
                             mappingTimestamp.HasValue;
                         DateTime? selectedTimestamp = hasApiOrMappingTimestamp
-                            ? TimestampSelector.Select(
+                            ? TimestampResolver.Resolve(
+                                db,
+                                ContentType.Map,
+                                localMapId,
+                                localMap.hash,
+                                localMap.FilePath,
                                 timestampState,
-                                localMappingUtc: mappingTimestamp,
-                                contentId: localMapId)
+                                localMappingUtc: mappingTimestamp)
                             : null;
                         if (!selectedTimestamp.HasValue)
                         {
@@ -1121,11 +1173,15 @@ namespace SRTimestampLib
                                 archiveInfo,
                                 cachedMetadata?.UploadedAtUtc,
                                 removedFromSite: IsRemovedFromSite(localMap));
-                            selectedTimestamp = TimestampSelector.Select(
+                            selectedTimestamp = TimestampResolver.Resolve(
+                                db,
+                                ContentType.Map,
+                                localMapId,
+                                localMap.hash,
+                                localMap.FilePath,
                                 timestampState,
                                 localMappingUtc: mappingTimestamp,
-                                archive: archiveTimestamp,
-                                contentId: localMapId);
+                                archive: archiveTimestamp);
                         }
                         if (!selectedTimestamp.HasValue)
                         {
@@ -1193,7 +1249,8 @@ namespace SRTimestampLib
                             : GetMapIdFromFileName(mapPath);
                     ContentMetadataSnapshot? cachedMetadata = GetCachedMetadata(
                         mapId,
-                        localMap?.hash ?? archiveInfo.SynthriderzMetadata?.Hash);
+                        localMap?.hash ?? archiveInfo.SynthriderzMetadata?.Hash,
+                        mapPath);
                     var timestampState = new TimestampState
                     {
                         SitePublishedAtUtc = cachedMetadata?.PublishedAtUtc,
@@ -1208,10 +1265,14 @@ namespace SRTimestampLib
                         archiveInfo,
                         cachedMetadata?.UploadedAtUtc,
                         removedFromSite: IsRemovedFromSite(localMap));
-                    DateTime? selectedTimestamp = TimestampSelector.Select(
+                    DateTime? selectedTimestamp = TimestampResolver.Resolve(
+                        db,
+                        ContentType.Map,
+                        mapId,
+                        localMap?.hash ?? archiveInfo.SynthriderzMetadata?.Hash,
+                        mapPath,
                         timestampState,
-                        archive: archiveTimestamp,
-                        contentId: mapId);
+                        archive: archiveTimestamp);
                     if (!selectedTimestamp.HasValue)
                     {
                         continue;
@@ -1591,12 +1652,14 @@ namespace SRTimestampLib
                                 numFromArchives++;
                             }
 
-                            DateTime? timestamp = TimestampSelector.Select(
+                            DateTime? timestamp = TimestampResolver.Resolve(
+                                db,
+                                ContentType.Map,
+                                map.id,
+                                map.hash,
+                                map.FilePath,
                                 timestampState,
-                                localMappingUtc: null,
-                                synthDbTimestampUtc: null,
-                                archive: archiveTimestamp,
-                                contentId: map.id);
+                                archive: archiveTimestamp);
 
                             map.IsZDistributed = ZDistributionDetector.IsZDistributed(
                                 map.FilePath,
@@ -1749,12 +1812,14 @@ namespace SRTimestampLib
                                 archiveInfo,
                                 timestampState.SiteUploadedAtUtc,
                                 removedFromSite: IsRemovedFromSite(unindexedMapId));
-                            DateTime? timestamp = TimestampSelector.Select(
+                            DateTime? timestamp = TimestampResolver.Resolve(
+                                db,
+                                ContentType.Map,
+                                unindexedMapId ?? 0,
+                                apiMap?.hash,
+                                filePath,
                                 timestampState,
-                                localMappingUtc: null,
-                                synthDbTimestampUtc: null,
-                                archive: archiveTimestamp,
-                                contentId: apiMap?.id ?? 0);
+                                archive: archiveTimestamp);
                             if (timestamp.HasValue)
                             {
                                 numFromArchives++;
@@ -2216,11 +2281,25 @@ namespace SRTimestampLib
             }
         }
 
+        public Task FixSynthDBSongNames(
+            IEnumerable<MapItem>? apiMaps,
+            CancellationToken cancellationToken = default) =>
+            UpdateSynthDBMapSongNames(
+                apiMaps,
+                updateAllMaps: true,
+                deleteMissingTracks: false,
+                repairSongNames: true,
+                reportUnknownSongNames: true,
+                cancellationToken: cancellationToken);
+
         public async Task UpdateSynthDBMapSongNames(
             IEnumerable<MapItem>? apiMaps,
             bool updateAllMaps = false,
             IEnumerable<MapZMetadata>? unpublishedMaps = null,
             IEnumerable<int>? confirmedMissingApiMapIds = null,
+            bool deleteMissingTracks = true,
+            bool repairSongNames = false,
+            bool reportUnknownSongNames = false,
             CancellationToken cancellationToken = default)
         {
             if (DryRun)
@@ -2261,6 +2340,7 @@ namespace SRTimestampLib
             int totalTracks = 0;
             int numUpdated = 0;
             int numDeleted = 0;
+            var unknownSongNames = new List<(string FileName, string? CurrentSongName)>();
             bool markerProgressStarted = false;
             var markerProgressLogger = logger as ISRProgressLogHandler;
             bool useLiveMarkerProgress = markerProgressLogger != null && !Console.IsOutputRedirected;
@@ -2383,6 +2463,7 @@ namespace SRTimestampLib
                             cancellationToken.ThrowIfCancellationRequested();
                             string fileName = Path.GetFileName(track.FileName ?? "");
                             if (updateAllMaps &&
+                                deleteMissingTracks &&
                                 completeFileIndex &&
                                 (string.IsNullOrWhiteSpace(fileName) ||
                                  !filePathsByName.ContainsKey(fileName)))
@@ -2399,6 +2480,7 @@ namespace SRTimestampLib
                             int filenameId = GetMapIdFromFileName(fileName);
                             string hash = track.Hash ?? "";
                             if (!updateAllMaps &&
+                                !repairSongNames &&
                                 !apiMapIds.Contains(filenameId) &&
                                 !apiMapIds.Contains(localMapsByHash.TryGetValue(hash, out var hashedMap) ? hashedMap.id : -1) &&
                                 !apiMapIds.Contains(localMapsById.TryGetValue(filenameId, out var idMap) ? idMap.id : -1) &&
@@ -2607,19 +2689,20 @@ namespace SRTimestampLib
                                       existingMarkers[0],
                                       marker,
                                       StringComparison.Ordinal);
-                            if (!markerChanged)
+
+                            string? apiTitle = IsUsableSongName(apiMap?.title)
+                                ? apiMap!.title!.Trim()
+                                : null;
+                            string? fileTitle = IsUsableSongName(fileMetadata?.SongName)
+                                ? fileMetadata!.SongName!.Trim()
+                                : null;
+                            string? currentTitle = StripSongMarkers(track.SongName);
+                            if (reportUnknownSongNames && apiTitle == null)
                             {
-                                cacheChanged |= db.SetSongMarkersForFileName(
-                                    fileName,
-                                    marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
-                                TrackProcessed();
-                                continue;
+                                unknownSongNames.Add((fileName, track.SongName));
                             }
 
-                            string baseTitle = fileMetadata?.SongName ?? apiMap?.title ?? track.SongName ?? "";
-                            baseTitle = SongMarkerRegex.Replace(baseTitle, " ");
-                            baseTitle = NumericIdMarkerRegex.Replace(baseTitle, " ");
-                            baseTitle = Regex.Replace(baseTitle, @"\s+", " ").Trim();
+                            string? baseTitle = apiTitle ?? fileTitle ?? currentTitle;
                             if (string.IsNullOrWhiteSpace(baseTitle))
                             {
                                 logger.ErrorLog($"Could not determine a song name for SynthDB track '{fileName}'.");
@@ -2630,7 +2713,20 @@ namespace SRTimestampLib
                             string updatedSongName = marker.Length > 0
                                 ? $"{baseTitle} {marker}"
                                 : baseTitle;
-                            if (!string.Equals(track.SongName, updatedSongName, StringComparison.Ordinal))
+                            bool songNameChanged = !string.Equals(
+                                track.SongName,
+                                updatedSongName,
+                                StringComparison.Ordinal);
+                            if (!markerChanged && !songNameChanged)
+                            {
+                                cacheChanged |= db.SetSongMarkersForFileName(
+                                    fileName,
+                                    marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                                TrackProcessed();
+                                continue;
+                            }
+
+                            if (songNameChanged)
                             {
                                 cmdUpdateSongName.Bind("@song_name", updatedSongName);
                                 cmdUpdateSongName.Bind("@id", track.Id);
@@ -2652,6 +2748,17 @@ namespace SRTimestampLib
                     });
 
                     logger.DebugLog($"Updated SynthDB song markers for {Pluralize.Count(numUpdated, "map")}");
+                    if (reportUnknownSongNames && unknownSongNames.Count > 0)
+                    {
+                        logger.DebugLog(
+                            $"Song names not validated against the API cache: " +
+                            $"{Pluralize.Count(unknownSongNames.Count, "track")}");
+                        foreach ((string unknownFile, string? currentSongName) in unknownSongNames)
+                        {
+                            logger.DebugLog(
+                                $"  {unknownFile}: '{currentSongName ?? ""}'");
+                        }
+                    }
                     if (numDeleted > 0)
                     {
                         logger.DebugLog(
@@ -2739,23 +2846,12 @@ namespace SRTimestampLib
                 int id = archive.SynthriderzMetadata?.Id ?? -1;
                 string? hash = archive.SynthriderzMetadata?.Hash;
                 string? songName = archive.BeatmapMetadata?.Name;
-                if (string.IsNullOrWhiteSpace(songName))
-                {
-                    songName = archive.Entries
-                        .Select(entry => Path.GetFileName(entry.Name))
-                        .FirstOrDefault(name =>
-                            string.Equals(Path.GetExtension(name), ".ogg", StringComparison.OrdinalIgnoreCase));
-                    if (songName != null)
-                    {
-                        songName = Path.GetFileNameWithoutExtension(songName);
-                    }
-                }
 
                 return new LocalSongFileMetadata
                 {
                     Hash = hash,
                     Id = id,
-                    SongName = string.IsNullOrWhiteSpace(songName) ? null : songName.Trim(),
+                    SongName = IsUsableSongName(songName) ? songName!.Trim() : null,
                     IsUnpublished = string.Equals(
                         Path.GetFileName(Path.GetDirectoryName(filePath)),
                         "UNPUBLISHED",
@@ -2774,6 +2870,23 @@ namespace SRTimestampLib
                 }
                 return null;
             }
+        }
+
+        private static bool IsUsableSongName(string? songName) =>
+            !string.IsNullOrWhiteSpace(songName) &&
+            songName.Any(char.IsLetterOrDigit);
+
+        private static string? StripSongMarkers(string? songName)
+        {
+            if (string.IsNullOrWhiteSpace(songName))
+            {
+                return null;
+            }
+
+            string stripped = SongMarkerRegex.Replace(songName, " ");
+            stripped = NumericIdMarkerRegex.Replace(stripped, " ");
+            stripped = Regex.Replace(stripped, @"\s+", " ").Trim();
+            return IsUsableSongName(stripped) ? stripped : null;
         }
 
         private static int GetMapIdFromFileName(string fileName)

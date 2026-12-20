@@ -990,12 +990,14 @@ namespace SRCustomLib
                     archiveInfo,
                     state.SiteUploadedAtUtc,
                     removedFromSite: action.Status.Publication == CdnPublication.Removed);
-                DateTime? timestamp = TimestampSelector.Select(
+                DateTime? timestamp = TimestampResolver.Resolve(
+                    _files.db,
+                    ContentType.Map,
+                    action.Status.MapId,
+                    archiveInfo.SynthriderzMetadata?.Hash ?? action.Status.Map?.hash,
+                    path,
                     state,
-                    localMappingUtc: null,
-                    synthDbTimestampUtc: null,
                     archive: archiveTimestamp,
-                    contentId: action.Status.MapId,
                     preferCdnLastModified: cdnLastModifiedUtc.HasValue);
 
                 if (timestamp.HasValue &&

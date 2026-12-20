@@ -78,6 +78,31 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_DoesNotDuplicateCombinedMarker()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", "Song (42 AUTOMAPPER)");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "Song",
+                        published = true,
+                        automapper = true
+                    }
+                });
+
+            Assert.Equal("Song (42 AUTOMAPPER)", ReadSongName());
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_AddsUnpublishedMarkerWhenUpdatingAllMaps()
         {
             string mapPath = CreateMap("44-song.synth", 44, "hash-44");
@@ -490,6 +515,114 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_PrefersApiTitleOverArchiveMetadata()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "Archive Title");
+            CreateSynthDb("42-song.synth", "hash-42", ".");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "API Title",
+                        published = true
+                    }
+                });
+
+            Assert.Equal("API Title (42)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_UsesApiTitleInsteadOfOggFileName()
+        {
+            string path = Path.Combine(_songsDirectory, "42-song.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                var metadata = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadata.Open()))
+                {
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                }
+                archive.CreateEntry(".ogg");
+            }
+
+            CreateSynthDb("42-song.synth", "hash-42", ".");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", path)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "API Title",
+                        published = true
+                    }
+                });
+
+            Assert.Equal("API Title (42)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task FixSynthDBSongNames_ReportsTracksMissingFromTheApi()
+        {
+            string mapPath = CreateEncryptedMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", ".");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+
+            await manager.FixSynthDBSongNames(Array.Empty<MapItem>());
+
+            Assert.Equal(".", ReadSongName());
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("not validated", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
+        public async Task FixSynthDBSongNames_UsesEncryptedMetadataWhenTheApiHasNoMap()
+        {
+            string mapPath = CreateEncryptedMap("42-song.synth", 42, "hash-42", "Encrypted Title");
+            CreateSynthDb("42-song.synth", "hash-42", ".");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+
+            SynthPasswordStore.Set("fixture-password");
+            try
+            {
+                await manager.FixSynthDBSongNames(Array.Empty<MapItem>());
+            }
+            finally
+            {
+                SynthPasswordStore.Reset();
+            }
+
+            Assert.Equal("Encrypted Title (42)", ReadSongName());
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("not validated", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
         public void DeleteSynthDbRowsForFileName_RemovesMoveOnlyArchiveRows()
         {
             CreateSynthDb("42-song.synth", "hash-42", "Song");
@@ -680,7 +813,11 @@ namespace SRTimestampLib.Tests
             return path;
         }
 
-        private string CreateEncryptedMap(string fileName, int id, string hash)
+        private string CreateEncryptedMap(
+            string fileName,
+            int id,
+            string hash,
+            string songName = "Song")
         {
             string path = Path.Combine(_songsDirectory, fileName);
             using (var file = File.Create(path))
@@ -688,7 +825,7 @@ namespace SRTimestampLib.Tests
             {
                 zip.Password = "fixture-password";
                 WriteZipEntry(zip, "synthriderz.meta.json", $"{{\"id\":{id},\"hash\":\"{hash}\"}}");
-                WriteZipEntry(zip, "beatmap.meta.json", "{\"Name\":\"Song\"}");
+                WriteZipEntry(zip, "beatmap.meta.json", $"{{\"Name\":\"{songName}\"}}");
             }
             return path;
         }

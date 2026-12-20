@@ -34,6 +34,8 @@ namespace SRTimestampLib
         public List<MapperSnapshot> MapperHistory { get; set; } = new();
         public List<ContentTombstone> RemovedContent { get; set; } = new();
         public List<ContentMetadataSnapshot> ContentMetadata { get; set; } = new();
+        public List<ResolvedTimestampRecord> ResolvedTimestamps { get; set; } = new();
+        public List<ContentOverride> ContentOverrides { get; set; } = new();
     }
 
     /// <summary>
@@ -191,6 +193,16 @@ namespace SRTimestampLib
                             .Select(ToContentMetadataSnapshot)
                             .ToList()
                         : new List<ContentMetadataSnapshot>(),
+                    ResolvedTimestamps = TableExists(connection, "resolved_timestamps")
+                        ? connection.Query<ResolvedTimestampRow>("SELECT * FROM resolved_timestamps")
+                            .Select(ToResolvedTimestampRecord)
+                            .ToList()
+                        : new List<ResolvedTimestampRecord>(),
+                    ContentOverrides = TableExists(connection, "content_overrides")
+                        ? connection.Query<ContentOverrideRow>("SELECT * FROM content_overrides")
+                            .Select(ToContentOverride)
+                            .ToList()
+                        : new List<ContentOverride>(),
                 };
 
                 foreach (ApiMapAvailabilityRow row in connection.Query<ApiMapAvailabilityRow>(
@@ -248,6 +260,8 @@ namespace SRTimestampLib
                         connection.Execute("DELETE FROM mapper_snapshots");
                         connection.Execute("DELETE FROM content_tombstones");
                         connection.Execute("DELETE FROM content_metadata");
+                        connection.Execute("DELETE FROM resolved_timestamps");
+                        connection.Execute("DELETE FROM content_overrides");
                         connection.Execute("DELETE FROM settings");
 
                         DateTime observedAtUtc = DateTime.UtcNow;
@@ -304,6 +318,14 @@ namespace SRTimestampLib
                         if (snapshot.ContentMetadata.Count > 0)
                         {
                             connection.InsertAll(snapshot.ContentMetadata.Select(ToContentMetadataRow));
+                        }
+                        if (snapshot.ResolvedTimestamps.Count > 0)
+                        {
+                            connection.InsertAll(snapshot.ResolvedTimestamps.Select(ToResolvedTimestampRow));
+                        }
+                        if (snapshot.ContentOverrides.Count > 0)
+                        {
+                            connection.InsertAll(snapshot.ContentOverrides.Select(ToContentOverrideRow));
                         }
 
                         connection.Execute(
@@ -629,6 +651,28 @@ namespace SRTimestampLib
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_content_metadata_updated " +
                 "ON content_metadata(updated_at_utc)");
+            connection.Execute(
+                "CREATE TABLE IF NOT EXISTS resolved_timestamps (" +
+                "timestamp_key TEXT PRIMARY KEY, " +
+                "content_key TEXT NOT NULL, " +
+                "content_type TEXT NOT NULL, " +
+                "site_id INTEGER NOT NULL, " +
+                "site_hash TEXT, " +
+                "file_name TEXT, " +
+                "timestamp_utc TEXT NOT NULL, " +
+                "source TEXT NOT NULL, " +
+                "resolved_at_utc TEXT NOT NULL)");
+            connection.Execute(
+                "CREATE INDEX IF NOT EXISTS idx_resolved_timestamps_content_key " +
+                "ON resolved_timestamps(content_key)");
+            connection.Execute(
+                "CREATE TABLE IF NOT EXISTS content_overrides (" +
+                "content_key TEXT PRIMARY KEY, " +
+                "content_type TEXT NOT NULL, " +
+                "site_id INTEGER NOT NULL, " +
+                "title TEXT, " +
+                "mapper TEXT, " +
+                "updated_at_utc TEXT NOT NULL)");
             connection.Execute(
                 "CREATE TABLE IF NOT EXISTS settings (" +
                 "key TEXT PRIMARY KEY, " +
@@ -1015,6 +1059,56 @@ namespace SRTimestampLib
             Reason = row.Reason,
         };
 
+        private static ResolvedTimestampRow ToResolvedTimestampRow(ResolvedTimestampRecord record) => new()
+        {
+            TimestampKey = record.TimestampKey,
+            ContentKey = record.ContentKey,
+            ContentType = record.ContentType.ToString(),
+            SiteId = record.SiteId,
+            Hash = record.Hash,
+            FileName = record.FileName,
+            TimestampUtc = ToDb(record.TimestampUtc)!,
+            Source = record.Source,
+            ResolvedAtUtc = ToDb(record.ResolvedAtUtc)!,
+        };
+
+        private static ResolvedTimestampRecord ToResolvedTimestampRecord(ResolvedTimestampRow row) => new()
+        {
+            TimestampKey = row.TimestampKey,
+            ContentKey = row.ContentKey,
+            ContentType = Enum.TryParse(row.ContentType, ignoreCase: true, out ContentType type)
+                ? type
+                : ContentType.Map,
+            SiteId = row.SiteId,
+            Hash = row.Hash,
+            FileName = row.FileName,
+            TimestampUtc = FromDb(row.TimestampUtc) ?? DateTime.MinValue,
+            Source = row.Source,
+            ResolvedAtUtc = FromDb(row.ResolvedAtUtc) ?? DateTime.MinValue,
+        };
+
+        private static ContentOverrideRow ToContentOverrideRow(ContentOverride contentOverride) => new()
+        {
+            ContentKey = contentOverride.ContentKey,
+            ContentType = contentOverride.ContentType.ToString(),
+            SiteId = contentOverride.SiteId,
+            Title = contentOverride.Title,
+            Mapper = contentOverride.Mapper,
+            UpdatedAtUtc = ToDb(contentOverride.UpdatedAtUtc)!,
+        };
+
+        private static ContentOverride ToContentOverride(ContentOverrideRow row) => new()
+        {
+            ContentKey = row.ContentKey,
+            ContentType = Enum.TryParse(row.ContentType, ignoreCase: true, out ContentType type)
+                ? type
+                : ContentType.Map,
+            SiteId = row.SiteId,
+            Title = row.Title,
+            Mapper = row.Mapper,
+            UpdatedAtUtc = FromDb(row.UpdatedAtUtc) ?? DateTime.MinValue,
+        };
+
         private static ContentMetadataRow ToContentMetadataRow(ContentMetadataSnapshot snapshot) => new()
         {
             ContentKey = snapshot.ContentKey,
@@ -1389,6 +1483,46 @@ namespace SRTimestampLib
             public string ChangedAtUtc { get; set; } = "";
             [Column("reason")]
             public string? Reason { get; set; }
+        }
+
+        [Table("resolved_timestamps")]
+        private sealed class ResolvedTimestampRow
+        {
+            [PrimaryKey, Column("timestamp_key")]
+            public string TimestampKey { get; set; } = "";
+            [Column("content_key")]
+            public string ContentKey { get; set; } = "";
+            [Column("content_type")]
+            public string ContentType { get; set; } = "";
+            [Column("site_id")]
+            public int SiteId { get; set; }
+            [Column("site_hash")]
+            public string? Hash { get; set; }
+            [Column("file_name")]
+            public string? FileName { get; set; }
+            [Column("timestamp_utc")]
+            public string TimestampUtc { get; set; } = "";
+            [Column("source")]
+            public string Source { get; set; } = "";
+            [Column("resolved_at_utc")]
+            public string ResolvedAtUtc { get; set; } = "";
+        }
+
+        [Table("content_overrides")]
+        private sealed class ContentOverrideRow
+        {
+            [PrimaryKey, Column("content_key")]
+            public string ContentKey { get; set; } = "";
+            [Column("content_type")]
+            public string ContentType { get; set; } = "";
+            [Column("site_id")]
+            public int SiteId { get; set; }
+            [Column("title")]
+            public string? Title { get; set; }
+            [Column("mapper")]
+            public string? Mapper { get; set; }
+            [Column("updated_at_utc")]
+            public string UpdatedAtUtc { get; set; } = "";
         }
 
         [Table("content_metadata")]

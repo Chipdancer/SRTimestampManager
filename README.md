@@ -9,13 +9,14 @@ srm download [directory] [options]     # download beatmaps, stages, avatars, or 
 srm cdn install [directory] [options]  # install missing CDN versions into a live library
 srm cdn mirror <directory> [options]   # mirror the CDN archive tree
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
-srm fix [directory]                    # apply saved timestamp corrections
+srm fix [directory] [--fix-song-names] # apply saved timestamp corrections
 srm gen                                # generate sr_timestamp_mapping.json
 srm fake-times [directory]             # assign ordered timestamps from beatmap IDs
 srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
 srm report mapper [selector]           # show cached mapper history or refresh it
 srm report summary [directory]         # list removed, republished, and never-on-site maps
+srm override <type>:<id> [options]     # replace cached API title or mapper text
 srm help [command]                     # show general or command-specific help
 srm --version
 ```
@@ -176,6 +177,19 @@ Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh
 the shared cache; without a selector the command lists cached mappers and their star/hot
 flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
 
+### Metadata overrides
+
+Use `srm override` when the site title or mapper name is wrong for one item. The original
+API value stays in the cache, so `--clear` restores it. Overrides are applied wherever
+cached API metadata is read, including downloads, reports, and song-name repair.
+
+```text
+srm override <type>:<id> --title "Correct Title"
+srm override <type>:<id> --mapper "Correct Mapper"
+srm override <type>:<id> --title "Correct Title" --mapper "Correct Mapper"
+srm override <type>:<id> --clear
+```
+
 ### Maintenance
 
 | Option | Behavior |
@@ -234,8 +248,10 @@ Applicable markers are combined into one suffix, e.g. `(REMOVED 12308 AUTOMAPPER
 `(REMOVED DRAFT 12308 v3)`, or `(UNPUBLISHED DRAFT 12308 v3 AUTOMAPPER BEAT SABER CONVERT)`.
 Marker keywords are uppercase. Existing known markers are removed before the combined marker
 is added, so duplicate or mixed-case markers are collapsed to one canonical suffix. The base
-title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the
-existing SynthDB title. Beat Saber Convert and Automapper markers use current, cached API,
+title comes from API metadata (including an `srm override`), then `Name` in the local
+`beatmap.meta.json`, then the existing SynthDB title. API metadata is checked first because
+a rescan can leave a placeholder or `.ogg`-derived title in SynthDB. Beat Saber Convert and
+Automapper markers use current, cached API,
 or existing marker state; once a source confirms either flag, a sparse fallback response
 cannot clear it. The marker cache is replaced to reflect the current marker set. Maps
 without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache` rows whose
@@ -442,13 +458,21 @@ the Synth Riders content directory and updates the Synth Riders database. Both t
 filesystem timestamps and the database entries are updated.
 
 ```text
-srm fix [directory] [--synth-password <value>|--synth-password-file <path>]
+srm fix [directory] [--fix-song-names] [--synth-password <value>|--synth-password-file <path>]
 ```
+
+`--fix-song-names` repairs SynthDB `song_name` values after a full rescan in Synth
+Riders resets them to `.synth` filenames. It updates the existing rows instead of
+rebuilding the table. Known API titles (including a local `srm override`) win; when the
+API cache has no entry, an encrypted `beatmap.meta.json` title is used if a password is
+supplied. Tracks that still cannot be validated are listed in verbose output. Missing
+files are not deleted by this mode.
 
 Example:
 
 ```powershell
 srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
+srm fix --fix-song-names --synth-password-file .\synth-password.txt
 ```
 
 ## Generate mapping (`srm gen`)

@@ -13,6 +13,9 @@ namespace SRTimestampLib.Models
     {
         public DateTime? DesiredTimestampUtc { get; set; }
         public string DesiredTimestampSource { get; set; } = TimestampSources.None;
+        public DateTime? ResolvedTimestampUtc { get; set; }
+        public string? ResolvedTimestampSource { get; set; }
+        public DateTime? ResolvedTimestampAtUtc { get; set; }
         public DateTime? SitePublishedAtUtc { get; set; }
         public DateTime? SiteUpdatedAtUtc { get; set; }
         public DateTime? SiteCreatedAtUtc { get; set; }

@@ -1448,6 +1448,13 @@ Current desktop behavior:
   `%APPDATA%/SynthRiderzManager/api-cache.sqlite`.
 - Installed maps and content files live per installation in
   `<ContentRoot>/SynthRiderzManager/library.sqlite`.
+- Resolved timestamps are stored once per content key, hash, and filename. The first
+  accepted value is reused on later runs, so a later API or CDN change cannot move an
+  installed file's timestamp.
+- Local metadata overrides replace a cached API title or mapper name for one content item.
+  The original API value stays in the cache; `srm override --clear` restores it. Overrides
+  are applied whenever cached API metadata is read, so downloads, reports, and song-name
+  repair see the same text.
 - Old `<persistent>/SRQD_api_cache.db`, `<persistent>/SRQD_local.db`, and
   `<persistent>/libraries/<content-dir-hash>/SRQD_local.db` files are migrated on first
   load. Old manager-root state is also read once.
@@ -1465,13 +1472,19 @@ preserves existing data.
   `CustomSongs`.
 - Song markers use current or cached API state, including confirmed Automapper and Beat
   Saber Convert markers recovered from an existing SynthDB song name.
+- Song names prefer API metadata, including a local override, then the archive's
+  `beatmap.meta.json` name, then the existing SynthDB title. This prevents a rescan or an
+  archive whose audio file is named `.ogg` from replacing a good title with a placeholder.
+- `srm fix --fix-song-names` updates existing `TracksCache.song_name` rows after an
+  in-game full rescan. It never inserts or deletes rows, and it reports tracks that could
+  not be validated against the API cache.
 - Beat Saber Convert and Automapper are immutable. A confirmed true value is preserved
   when a fallback API omits or reports a sparse false value, so markers do not disappear.
 - Known markers are replaced as a combined uppercase suffix rather than appended
   repeatedly, so duplicate or mixed-case markers collapse to one marker.
 - Maps without a `TracksCache` row are not inserted into SynthDB.
 - Full scans delete `TracksCache` rows whose `file_name` no longer exists in the local
-  content tree.
+  content tree unless the caller disables deletion for a song-name repair run.
 
 ## 9. Network and file safety
 

@@ -777,12 +777,51 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task Srm_OverrideStoresAndClearsMetadata()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "override", "map:42", "--title", "Correct Title", "--mapper", "Correct Mapper",
+            }));
+            Assert.Contains("Saved override", capture.Out);
+
+            var database = new LocalDatabase(new TestLogger());
+            await database.LoadExisting();
+            ContentOverride? contentOverride = database.GetContentOverride(ContentType.Map, 42);
+            Assert.NotNull(contentOverride);
+            Assert.Equal("Correct Title", contentOverride!.Title);
+            Assert.Equal("Correct Mapper", contentOverride.Mapper);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "override", "map:42", "--clear" }));
+            Assert.Contains("Cleared override", capture.Out);
+            var reloaded = new LocalDatabase(new TestLogger());
+            await reloaded.LoadExisting();
+            Assert.Null(reloaded.GetContentOverride(ContentType.Map, 42));
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "override", "not-a-key" }));
+            Assert.Contains("content key", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "override", "map:42", "--title" }));
+            Assert.Contains("needs a value", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "override", "--help" }));
+            Assert.Contains("srm override", capture.Out);
+        }
+
+        [Fact]
         public async Task SRTimestampFixer_HelpInvalidArgumentsAndEmptyLibrary()
         {
             using var capture = new ConsoleCapture();
 
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--help" });
             Assert.Contains("srm fix", capture.Out);
+            Assert.Contains("--fix-song-names", capture.Out);
 
             capture.Clear();
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--unknown" });

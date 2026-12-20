@@ -239,12 +239,13 @@ namespace SRCustomLib
                     }
 
                     TimestampState timestampState = TimestampSelector.FromContentItem(item, DateTime.UtcNow);
-                    DateTime? selectedTimestamp = TimestampSelector.Select(
-                        timestampState,
-                        localMappingUtc: null,
-                        synthDbTimestampUtc: null,
-                        archive: null,
-                        contentId: item.id);
+                    DateTime? selectedTimestamp = TimestampResolver.Resolve(
+                        _database,
+                        type,
+                        item.id,
+                        item.hash,
+                        finalPath,
+                        timestampState);
                     if (selectedTimestamp.HasValue &&
                         FileUtils.TrySetDateModifiedUtcIfDifferent(
                             finalPath,
@@ -368,12 +369,13 @@ namespace SRCustomLib
 
                     TimestampState timestampState =
                         TimestampSelector.FromContentItem(item, DateTime.UtcNow);
-                    DateTime? selectedTimestamp = TimestampSelector.Select(
-                        timestampState,
-                        localMappingUtc: null,
-                        synthDbTimestampUtc: null,
-                        archive: null,
-                        contentId: item.id);
+                    DateTime? selectedTimestamp = TimestampResolver.Resolve(
+                        _database,
+                        type,
+                        item.id,
+                        item.hash,
+                        file.FilePath,
+                        timestampState);
                     if (selectedTimestamp.HasValue &&
                         FileUtils.TrySetDateModifiedUtcIfDifferent(
                             file.FilePath,

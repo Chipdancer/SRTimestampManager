@@ -7,6 +7,8 @@ namespace SRTimestampLib.Models
 {
     public class MapItem : ContentItem
     {
+        public MapItem Clone() => (MapItem)MemberwiseClone();
+
         public string? title { get; set; }
         public bool beat_saber_convert { get; set; }
         public bool automapper { get; set; }

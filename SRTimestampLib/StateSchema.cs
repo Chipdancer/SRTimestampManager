@@ -15,8 +15,9 @@ namespace SRTimestampLib
         /// 4: content metadata snapshots, timestamp provenance, and map version history.
         /// 5: full site metadata JSON in content_metadata.
         /// 6: cached MD5, length, and file modification time for content files.
+        /// 7: immutable resolved timestamps and local API metadata overrides.
         /// </summary>
-        public const int CurrentVersion = 6;
+        public const int CurrentVersion = 7;
 
         public static int Migrate(int storedVersion) =>
             storedVersion < CurrentVersion ? CurrentVersion : storedVersion;

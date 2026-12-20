@@ -74,6 +74,12 @@ namespace SRTimestampLib
         [JsonProperty]
         private List<ContentMetadataSnapshot> contentMetadata = new();
 
+        [JsonProperty]
+        private List<ResolvedTimestampRecord> resolvedTimestamps = new();
+
+        [JsonProperty]
+        private List<ContentOverride> contentOverrides = new();
+
         public ApiCache(ISRLogHandler logger, string? path = null)
         {
             _logger = logger;
@@ -90,8 +96,13 @@ namespace SRTimestampLib
         {
             lock (_sync)
             {
-                return contentMetadata.FirstOrDefault(snapshot =>
-                    string.Equals(snapshot.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+                ContentMetadataSnapshot? snapshot = contentMetadata.FirstOrDefault(candidate =>
+                    string.Equals(candidate.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+                return snapshot == null
+                    ? null
+                    : ApplyOverride(snapshot, GetContentOverrideUnsafe(
+                        snapshot.ContentType,
+                        snapshot.SiteId));
             }
         }
 
@@ -99,8 +110,159 @@ namespace SRTimestampLib
         {
             lock (_sync)
             {
-                return new List<ContentMetadataSnapshot>(contentMetadata);
+                return contentMetadata
+                    .Select(snapshot => ApplyOverride(snapshot, GetContentOverrideUnsafe(
+                        snapshot.ContentType,
+                        snapshot.SiteId)))
+                    .ToList();
             }
+        }
+
+        public ResolvedTimestampRecord? GetResolvedTimestamp(string timestampKey)
+        {
+            if (string.IsNullOrWhiteSpace(timestampKey))
+            {
+                return null;
+            }
+
+            lock (_sync)
+            {
+                return resolvedTimestamps.FirstOrDefault(record =>
+                    string.Equals(record.TimestampKey, timestampKey, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        public List<ResolvedTimestampRecord> GetResolvedTimestampsCopy()
+        {
+            lock (_sync)
+            {
+                return new List<ResolvedTimestampRecord>(resolvedTimestamps);
+            }
+        }
+
+        /// <summary>
+        /// Stores the first resolved timestamp for a file. Existing records are immutable.
+        /// </summary>
+        public bool RecordResolvedTimestamp(ResolvedTimestampRecord record)
+        {
+            if (string.IsNullOrWhiteSpace(record.TimestampKey) ||
+                record.TimestampUtc == default)
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                if (resolvedTimestamps.Any(existing =>
+                        string.Equals(
+                            existing.TimestampKey,
+                            record.TimestampKey,
+                            StringComparison.OrdinalIgnoreCase)))
+                {
+                    return false;
+                }
+
+                resolvedTimestamps.Add(record);
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public ContentOverride? GetContentOverride(ContentType type, int siteId)
+        {
+            lock (_sync)
+            {
+                return GetContentOverrideUnsafe(type, siteId);
+            }
+        }
+
+        public List<ContentOverride> GetContentOverridesCopy()
+        {
+            lock (_sync)
+            {
+                return new List<ContentOverride>(contentOverrides);
+            }
+        }
+
+        public bool SetContentOverride(ContentOverride contentOverride)
+        {
+            if (contentOverride.SiteId <= 0 ||
+                (string.IsNullOrWhiteSpace(contentOverride.Title) &&
+                 string.IsNullOrWhiteSpace(contentOverride.Mapper)))
+            {
+                return false;
+            }
+
+            string contentKey = DownloadPolicy.FormatContentKey(
+                contentOverride.ContentType,
+                contentOverride.SiteId);
+            contentOverride.ContentKey = contentKey;
+            contentOverride.UpdatedAtUtc = DateTime.UtcNow;
+            lock (_sync)
+            {
+                ContentOverride? existing = contentOverrides.FirstOrDefault(candidate =>
+                    string.Equals(candidate.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    contentOverrides.Add(contentOverride);
+                }
+                else
+                {
+                    existing.Title = contentOverride.Title ?? existing.Title;
+                    existing.Mapper = contentOverride.Mapper ?? existing.Mapper;
+                    existing.UpdatedAtUtc = contentOverride.UpdatedAtUtc;
+                }
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public bool ClearContentOverride(ContentType type, int siteId)
+        {
+            string contentKey = DownloadPolicy.FormatContentKey(type, siteId);
+            lock (_sync)
+            {
+                int removed = contentOverrides.RemoveAll(candidate =>
+                    string.Equals(candidate.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+                if (removed > 0)
+                {
+                    MarkDirty();
+                }
+                return removed > 0;
+            }
+        }
+
+        private ContentOverride? GetContentOverrideUnsafe(ContentType type, int siteId)
+        {
+            if (siteId <= 0)
+            {
+                return null;
+            }
+
+            string contentKey = DownloadPolicy.FormatContentKey(type, siteId);
+            return contentOverrides.FirstOrDefault(candidate =>
+                string.Equals(candidate.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static ContentMetadataSnapshot ApplyOverride(
+            ContentMetadataSnapshot snapshot,
+            ContentOverride? contentOverride)
+        {
+            ContentMetadataSnapshot copy = snapshot.Clone();
+            if (contentOverride == null)
+            {
+                return copy;
+            }
+
+            if (!string.IsNullOrWhiteSpace(contentOverride.Title))
+            {
+                copy.Title = contentOverride.Title;
+            }
+            if (!string.IsNullOrWhiteSpace(contentOverride.Mapper))
+            {
+                copy.Mapper = contentOverride.Mapper;
+            }
+            return copy;
         }
 
         public bool RecordContentMetadata(ContentMetadataSnapshot snapshot)
@@ -817,6 +979,8 @@ namespace SRTimestampLib
                             MapperHistory = new List<MapperSnapshot>(mapperHistory),
                             RemovedContent = new List<ContentTombstone>(removedContent),
                             ContentMetadata = new List<ContentMetadataSnapshot>(contentMetadata),
+                            ResolvedTimestamps = new List<ResolvedTimestampRecord>(resolvedTimestamps),
+                            ContentOverrides = new List<ContentOverride>(contentOverrides),
                         },
                         _logger);
                     if (writeSucceeded && _dirtyVersion == dirtyVersion)
@@ -851,6 +1015,8 @@ namespace SRTimestampLib
             mapperHistory = new(snapshot.MapperHistory);
             removedContent = new(snapshot.RemovedContent);
             contentMetadata = new(snapshot.ContentMetadata);
+            resolvedTimestamps = new(snapshot.ResolvedTimestamps);
+            contentOverrides = new(snapshot.ContentOverrides);
         }
 
         private void ApplyLoadedCache(ApiCache loaded)
@@ -868,6 +1034,8 @@ namespace SRTimestampLib
                 MapperHistory = loaded.mapperHistory ?? new List<MapperSnapshot>(),
                 RemovedContent = loaded.removedContent ?? new List<ContentTombstone>(),
                 ContentMetadata = loaded.contentMetadata ?? new List<ContentMetadataSnapshot>(),
+                ResolvedTimestamps = loaded.resolvedTimestamps ?? new List<ResolvedTimestampRecord>(),
+                ContentOverrides = loaded.contentOverrides ?? new List<ContentOverride>(),
             });
         }
 

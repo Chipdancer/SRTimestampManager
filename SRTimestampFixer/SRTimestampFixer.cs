@@ -24,6 +24,12 @@ namespace SRTimestampFixer
                 return;
             }
 
+            bool fixSongNames = args.Any(arg =>
+                arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase));
+            args = args
+                .Where(arg => !arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
             if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
             {
                 Console.Error.WriteLine("Invalid arguments.");
@@ -66,6 +72,13 @@ namespace SRTimestampFixer
 
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
             await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
+
+            if (fixSongNames)
+            {
+                await customFileManager.FixSynthDBSongNames(
+                    customFileManager.GetCachedApiMapMetadataFromCache(),
+                    cancellation.Token);
+            }
         }
 
         private static bool IsHelpOption(string arg) =>
@@ -76,11 +89,14 @@ namespace SRTimestampFixer
         {
             Console.WriteLine("srm fix - apply saved timestamp corrections to local custom songs.");
             Console.WriteLine();
-            Console.WriteLine("Usage: srm fix [SynthRidersUC-directory] [--synth-password <value>|--synth-password-file <path>]");
+            Console.WriteLine("Usage: srm fix [SynthRidersUC-directory] [--fix-song-names] [--synth-password <value>|--synth-password-file <path>]");
             Console.WriteLine("       srm fix --help | -h");
             Console.WriteLine();
             Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
             Console.WriteLine("The tool updates .synth file timestamps and the Synth Riders database.");
+            Console.WriteLine("--fix-song-names repairs SynthDB song names from API cache data (or from");
+            Console.WriteLine("encrypted beatmap metadata when a password is supplied) and reports tracks");
+            Console.WriteLine("that could not be validated against the API.");
         }
     }
 #endif

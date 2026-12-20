@@ -221,6 +221,32 @@ namespace SRTimestampLib
         public bool RecordContentMetadata(ContentMetadataSnapshot snapshot) =>
             _apiCache.RecordContentMetadata(snapshot);
 
+        public ResolvedTimestampRecord? GetResolvedTimestamp(
+            ContentType type,
+            int siteId,
+            string? hash,
+            string? fileName) =>
+            _apiCache.GetResolvedTimestamp(
+                ResolvedTimestampRecord.CreateKey(type, siteId, hash, fileName) ?? "");
+
+        public List<ResolvedTimestampRecord> GetResolvedTimestampsCopy() =>
+            _apiCache.GetResolvedTimestampsCopy();
+
+        public bool RecordResolvedTimestamp(ResolvedTimestampRecord record) =>
+            _apiCache.RecordResolvedTimestamp(record);
+
+        public ContentOverride? GetContentOverride(ContentType type, int siteId) =>
+            _apiCache.GetContentOverride(type, siteId);
+
+        public List<ContentOverride> GetContentOverridesCopy() =>
+            _apiCache.GetContentOverridesCopy();
+
+        public bool SetContentOverride(ContentOverride contentOverride) =>
+            _apiCache.SetContentOverride(contentOverride);
+
+        public bool ClearContentOverride(ContentType type, int siteId) =>
+            _apiCache.ClearContentOverride(type, siteId);
+
         public bool RecordCdnMetadata(
             ContentType contentType,
             int siteId,

@@ -76,6 +76,8 @@ internal static class Program
                 return await CdnCommand.RunAsync(commandArgs);
             case "report":
                 return await ReportCommand.RunAsync(commandArgs);
+            case "override":
+                return await OverrideCommand.RunAsync(commandArgs);
             default:
                 Console.Error.WriteLine($"Unknown command: {args[0]}");
                 Console.Error.WriteLine("Run 'srm --help' for the command list.");
@@ -115,7 +117,8 @@ internal static class Program
         arg.Equals("policy", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("content", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("cdn", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("report", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("report", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("override", StringComparison.OrdinalIgnoreCase);
 
     private static async Task<int> RunHelpAsync(string[] args)
     {
@@ -167,7 +170,8 @@ internal static class Program
         Console.WriteLine("    content recheck <type>:<id>        Clear a removed tombstone and check one item again.");
         Console.WriteLine();
         Console.WriteLine("  Timestamps");
-        Console.WriteLine("    fix [directory]                    Apply saved timestamp corrections.");
+        Console.WriteLine("    fix [directory] [--fix-song-names] Apply saved timestamp corrections.");
+        Console.WriteLine("                                       --fix-song-names repairs SynthDB song names.");
         Console.WriteLine("    gen                                Generate sr_timestamp_mapping.json.");
         Console.WriteLine("    fake-times [directory]             Assign ordered fake timestamps from map IDs.");
         Console.WriteLine();
@@ -183,6 +187,9 @@ internal static class Program
         Console.WriteLine("    report <type>:<id>                 Show site version, votes, and local files.");
         Console.WriteLine("    report mapper [selector]           Show cached mapper history or refresh it.");
         Console.WriteLine("    report summary [directory]         List removed maps and maps never on the site.");
+        Console.WriteLine();
+        Console.WriteLine("  Metadata");
+        Console.WriteLine("    override <type>:<id> [options]     Replace API title or mapper text locally.");
         Console.WriteLine();
         Console.WriteLine("Common options");
         Console.WriteLine("  --help, -h    Show help. Use after a command for command-specific options.");

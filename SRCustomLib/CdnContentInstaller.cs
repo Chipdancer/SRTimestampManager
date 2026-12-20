@@ -263,9 +263,13 @@ namespace SRCustomLib
             TimestampState timestampState = item != null
                 ? TimestampSelector.FromContentItem(item, DateTime.UtcNow)
                 : new TimestampState();
-            DateTime? selectedTimestamp = TimestampSelector.Select(
-                timestampState,
-                contentId: file.ContentId);
+            DateTime? selectedTimestamp = TimestampResolver.Resolve(
+                _files.db,
+                file.ContentType,
+                file.ContentId,
+                item?.hash,
+                path,
+                timestampState);
             if (selectedTimestamp.HasValue &&
                 FileUtils.TrySetDateModifiedUtcIfDifferent(
                     path,

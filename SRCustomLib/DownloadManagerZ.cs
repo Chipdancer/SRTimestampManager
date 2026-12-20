@@ -2057,12 +2057,14 @@ namespace SRCustomLib
                     archiveInfo,
                     timestampState.SiteUploadedAtUtc,
                     removedFromSite: map == null);
-                DateTime? fileTimestampUtc = TimestampSelector.Select(
+                DateTime? fileTimestampUtc = TimestampResolver.Resolve(
+                    customFileManager.db,
+                    ContentType.Map,
+                    map?.id ?? 0,
+                    map?.hash,
+                    finalPath,
                     timestampState,
-                    localMappingUtc: null,
-                    synthDbTimestampUtc: null,
-                    archive: archiveTimestamp,
-                    contentId: map?.id ?? 0);
+                    archive: archiveTimestamp);
 
                 if (fileTimestampUtc.HasValue)
                 {

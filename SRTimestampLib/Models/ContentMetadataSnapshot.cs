@@ -50,6 +50,47 @@ namespace SRTimestampLib.Models
         public DateTime FetchedAtUtc { get; set; }
         public string? MetadataJson { get; set; }
 
+        public ContentMetadataSnapshot Clone() =>
+            (ContentMetadataSnapshot)MemberwiseClone();
+
+        public MapItem ToMapItem() => new()
+        {
+            id = SiteId,
+            version = SiteVersion,
+            hash = SiteHash,
+            filename = Filename,
+            filename_original = FilenameOriginal,
+            title = Title,
+            name = Name,
+            artist = Artist,
+            mapper = Mapper,
+            duration = Duration,
+            difficulties = string.IsNullOrWhiteSpace(Difficulties)
+                ? null
+                : Difficulties.Split(',', StringSplitOptions.RemoveEmptyEntries),
+            description = Description,
+            youtube_url = YoutubeUrl,
+            cover_url = CoverUrl,
+            cover_version = CoverVersion,
+            download_count = DownloadCount,
+            upvote_count = UpvoteCount,
+            downvote_count = DownvoteCount,
+            vote_diff = VoteDiff,
+            score = Score,
+            rating = Rating,
+            user = UserId > 0
+                ? new User { id = UserId, username = Username }
+                : null,
+            published = Published,
+            is_draft = IsDraft,
+            beat_saber_convert = BeatSaberConvert,
+            automapper = Automapper,
+            published_at = PublishedAtUtc?.ToString("O"),
+            updated_at = UpdatedAtUtc?.ToString("O"),
+            created_at = CreatedAtUtc?.ToString("O"),
+            uploaded_at = UploadedAtUtc?.ToString("O"),
+        };
+
         public static ContentMetadataSnapshot FromContentItem(
             ContentItem item,
             ContentType type,
