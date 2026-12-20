@@ -69,7 +69,9 @@ namespace SRCustomLib
             int timeoutSec = 60,
             bool bypassPolicy = false,
             bool recheckRemoved = false,
-            bool updateExistingTimestamps = false)
+            bool updateExistingTimestamps = false,
+            int? startId = null,
+            int? endId = null)
         {
             if (type == ContentType.Map)
             {
@@ -99,6 +101,11 @@ namespace SRCustomLib
             {
                 return new ContentDownloadResult(false, 0, 0, 1, 0, 0, 0);
             }
+
+            items = items
+                .Where(item => !startId.HasValue || item.id >= startId.Value)
+                .Where(item => !endId.HasValue || item.id <= endId.Value)
+                .ToList();
 
             if (recheckRemoved)
             {
@@ -256,8 +263,12 @@ namespace SRCustomLib
                             : TimestampStates.Tracked;
                     }
 
-                    string? sha256 = await FileUtils.ComputeSha256HexAsync(finalPath);
+                    (string? sha256, string? md5) =
+                        await FileUtils.ComputeFileHashesAsync(finalPath, cancellationToken);
                     long length = File.Exists(finalPath) ? new FileInfo(finalPath).Length : 0;
+                    long lastWriteTimeUtcTicks = File.Exists(finalPath)
+                        ? File.GetLastWriteTimeUtc(finalPath).Ticks
+                        : 0;
                     var existingFiles = _database?.GetContentFilesCopy(type, item.id)
                         ?? new List<ContentFileRecord>();
                     bool isPrimary = !existingFiles.Any(file =>
@@ -276,7 +287,9 @@ namespace SRCustomLib
                         ContentId = item.id,
                         FilePath = finalPath,
                         Sha256 = sha256 ?? "",
+                        Md5 = md5 ?? "",
                         Length = length,
+                        LastWriteTimeUtcTicks = lastWriteTimeUtcTicks,
                         Status = "installed",
                         IsPrimary = isPrimary,
                         FirstSeenAtUtc = DateTime.UtcNow,

@@ -331,6 +331,35 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_RecordsMd5LengthAndFileWriteTime()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"published":true,"filename_original":"stage-nine.stage","download_url":"/api/models/stages/9/download"}]
+                """);
+            server.Enqueue(200, "stage payload");
+            var database = new LocalDatabase(_logger);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 9));
+            Assert.Equal("ea95ebf131ebfc58874335112cfa5679", record.Md5);
+            Assert.Equal(13, record.Length);
+            Assert.Equal(File.GetLastWriteTimeUtc(record.FilePath).Ticks, record.LastWriteTimeUtcTicks);
+            Assert.Equal(record.Md5, database.GetCachedContentFileMd5(record.FilePath));
+        }
+
+        [Fact]
         public async Task DownloadAsync_UpdateExistingTimestampsRefreshesInstalledStage()
         {
             Directory.CreateDirectory(FileUtils.CustomStagesPath);

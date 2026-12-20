@@ -15,7 +15,9 @@ namespace SRTimestampLib.Models
         public int ContentId { get; set; }
         public string FilePath { get; set; } = "";
         public string Sha256 { get; set; } = "";
+        public string Md5 { get; set; } = "";
         public long Length { get; set; }
+        public long LastWriteTimeUtcTicks { get; set; }
         public string Status { get; set; } = "installed";
         public bool IsPrimary { get; set; }
         public DateTime FirstSeenAtUtc { get; set; }

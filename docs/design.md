@@ -75,8 +75,8 @@ live in `docs/testing.md`.
 | D61 | Manager databases use normalized tables linked by content keys and indexed site IDs | Fixed |
 | D62 | Timestamp provenance is recorded and reported per file | Fixed |
 | D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
-| D64 | CDN archive downloads read the public bucket listing, not the API | Fixed |
-| D65 | CDN install mode uses the API to route missing archives into the live library | Fixed |
+| D64 | CDN archives use the bucket listing for maps and stages, and the API for avatars and playlists | Fixed |
+| D65 | CDN install routes maps into archive folders and non-map content into its live folders | Fixed |
 
 ## Implementation status
 
@@ -155,8 +155,8 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D61 | Relational manager data model | Implemented | `SqliteDatabaseStore`, `SqliteSchemaTests`; normalized tables, keys, indexes, and old JSON-state migration |
 | D62 | Timestamp provenance, metadata snapshots, and version history | Implemented | `TimestampState`, `ContentMetadataSnapshot`, `map_versions`, `srm report` |
 | D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
-| D64 | CDN archive mirror | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `srm cdn`, `CdnArchiveTests` |
-| D65 | CDN live-library install | Implemented | `CdnMapStatusProvider`, `CdnRepositoryInstaller`, `srm cdn install`, `CdnRepositoryInstallerTests` |
+| D64 | CDN archive mirror and content coverage | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `ApiContentArchiver`, `CdnStatusProvider`, `srm cdn`, `CdnArchiveTests` |
+| D65 | CDN live-library install | Implemented | `CdnRepositoryInstaller`, `CdnContentInstaller`, `ContentDownloadManager`, `srm cdn install`, installer tests |
 
 ## 1. Product and CLI
 
@@ -730,7 +730,8 @@ content_files
   PRIMARY KEY(content_key, file_path)
   vote_identity_id (indexed), file_role
   content_type, content_id (composite index)
-  sha256, length, status, is_primary
+  sha256, md5, length, last_write_time_utc_ticks
+  status, is_primary
   first_seen_at_utc, last_seen_at_utc
   timestamp_json  -- full provenance record
 ```
@@ -848,46 +849,73 @@ Avatars and playlists have no approved SynthDB table. Their timestamps stay in t
 content-file record and are reported without a SynthDB target. `--refresh-timestamps`
 refreshes installed content files and then writes the stage rows.
 
-### D64 — CDN archive downloads
+### D64 — CDN archive sources and mirror
 
-`srm cdn` is a backup path, separate from the normal install path. It reads the public
-S3-compatible listing at `https://cdn.synthriderz.com/synthriderz/` with
-`list-type=2&prefix=beatmaps/` and continuation tokens. It does not require a filename
-first. Both mirror and install modes use the Synthriderz API to apply the default
-published-map filter; mirror mode still writes only the archive tree.
+`srm cdn` is a backup path, separate from the normal install path. `--type` selects
+`maps`, `stages`, `avatars`, or `playlists`; maps are the default. The public CDN is an
+S3-compatible bucket at `https://cdn.synthriderz.com/synthriderz/`. Its listable top-level
+prefixes are `beatmaps/`, `models/stages/`, and `events/`. There are no
+`models/avatars/` or `playlists/` objects, so avatars and playlists come from the
+Synthriderz API instead.
 
-The command keeps the highest `MapVersionHelper.GetVersionNumber` per map ID by default,
-with the listing's `LastModified` and filename as tie-breakers. `--all-versions` keeps every
-listed `.synth` object, including superseded versions. Files preserve the bucket layout:
+| Type | Source | Bucket prefix or API |
+| --- | --- | --- |
+| Map | CDN | `beatmaps/` |
+| Stage | CDN | `models/stages/` |
+| Avatar | API | `/api/models/avatars` |
+| Playlist | API | `/api/playlists` |
+
+The stage download endpoint redirects to `r2.synthriderz.com/stages/<uuid>.stage`, but the
+older CDN stage objects remain listable. Stage CDN filenames use `.stage`, `.stagequest`,
+`.spinstage`, and `.spinstagequest`.
+
+`CdnCatalog` reads the bucket with `list-type=2`, the type prefix, and continuation tokens.
+It accepts only `<prefix>/<id>/<filename>` keys with a positive ID, an allowed extension,
+and a safe filename. `CdnContentFile` carries the content type, ID, key, size, ETag, and
+modification time. `ApiContentArchiver` builds the equivalent archive tree for avatars and
+playlists from the API collection and each item's `download_url`.
+
+For maps, the default selection keeps the highest `MapVersionHelper.GetVersionNumber` per
+map ID, with `LastModified` and filename as tie-breakers. For stages, it keeps every
+platform variant whose filename has the highest version. `--all-versions` keeps every
+listed CDN version for maps and stages. The API types expose only the current item.
+
+Files preserve the source layout:
 
 ```text
 <output>/beatmaps/<map-id>/<filename>
+<output>/models/stages/<stage-id>/<filename>
+<output>/models/avatars/<avatar-id>/<filename>
+<output>/playlists/<playlist-id>/<filename>
 ```
 
-`--ids <start>[-<end>]` restricts the range. `--dry-run` reports map, file, and byte totals
+`--ids <start>[-<end>]` restricts the range. `--dry-run` reports item, file, and byte totals
 without writing. `--include-drafts` and `--include-unpublished` widen the API selection in
-both modes. Published and removed maps are included by default. `CdnMapStatusProvider`
-checks each distinct map ID in batches of 10; a transport error is `Unknown`, so that map
-is skipped and the run reports failure. The mirror never deletes files that disappear from
-the listing or prunes older versions.
+both modes. Published and removed items are included by default. `CdnStatusProvider`
+checks each distinct ID in batches of 10. Maps use the map availability cache; other types
+use their item endpoints. A transport error is `Unknown`, so that item is skipped and the
+run reports failure. The mirror never deletes files that disappear from the source or
+prunes older versions.
 
-Downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
+CDN downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
 match the downloaded length before the file moves into place. `--verify-etag` also checks
-a single-part MD5 ETag. An existing final file with the same size is skipped, so an
-interrupted run resumes without a separate database. `--overwrite` forces a new copy.
+a single-part MD5 ETag. For installed stages, avatars, and playlists, the MD5 is cached in
+`content_files.md5` and reused only while the stored `length` and
+`last_write_time_utc_ticks` still match the file. An existing final file with the same size
+is skipped, so an interrupted run resumes without a separate database. `--overwrite` forces a new copy. API
+downloads use the same partial-file move but have no listing size or ETag, so an existing
+file is skipped by name.
 
-This command writes only the archive tree. It does not add files to `CustomSongs`, change
-SynthDB, or update `library.sqlite`; the normal `srm download` path remains responsible for
-installed content. It reads only the `beatmaps/` prefix and does not mirror stages, avatars,
-or playlists.
+Mirror writes only the archive tree. It does not add files to the live folders, change
+SynthDB, or update `library.sqlite`.
 
 ### D65 — CDN install into the live library
 
-`srm cdn install` connects the CDN listing to the live library. By default it selects
-published maps only and keeps the highest version per map. `--include-drafts` and
+`srm cdn install --type maps` connects the CDN listing to the live library. By default it
+selects published maps only and keeps the highest version per map. `--include-drafts` and
 `--include-unpublished` widen the API selection; `--all-versions` keeps every stored
 version. Removed maps remain eligible so stale library entries can be cleaned up.
-`CdnMapStatusProvider` resolves every CDN map ID against the API:
+`CdnStatusProvider` resolves every CDN map ID against the API:
 
 - HTTP 200 with `is_draft: true` is **Draft**, even when `published` is also true.
 - HTTP 200 with `published: true` and `is_draft: false` is **Published**.
@@ -929,6 +957,13 @@ removed map, `SynthArchiveReader` compares the `synthriderz.meta.json` timestamp
 newest date in the other JSON/BIN entries. A difference greater than one day rejects the
 metadata timestamp and uses the newest other entry. The fallback is recorded on
 `TimestampState.ArchiveMetadataRejected`.
+
+`CdnContentInstaller` handles stage installs from the CDN listing. It writes selected
+platform variants directly to `CustomStages`, reuses existing files by size and optional
+ETag, records `ContentFileRecord` rows in `library.sqlite`, applies `TimestampSelector`
+timestamps, and writes `StagesCache.date_created` when SynthDB is available. Avatars and
+playlists have no CDN listing, so their install path delegates to `ContentDownloadManager`
+and writes to `CustomAvatars` and `CustomPlaylists`.
 
 ### D33 — Storage capability belongs to the root
 

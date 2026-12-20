@@ -99,6 +99,11 @@ namespace SRTimestampLib.Tests
             Assert.Contains("timestamp_state", mapColumns);
             Assert.Contains("desired_timestamp_utc", mapColumns);
 
+            HashSet<string> contentColumns = ReadColumnNames(connection, "content_files");
+            Assert.Contains("sha256", contentColumns);
+            Assert.Contains("md5", contentColumns);
+            Assert.Contains("last_write_time_utc_ticks", contentColumns);
+
             HashSet<string> indexes = ReadNames(connection, "index");
             Assert.Contains("idx_maps_site_id", indexes);
             Assert.Contains("idx_maps_hash", indexes);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using SRTimestampLib;
 using SRTimestampLib.Models;
 
 // Avoid annoying warnings in Unity
@@ -10,7 +11,7 @@ using SRTimestampLib.Models;
 
 namespace SRCustomLib
 {
-    public enum CdnMapPublication
+    public enum CdnPublication
     {
         Published,
         Draft,
@@ -19,78 +20,140 @@ namespace SRCustomLib
         Unknown,
     }
 
-    public sealed record CdnMapStatus(
-        int MapId,
-        CdnMapPublication Publication,
-        MapItem? Map);
-
-    public interface ICdnMapStatusProvider
+    public sealed record CdnContentStatus(
+        int ContentId,
+        CdnPublication Publication,
+        ContentItem? Item)
     {
-        Task<IReadOnlyDictionary<int, CdnMapStatus>> GetStatusesAsync(
-            IReadOnlyCollection<int> mapIds,
+        public int MapId => ContentId;
+        public MapItem? Map => Item as MapItem;
+    }
+
+    public interface ICdnStatusProvider
+    {
+        Task<IReadOnlyDictionary<int, CdnContentStatus>> GetStatusesAsync(
+            ContentType contentType,
+            IReadOnlyCollection<int> contentIds,
             CancellationToken cancellationToken = default);
     }
 
     /// <summary>
-    /// Resolves CDN map IDs against the live Synthriderz API. A 404/410 is a removed
-    /// map; a visible unpublished or draft map is returned with its metadata.
+    /// Resolves CDN content IDs against the live Synthriderz API. Maps use the
+    /// availability cache and item endpoint; stages, avatars, and playlists use their
+    /// bare-array item endpoints. A 404/410 is a removed item.
     /// </summary>
-    public sealed class CdnMapStatusProvider : ICdnMapStatusProvider
+    public sealed class CdnStatusProvider : ICdnStatusProvider
     {
-        private readonly DownloadManagerZ _downloadManager;
+        private const int ParallelLookupLimit = 10;
 
-        public CdnMapStatusProvider(DownloadManagerZ downloadManager)
+        private readonly DownloadManagerZ _downloadManager;
+        private readonly ContentApiSource _contentApiSource;
+        private readonly ISRLogHandler _logger;
+
+        public CdnStatusProvider(
+            DownloadManagerZ downloadManager,
+            ContentApiSource? contentApiSource = null,
+            ISRLogHandler? logger = null)
         {
             _downloadManager = downloadManager;
+            _contentApiSource = contentApiSource ?? new ContentApiSource();
+            _logger = logger ?? new SRLogHandler();
         }
 
-        public async Task<IReadOnlyDictionary<int, CdnMapStatus>> GetStatusesAsync(
-            IReadOnlyCollection<int> mapIds,
+        public async Task<IReadOnlyDictionary<int, CdnContentStatus>> GetStatusesAsync(
+            ContentType contentType,
+            IReadOnlyCollection<int> contentIds,
             CancellationToken cancellationToken = default)
         {
-            int[] ids = mapIds.Where(id => id > 0).Distinct().OrderBy(id => id).ToArray();
-            var statuses = new Dictionary<int, CdnMapStatus>();
+            int[] ids = contentIds.Where(id => id > 0).Distinct().OrderBy(id => id).ToArray();
             if (ids.Length == 0)
             {
-                return statuses;
+                return new Dictionary<int, CdnContentStatus>();
             }
 
+            return contentType == ContentType.Map
+                ? await GetMapStatusesAsync(ids, cancellationToken)
+                : await GetContentStatusesAsync(contentType, ids, cancellationToken);
+        }
+
+        private async Task<IReadOnlyDictionary<int, CdnContentStatus>> GetMapStatusesAsync(
+            IReadOnlyCollection<int> ids,
+            CancellationToken cancellationToken)
+        {
+            var statuses = new Dictionary<int, CdnContentStatus>();
             Dictionary<int, bool?> availability =
                 await _downloadManager.GetMapAvailability(ids, cancellationToken);
             foreach (int id in ids)
             {
                 if (!availability.TryGetValue(id, out bool? available))
                 {
-                    statuses[id] = new CdnMapStatus(id, CdnMapPublication.Unknown, null);
+                    statuses[id] = new CdnContentStatus(id, CdnPublication.Unknown, null);
                     continue;
                 }
                 if (available == false)
                 {
-                    statuses[id] = new CdnMapStatus(id, CdnMapPublication.Removed, null);
+                    statuses[id] = new CdnContentStatus(id, CdnPublication.Removed, null);
                     continue;
                 }
                 if (available != true)
                 {
-                    statuses[id] = new CdnMapStatus(id, CdnMapPublication.Unknown, null);
+                    statuses[id] = new CdnContentStatus(id, CdnPublication.Unknown, null);
                     continue;
                 }
 
                 MapItem? map = await _downloadManager.GetMapById(id, cancellationToken);
-                if (map == null)
-                {
-                    statuses[id] = new CdnMapStatus(id, CdnMapPublication.Unknown, null);
-                    continue;
-                }
-
-                CdnMapPublication publication = map.is_draft
-                    ? CdnMapPublication.Draft
-                    : map.published
-                        ? CdnMapPublication.Published
-                        : CdnMapPublication.Unpublished;
-                statuses[id] = new CdnMapStatus(id, publication, map);
+                statuses[id] = map == null
+                    ? new CdnContentStatus(id, CdnPublication.Unknown, null)
+                    : new CdnContentStatus(id, ToPublication(map), map);
             }
 
             return statuses;
         }
+
+        private async Task<IReadOnlyDictionary<int, CdnContentStatus>> GetContentStatusesAsync(
+            ContentType contentType,
+            IReadOnlyCollection<int> ids,
+            CancellationToken cancellationToken)
+        {
+            var statuses = new Dictionary<int, CdnContentStatus>();
+            int[] idArray = ids.ToArray();
+            for (int offset = 0; offset < idArray.Length; offset += ParallelLookupLimit)
+            {
+                int[] batch = idArray.Skip(offset).Take(ParallelLookupLimit).ToArray();
+                var results = await Task.WhenAll(batch.Select(async id =>
+                    (Id: id, Result: await _contentApiSource.GetItemAsync<ContentItem>(
+                        contentType,
+                        id,
+                        _logger,
+                        cancellationToken))));
+                foreach (var (id, result) in results)
+                {
+                    if (result.NotFound)
+                    {
+                        statuses[id] = new CdnContentStatus(id, CdnPublication.Removed, null);
+                    }
+                    else if (!result.Success || result.Item == null)
+                    {
+                        statuses[id] = new CdnContentStatus(id, CdnPublication.Unknown, null);
+                    }
+                    else
+                    {
+                        statuses[id] = new CdnContentStatus(
+                            id,
+                            ToPublication(result.Item),
+                            result.Item);
+                    }
+                }
+            }
+
+            return statuses;
+        }
+
+        private static CdnPublication ToPublication(ContentItem item) =>
+            item.is_draft
+                ? CdnPublication.Draft
+                : item.published
+                    ? CdnPublication.Published
+                    : CdnPublication.Unpublished;
     }
 }

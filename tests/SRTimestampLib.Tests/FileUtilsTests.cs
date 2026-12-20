@@ -188,6 +188,21 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ComputeFileHashesAsync_ReturnsSha256AndMd5InOnePass()
+        {
+            var path = PathFor("hash-both.txt");
+            await File.WriteAllTextAsync(path, "abc");
+
+            (string? sha256, string? md5) = await FileUtils.ComputeFileHashesAsync(path);
+
+            Assert.Equal(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                sha256);
+            Assert.Equal("900150983cd24fb0d6963f7d28e17f72", md5);
+            Assert.Equal((null, null), await FileUtils.ComputeFileHashesAsync(PathFor("missing.txt")));
+        }
+
+        [Fact]
         public async Task DeleteFile_RemovesTheFile()
         {
             var path = PathFor("delete-me.txt");

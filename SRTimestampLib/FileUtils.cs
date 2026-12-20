@@ -813,6 +813,33 @@ namespace SRTimestampLib
             }
         }
 
+        public static async Task<(string? Sha256, string? Md5)> ComputeFileHashesAsync(
+            string filePath,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                using var sha256 = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+                await using var stream = File.OpenRead(filePath);
+                byte[] buffer = new byte[81920];
+                int bytesRead;
+                while ((bytesRead = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    sha256.AppendData(buffer, 0, bytesRead);
+                    md5.AppendData(buffer, 0, bytesRead);
+                }
+
+                return (
+                    Convert.ToHexString(sha256.GetHashAndReset()).ToLowerInvariant(),
+                    Convert.ToHexString(md5.GetHashAndReset()).ToLowerInvariant());
+            }
+            catch (Exception)
+            {
+                return (null, null);
+            }
+        }
+
         public static bool DeleteFile(string filePath, ISRLogHandler logger)
         {
             try

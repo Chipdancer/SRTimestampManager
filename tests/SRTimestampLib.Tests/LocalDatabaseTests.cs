@@ -284,7 +284,9 @@ namespace SRTimestampLib.Tests
                 ContentId = 77,
                 FilePath = filePath,
                 Sha256 = "old-hash",
+                Md5 = "old-md5",
                 Length = 1,
+                LastWriteTimeUtcTicks = 123,
                 Status = "installed",
                 IsPrimary = true,
                 FirstSeenAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc),
@@ -297,6 +299,8 @@ namespace SRTimestampLib.Tests
             ContentFileRecord record = Assert.Single(
                 loaded.GetContentFilesCopy(ContentType.Stage, 77));
             Assert.Equal("old-hash", record.Sha256);
+            Assert.Equal("old-md5", record.Md5);
+            Assert.Equal(123, record.LastWriteTimeUtcTicks);
             Assert.True(record.IsPrimary);
 
             Assert.True(loaded.RecordContentFile(new ContentFileRecord
@@ -306,7 +310,9 @@ namespace SRTimestampLib.Tests
                 ContentId = 77,
                 FilePath = filePath,
                 Sha256 = "new-hash",
+                Md5 = "new-md5",
                 Length = 13,
+                LastWriteTimeUtcTicks = 456,
                 Status = "modified",
                 IsPrimary = false,
                 FirstSeenAtUtc = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc),
@@ -320,7 +326,9 @@ namespace SRTimestampLib.Tests
             }));
             record = Assert.Single(loaded.GetContentFilesCopy(ContentType.Stage, 77));
             Assert.Equal("new-hash", record.Sha256);
+            Assert.Equal("new-md5", record.Md5);
             Assert.Equal(13, record.Length);
+            Assert.Equal(456, record.LastWriteTimeUtcTicks);
             Assert.Equal("modified", record.Status);
             Assert.False(record.IsPrimary);
             Assert.Equal(TimestampStates.Applied, record.Timestamp?.State);
@@ -399,6 +407,46 @@ namespace SRTimestampLib.Tests
             Assert.Single(
                 _logger.DebugMessages,
                 message => message == "Loading API cache... API cache loaded");
+        }
+
+        [Fact]
+        public async Task ContentFiles_CachedMd5InvalidatesWhenLengthOrWriteTimeChanges()
+        {
+            var database = new LocalDatabase(_logger);
+            string filePath = MapPath("stage-cache.stage");
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            await File.WriteAllTextAsync(filePath, "abc");
+            var info = new FileInfo(filePath);
+            const string md5 = "900150983cd24fb0d6963f7d28e17f72";
+
+            ContentFileRecord Record(long length, long ticks) => new()
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = filePath,
+                Sha256 = "sha",
+                Md5 = md5,
+                Length = length,
+                LastWriteTimeUtcTicks = ticks,
+                Status = "installed",
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            };
+
+            Assert.True(database.RecordContentFile(
+                Record(info.Length, info.LastWriteTimeUtc.Ticks)));
+            Assert.Equal(md5, database.GetCachedContentFileMd5(filePath));
+
+            File.SetLastWriteTimeUtc(filePath, info.LastWriteTimeUtc.AddSeconds(1));
+            Assert.Null(database.GetCachedContentFileMd5(filePath));
+
+            long changedTicks = File.GetLastWriteTimeUtc(filePath).Ticks;
+            Assert.True(database.RecordContentFile(Record(info.Length + 1, changedTicks)));
+            Assert.Null(database.GetCachedContentFileMd5(filePath));
+
+            Assert.True(database.RecordContentFile(Record(info.Length, changedTicks)));
+            Assert.Equal(md5, database.GetCachedContentFileMd5(filePath));
         }
 
         [Fact]

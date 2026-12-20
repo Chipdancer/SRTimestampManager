@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using SRTimestampLib;
+using SRTimestampLib.Models;
 
 // Avoid annoying warnings in Unity
 #nullable enable
@@ -16,18 +17,18 @@ namespace SRCustomLib
 {
     /// <summary>
     /// Downloads every selected object from the public Synthriderz CDN listing. Files keep
-    /// the bucket layout: beatmaps/{mapId}/{fileName}.
+    /// the bucket layout for the selected content type.
     /// </summary>
     public sealed class CdnBulkDownloader
     {
         private readonly CdnCatalog _catalog;
         private readonly ISRLogHandler _logger;
-        private readonly ICdnMapStatusProvider? _statusProvider;
+        private readonly ICdnStatusProvider? _statusProvider;
 
         public CdnBulkDownloader(
             CdnCatalog catalog,
             ISRLogHandler logger,
-            ICdnMapStatusProvider? statusProvider = null)
+            ICdnStatusProvider? statusProvider = null)
         {
             _catalog = catalog;
             _logger = logger;
@@ -40,56 +41,64 @@ namespace SRCustomLib
         {
             ValidateOptions(options);
             string outputRoot = Path.GetFullPath(options.OutputDirectory);
-            IReadOnlyList<CdnBeatmapFile> allFiles = await _catalog.ListBeatmapFilesAsync(
+            IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListContentFilesAsync(
+                options.ContentType,
                 _logger,
                 cancellationToken);
-            List<CdnBeatmapFile> filtered = allFiles
-                .Where(file => file.MapId > 0)
-                .Where(file => !options.StartId.HasValue || file.MapId >= options.StartId.Value)
-                .Where(file => !options.EndId.HasValue || file.MapId <= options.EndId.Value)
+            List<CdnContentFile> filtered = allFiles
+                .Where(file => file.ContentId > 0)
+                .Where(file => !options.StartId.HasValue || file.ContentId >= options.StartId.Value)
+                .Where(file => !options.EndId.HasValue || file.ContentId <= options.EndId.Value)
                 .ToList();
             bool statusFailure = false;
             if (_statusProvider != null)
             {
-                int[] mapIds = filtered
-                    .Select(file => file.MapId)
+                int[] contentIds = filtered
+                    .Select(file => file.ContentId)
                     .Distinct()
                     .OrderBy(id => id)
                     .ToArray();
-                IReadOnlyDictionary<int, CdnMapStatus> statuses =
-                    await _statusProvider.GetStatusesAsync(mapIds, cancellationToken);
-                int unknown = mapIds.Count(id =>
-                    !statuses.TryGetValue(id, out CdnMapStatus? status) ||
-                    status.Publication == CdnMapPublication.Unknown);
+                IReadOnlyDictionary<int, CdnContentStatus> statuses =
+                    await _statusProvider.GetStatusesAsync(
+                        options.ContentType,
+                        contentIds,
+                        cancellationToken);
+                int unknown = contentIds.Count(id =>
+                    !statuses.TryGetValue(id, out CdnContentStatus? status) ||
+                    status.Publication == CdnPublication.Unknown);
                 if (unknown > 0)
                 {
                     statusFailure = true;
                     _logger.ErrorLog(
-                        $"{unknown:N0} CDN map(s) could not be classified; they were skipped.");
+                        $"{unknown:N0} CDN {options.ContentType.ToString().ToLowerInvariant()} item(s) " +
+                        "could not be classified; they were skipped.");
                 }
                 filtered = filtered
-                    .Where(file => statuses.TryGetValue(file.MapId, out CdnMapStatus? status) &&
-                        status.Publication != CdnMapPublication.Unknown &&
+                    .Where(file => statuses.TryGetValue(file.ContentId, out CdnContentStatus? status) &&
+                        status.Publication != CdnPublication.Unknown &&
                         CdnPublicationFilter.ShouldInclude(
                             status,
                             options.IncludeDrafts,
                             options.IncludeUnpublished))
                     .ToList();
             }
-            List<CdnBeatmapFile> selected = SelectFiles(filtered, options.LatestVersionOnly);
-            int mapsFound = filtered.Select(file => file.MapId).Distinct().Count();
-            int mapsSelected = selected.Select(file => file.MapId).Distinct().Count();
+            List<CdnContentFile> selected = SelectFiles(
+                filtered,
+                options.LatestVersionOnly,
+                options.ContentType);
+            int itemsFound = filtered.Select(file => file.ContentId).Distinct().Count();
+            int itemsSelected = selected.Select(file => file.ContentId).Distinct().Count();
 
             if (options.DryRun)
             {
                 _logger.DebugLog(
-                    $"CDN dry run: {mapsSelected:N0} map(s), {selected.Count:N0} file(s), " +
+                    $"CDN dry run: {itemsSelected:N0} item(s), {selected.Count:N0} file(s), " +
                     $"{FormatBytes(selected.Sum(file => file.Size))}.");
                 return new CdnDownloadResult(
                     !statusFailure,
-                    mapsFound,
+                    itemsFound,
                     filtered.Count,
-                    mapsSelected,
+                    itemsSelected,
                     selected.Count,
                     selected.Sum(file => file.Size),
                     0,
@@ -199,9 +208,9 @@ namespace SRCustomLib
             int failedCount = Volatile.Read(ref failed);
             return new CdnDownloadResult(
                 failedCount == 0 && !statusFailure,
-                mapsFound,
+                itemsFound,
                 filtered.Count,
-                mapsSelected,
+                itemsSelected,
                 selected.Count,
                 selected.Sum(file => file.Size),
                 Volatile.Read(ref downloaded),
@@ -211,30 +220,33 @@ namespace SRCustomLib
         }
 
         private async Task<CdnFileDownloadResult> DownloadFileAsync(
-            CdnBeatmapFile file,
+            CdnContentFile file,
             string outputRoot,
             CdnDownloadOptions options,
             CancellationToken cancellationToken)
         {
-            string mapDirectory = Path.Combine(
+            string contentDirectory = Path.Combine(
                 outputRoot,
-                "beatmaps",
-                file.MapId.ToString(CultureInfo.InvariantCulture));
+                CdnContentPaths.GetBucketPrefix(options.ContentType).Replace('/', Path.DirectorySeparatorChar),
+                file.ContentId.ToString(CultureInfo.InvariantCulture));
             return await DownloadFileToPathAsync(
                 file,
-                Path.Combine(mapDirectory, file.FileName),
+                Path.Combine(contentDirectory, file.FileName),
                 outputRoot,
                 options,
                 cancellationToken);
         }
 
         public async Task<CdnFileDownloadResult> DownloadFileToPathAsync(
-            CdnBeatmapFile file,
+            CdnContentFile file,
             string destinationPath,
             string allowedRoot,
             CdnDownloadOptions options,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<string, string?, CancellationToken, Task<bool>>? etagVerifier = null)
         {
+            Func<string, string?, CancellationToken, Task<bool>> verifyEtag =
+                etagVerifier ?? VerifyEtagAsync;
             string finalPath = Path.GetFullPath(destinationPath);
             if (!FileUtils.IsPathInside(allowedRoot, finalPath))
             {
@@ -247,7 +259,7 @@ namespace SRCustomLib
                 long existingLength = new FileInfo(finalPath).Length;
                 bool sizeMatches = file.Size <= 0 || existingLength == file.Size;
                 bool etagMatches = !options.VerifyEtag ||
-                    await VerifyEtagAsync(finalPath, file.ETag, cancellationToken);
+                    await verifyEtag(finalPath, file.ETag, cancellationToken);
                 if (sizeMatches && etagMatches)
                 {
                     _logger.DebugLog($"Already downloaded {file.Key}");
@@ -302,7 +314,7 @@ namespace SRCustomLib
                 }
 
                 if (options.VerifyEtag &&
-                    !await VerifyEtagAsync(tempPath, file.ETag, cancellationToken))
+                    !await verifyEtag(tempPath, file.ETag, cancellationToken))
                 {
                     _logger.ErrorLog($"CDN file {file.Key} did not match its ETag.");
                     FileUtils.DeleteFile(tempPath, _logger);
@@ -331,21 +343,29 @@ namespace SRCustomLib
             }
         }
 
-        private static List<CdnBeatmapFile> SelectFiles(
-            IEnumerable<CdnBeatmapFile> files,
-            bool latestVersionOnly)
+        internal static List<CdnContentFile> SelectFiles(
+            IEnumerable<CdnContentFile> files,
+            bool latestVersionOnly,
+            ContentType contentType)
         {
-            IEnumerable<CdnBeatmapFile> selected = latestVersionOnly
+            IEnumerable<CdnContentFile> selected = latestVersionOnly
                 ? files
-                    .GroupBy(file => file.MapId)
-                    .Select(group => group
-                        .OrderByDescending(file => file.VersionNumber)
-                        .ThenByDescending(file => file.LastModifiedUtc)
-                        .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
-                        .First())
+                    .GroupBy(file => file.ContentId)
+                    .SelectMany(group =>
+                    {
+                        int highestVersion = group.Max(file => file.VersionNumber);
+                        IEnumerable<CdnContentFile> newest = group.Where(
+                            file => file.VersionNumber == highestVersion);
+                        return contentType == ContentType.Map
+                            ? newest
+                                .OrderByDescending(file => file.LastModifiedUtc)
+                                .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                                .Take(1)
+                            : newest;
+                    })
                 : files;
             return selected
-                .OrderBy(file => file.MapId)
+                .OrderBy(file => file.ContentId)
                 .ThenBy(file => file.VersionNumber)
                 .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
                 .ToList();

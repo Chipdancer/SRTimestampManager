@@ -438,7 +438,7 @@ public class SRDownloadAll
             }
             var installer = new CdnRepositoryInstaller(
                 new CdnCatalog(),
-                new CdnMapStatusProvider(zRepo),
+                new CdnStatusProvider(zRepo),
                 customFileManager,
                 logger);
             CdnRepositoryResult cdnResult = await installer.InstallAsync(

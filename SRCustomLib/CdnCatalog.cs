@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -7,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using SRTimestampLib;
+using SRTimestampLib.Models;
 
 // Avoid annoying warnings in Unity
 #nullable enable
@@ -21,10 +23,26 @@ namespace SRCustomLib
     {
         public const string DefaultBaseUrl = "https://cdn.synthriderz.com/synthriderz";
 
-        private const string BeatmapPrefix = "beatmaps/";
         private const int DefaultPageSize = 1000;
         private static readonly char[] InvalidFileNameChars = "<>:\"/\\|?*".ToCharArray();
         private static readonly XNamespace S3Namespace = "http://s3.amazonaws.com/doc/2006-03-01/";
+
+        private static readonly IReadOnlyDictionary<ContentType, CdnContentSpec> ContentSpecs =
+            new Dictionary<ContentType, CdnContentSpec>
+            {
+                [ContentType.Map] = new(
+                    "beatmaps",
+                    new[] { ".synth" }),
+                [ContentType.Stage] = new(
+                    "models/stages",
+                    new[] { ".stage", ".stagequest", ".spinstage", ".spinstagequest", ".stagedroid" }),
+                [ContentType.Avatar] = new(
+                    "models/avatars",
+                    new[] { ".vrm", ".avatar", ".avtr" }),
+                [ContentType.Playlist] = new(
+                    "playlists",
+                    new[] { ".playlist" }),
+            };
 
         public CdnCatalog(string? baseUrl = null)
         {
@@ -34,7 +52,20 @@ namespace SRCustomLib
 
         public string BaseUrl { get; }
 
-        public async Task<IReadOnlyList<CdnBeatmapFile>> ListBeatmapFilesAsync(
+        public Task<IReadOnlyList<CdnContentFile>> ListBeatmapFilesAsync(
+            ISRLogHandler logger,
+            CancellationToken cancellationToken,
+            int timeoutSec = 60,
+            int pageSize = DefaultPageSize) =>
+            ListContentFilesAsync(
+                ContentType.Map,
+                logger,
+                cancellationToken,
+                timeoutSec,
+                pageSize);
+
+        public async Task<IReadOnlyList<CdnContentFile>> ListContentFilesAsync(
+            ContentType contentType,
             ISRLogHandler logger,
             CancellationToken cancellationToken,
             int timeoutSec = 60,
@@ -45,65 +76,99 @@ namespace SRCustomLib
                 throw new ArgumentOutOfRangeException(nameof(pageSize), "Page size must be 1-1000.");
             }
 
-            var files = new List<CdnBeatmapFile>();
+            CdnContentSpec spec = GetSpec(contentType);
+            var files = new List<CdnContentFile>();
             string? continuationToken = null;
             int page = 0;
-            do
+            var progressTimer = Stopwatch.StartNew();
+            var progressLogger = logger as ISRProgressLogHandler;
+            if (Console.IsOutputRedirected)
             {
-                Uri requestUri = BuildListUri(continuationToken, pageSize);
-                string? xml = await HttpUtils.Instance.GetStringAsync(
-                    requestUri,
-                    timeoutSec,
-                    logger,
-                    cancellationToken);
-                if (string.IsNullOrWhiteSpace(xml))
+                progressLogger = null;
+            }
+
+            void ReportProgress(bool force = false)
+            {
+                if (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1))
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    throw new InvalidOperationException($"CDN listing failed for {requestUri}");
+                    return;
                 }
 
-                XDocument document;
-                try
+                string status =
+                    $"Listing CDN {spec.Prefix}: page {page:N0}, {files.Count:N0} file(s)";
+                if (progressLogger != null)
                 {
-                    document = XDocument.Parse(xml);
+                    progressLogger.ProgressLog(status, 0);
                 }
-                catch (Exception e)
+                else
                 {
-                    throw new InvalidOperationException(
-                        $"CDN listing returned invalid XML for {requestUri}: {e.Message}",
-                        e);
+                    logger.DebugLog($"{status} ({progressTimer.Elapsed.TotalSeconds:F1}s).");
                 }
 
-                page++;
-                int pageFiles = 0;
-                foreach (XElement entry in document.Descendants(S3Namespace + "Contents"))
+                progressTimer.Restart();
+            }
+
+            try
+            {
+                do
                 {
-                    CdnBeatmapFile? file = ParseFile(entry, logger);
-                    if (file == null)
+                    Uri requestUri = BuildListUri(spec.Prefix, continuationToken, pageSize);
+                    string? xml = await HttpUtils.Instance.GetStringAsync(
+                        requestUri,
+                        timeoutSec,
+                        logger,
+                        cancellationToken);
+                    if (string.IsNullOrWhiteSpace(xml))
                     {
-                        continue;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        throw new InvalidOperationException($"CDN listing failed for {requestUri}");
                     }
 
-                    files.Add(file);
-                    pageFiles++;
-                }
+                    XDocument document;
+                    try
+                    {
+                        document = XDocument.Parse(xml);
+                    }
+                    catch (Exception e)
+                    {
+                        throw new InvalidOperationException(
+                            $"CDN listing returned invalid XML for {requestUri}: {e.Message}",
+                            e);
+                    }
 
-                logger.DebugLog(
-                    $"CDN listing page {page}: {pageFiles} beatmap file(s), {files.Count} total.");
-                bool truncated = string.Equals(
-                    document.Root?.Element(S3Namespace + "IsTruncated")?.Value,
-                    "true",
-                    StringComparison.OrdinalIgnoreCase);
-                continuationToken = truncated
-                    ? document.Root?.Element(S3Namespace + "NextContinuationToken")?.Value
-                    : null;
-                if (truncated && string.IsNullOrWhiteSpace(continuationToken))
-                {
-                    throw new InvalidOperationException(
-                        "CDN listing is truncated but has no continuation token.");
+                    page++;
+                    foreach (XElement entry in document.Descendants(S3Namespace + "Contents"))
+                    {
+                        CdnContentFile? file = ParseFile(entry, contentType, spec, logger);
+                        if (file == null)
+                        {
+                            continue;
+                        }
+
+                        files.Add(file);
+                    }
+
+                    ReportProgress();
+                    bool truncated = string.Equals(
+                        document.Root?.Element(S3Namespace + "IsTruncated")?.Value,
+                        "true",
+                        StringComparison.OrdinalIgnoreCase);
+                    continuationToken = truncated
+                        ? document.Root?.Element(S3Namespace + "NextContinuationToken")?.Value
+                        : null;
+                    if (truncated && string.IsNullOrWhiteSpace(continuationToken))
+                    {
+                        throw new InvalidOperationException(
+                            "CDN listing is truncated but has no continuation token.");
+                    }
                 }
+                while (!string.IsNullOrWhiteSpace(continuationToken));
+                ReportProgress(force: true);
             }
-            while (!string.IsNullOrWhiteSpace(continuationToken));
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
+            }
 
             return files;
         }
@@ -121,9 +186,17 @@ namespace SRCustomLib
             return new Uri($"{BaseUrl}/{escapedKey}");
         }
 
-        private Uri BuildListUri(string? continuationToken, int pageSize)
+        private static CdnContentSpec GetSpec(ContentType contentType) =>
+            ContentSpecs.TryGetValue(contentType, out CdnContentSpec? spec)
+                ? spec
+                : throw new ArgumentOutOfRangeException(
+                    nameof(contentType),
+                    contentType,
+                    "Unsupported CDN content type");
+
+        private Uri BuildListUri(string prefix, string? continuationToken, int pageSize)
         {
-            string url = $"{BaseUrl}/?list-type=2&prefix={Uri.EscapeDataString(BeatmapPrefix)}" +
+            string url = $"{BaseUrl}/?list-type=2&prefix={Uri.EscapeDataString(prefix + "/")}" +
                 $"&max-keys={pageSize.ToString(CultureInfo.InvariantCulture)}";
             if (!string.IsNullOrWhiteSpace(continuationToken))
             {
@@ -133,7 +206,11 @@ namespace SRCustomLib
             return new Uri(url);
         }
 
-        private static CdnBeatmapFile? ParseFile(XElement entry, ISRLogHandler logger)
+        private static CdnContentFile? ParseFile(
+            XElement entry,
+            ContentType contentType,
+            CdnContentSpec spec,
+            ISRLogHandler logger)
         {
             string? key = entry.Element(S3Namespace + "Key")?.Value;
             if (string.IsNullOrWhiteSpace(key))
@@ -141,18 +218,37 @@ namespace SRCustomLib
                 return null;
             }
 
+            string[] prefixSegments = spec.Prefix.Split('/');
             string[] segments = key.Split('/');
-            if (segments.Length != 3 ||
-                !string.Equals(segments[0], "beatmaps", StringComparison.Ordinal) ||
-                !int.TryParse(segments[1], NumberStyles.None, CultureInfo.InvariantCulture, out int mapId) ||
-                mapId <= 0)
+            if (segments.Length != prefixSegments.Length + 2)
             {
                 logger.DebugLog($"Skipping unrecognized CDN key '{key}'.");
                 return null;
             }
 
-            string fileName = segments[2];
-            if (!string.Equals(Path.GetExtension(fileName), ".synth", StringComparison.OrdinalIgnoreCase))
+            for (int index = 0; index < prefixSegments.Length; index++)
+            {
+                if (!string.Equals(segments[index], prefixSegments[index], StringComparison.Ordinal))
+                {
+                    logger.DebugLog($"Skipping unrecognized CDN key '{key}'.");
+                    return null;
+                }
+            }
+
+            if (!int.TryParse(
+                    segments[prefixSegments.Length],
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out int contentId) ||
+                contentId <= 0)
+            {
+                logger.DebugLog($"Skipping unrecognized CDN key '{key}'.");
+                return null;
+            }
+
+            string fileName = segments[^1];
+            if (!spec.Extensions.Any(extension =>
+                    string.Equals(Path.GetExtension(fileName), extension, StringComparison.OrdinalIgnoreCase)))
             {
                 return null;
             }
@@ -179,7 +275,16 @@ namespace SRCustomLib
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
                 out DateTimeOffset lastModified);
-            return new CdnBeatmapFile(mapId, key, fileName, size, etag, lastModified);
+            return new CdnContentFile(
+                contentType,
+                contentId,
+                key,
+                fileName,
+                size,
+                etag,
+                lastModified);
         }
+
+        private sealed record CdnContentSpec(string Prefix, string[] Extensions);
     }
 }

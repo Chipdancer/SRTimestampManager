@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using SRCustomLib;
+using SRTimestampLib.Models;
 using Xunit;
 
 namespace SRTimestampLib.Tests
@@ -48,7 +49,7 @@ namespace SRTimestampLib.Tests
                 ("beatmaps/1009/1009-v1-KARAOKE-The-Weeknd-Blinding-Lights-Karaoke-Fasty.synth", 13, null)));
 
             var catalog = new CdnCatalog(server.BaseUrl);
-            IReadOnlyList<CdnBeatmapFile> files = await catalog.ListBeatmapFilesAsync(
+            IReadOnlyList<CdnContentFile> files = await catalog.ListBeatmapFilesAsync(
                 _logger,
                 CancellationToken.None);
 
@@ -89,7 +90,7 @@ namespace SRTimestampLib.Tests
             Assert.True(first.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(2, first.Downloaded);
             Assert.Equal(2, first.FilesSelected);
-            Assert.Equal(1, first.MapsSelected);
+            Assert.Equal(1, first.ItemsSelected);
             Assert.Equal(Encoding.UTF8.GetByteCount(v1) + Encoding.UTF8.GetByteCount(v2), first.BytesDownloaded);
             Assert.Equal(v1, await File.ReadAllTextAsync(Path.Combine(
                 output,
@@ -131,9 +132,9 @@ namespace SRTimestampLib.Tests
             var downloader = new CdnBulkDownloader(
                 new CdnCatalog(server.BaseUrl),
                 _logger,
-                new FakeStatusProvider(new Dictionary<int, CdnMapStatus>
+                new FakeStatusProvider(new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(42, CdnMapPublication.Unknown, null),
+                    [42] = new CdnContentStatus(42, CdnPublication.Unknown, null),
                 }));
 
             CdnDownloadResult result = await downloader.DownloadAsync(
@@ -159,12 +160,12 @@ namespace SRTimestampLib.Tests
                 ("beatmaps/99/99-v2-song.synth", 1, null));
             server.Enqueue(200, listing);
             server.Enqueue(200, listing);
-            var statuses = new Dictionary<int, CdnMapStatus>
+            var statuses = new Dictionary<int, CdnContentStatus>
             {
-                [42] = new CdnMapStatus(42, CdnMapPublication.Published, null),
-                [77] = new CdnMapStatus(77, CdnMapPublication.Draft, null),
-                [88] = new CdnMapStatus(88, CdnMapPublication.Unpublished, null),
-                [99] = new CdnMapStatus(99, CdnMapPublication.Removed, null),
+                [42] = new CdnContentStatus(42, CdnPublication.Published, null),
+                [77] = new CdnContentStatus(77, CdnPublication.Draft, null),
+                [88] = new CdnContentStatus(88, CdnPublication.Unpublished, null),
+                [99] = new CdnContentStatus(99, CdnPublication.Removed, null),
             };
             var downloader = new CdnBulkDownloader(
                 new CdnCatalog(server.BaseUrl),
@@ -182,10 +183,10 @@ namespace SRTimestampLib.Tests
                     IncludeUnpublished: true));
 
             Assert.True(defaults.Success);
-            Assert.Equal(2, defaults.MapsSelected);
+            Assert.Equal(2, defaults.ItemsSelected);
             Assert.Equal(2, defaults.FilesSelected);
             Assert.True(widened.Success);
-            Assert.Equal(4, widened.MapsSelected);
+            Assert.Equal(4, widened.ItemsSelected);
             Assert.Equal(4, widened.FilesSelected);
         }
 
@@ -208,9 +209,9 @@ namespace SRTimestampLib.Tests
                     EndId: 7000));
 
             Assert.True(result.Success);
-            Assert.Equal(1, result.MapsFound);
+            Assert.Equal(1, result.ItemsFound);
             Assert.Equal(1, result.FilesFound);
-            Assert.Equal(1, result.MapsSelected);
+            Assert.Equal(1, result.ItemsSelected);
             Assert.Equal(1, result.FilesSelected);
             Assert.Equal(20, result.BytesPlanned);
             Assert.False(Directory.Exists(output));
@@ -241,7 +242,7 @@ namespace SRTimestampLib.Tests
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, result.FilesSelected);
-            Assert.Equal(1, result.MapsSelected);
+            Assert.Equal(1, result.ItemsSelected);
             Assert.True(File.Exists(Path.Combine(output, "beatmaps", "6463", Path.GetFileName(v3Key))));
             Assert.False(File.Exists(Path.Combine(output, "beatmaps", "6463", Path.GetFileName(v1Key))));
             Assert.False(File.Exists(Path.Combine(output, "beatmaps", "6463", Path.GetFileName(v2Key))));
@@ -312,11 +313,11 @@ namespace SRTimestampLib.Tests
                 ("beatmaps/6463/6463-bad|name.synth", 2, null)));
 
             var catalog = new CdnCatalog(server.BaseUrl);
-            IReadOnlyList<CdnBeatmapFile> files = await catalog.ListBeatmapFilesAsync(
+            IReadOnlyList<CdnContentFile> files = await catalog.ListBeatmapFilesAsync(
                 _logger,
                 CancellationToken.None);
 
-            CdnBeatmapFile file = Assert.Single(files);
+            CdnContentFile file = Assert.Single(files);
             Assert.Equal(6463, file.MapId);
             Assert.Equal("6463-v2-valid.synth", file.FileName);
         }
@@ -348,6 +349,140 @@ namespace SRTimestampLib.Tests
                 downloader.DownloadAsync(new CdnDownloadOptions(
                     Path.Combine(_directory, "invalid"),
                     MaxConcurrentDownloads: 0)));
+        }
+
+
+        [Fact]
+        public async Task Catalog_ListsStageFilesAndRejectsOtherPrefixes()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                null,
+                ("models/stages/174/174-Rainbow-Road-PC-v1.stage", 10, null),
+                ("models/stages/174/174-Rainbow-Road-Quest-v1.stagequest", 11, null),
+                ("models/avatars/174/174-avatar.vrm", 12, null),
+                ("models/stages/174/notes.txt", 13, null)));
+
+            var catalog = new CdnCatalog(server.BaseUrl);
+            IReadOnlyList<CdnContentFile> files = await catalog.ListContentFilesAsync(
+                ContentType.Stage,
+                _logger,
+                CancellationToken.None);
+
+            Assert.Equal(2, files.Count);
+            Assert.All(files, file => Assert.Equal(ContentType.Stage, file.ContentType));
+            Assert.All(files, file => Assert.Equal(174, file.ContentId));
+            Assert.Contains(files, file => file.FileName.EndsWith(".stage", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.FileName.EndsWith(".stagequest", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_KeepsStagePlatformVariantsForTheHighestVersion()
+        {
+            using var server = new TestHttpServer();
+            string listing = ListingXml(
+                null,
+                ("models/stages/174/174-Rainbow-Road-PC-v1.stage", 1, null),
+                ("models/stages/174/174-Rainbow-Road-Quest-v1.stagequest", 2, null),
+                ("models/stages/174/174-Rainbow-Road-PC-v2.stage", 3, null),
+                ("models/stages/174/174-Rainbow-Road-Quest-v2.stagequest", 4, null));
+            server.Enqueue(200, listing);
+            server.Enqueue(200, listing);
+            var statuses = new Dictionary<int, CdnContentStatus>
+            {
+                [174] = new CdnContentStatus(174, CdnPublication.Published, null),
+            };
+            var downloader = new CdnBulkDownloader(
+                new CdnCatalog(server.BaseUrl),
+                _logger,
+                new FakeStatusProvider(statuses));
+            string output = Path.Combine(_directory, "stages");
+
+            CdnDownloadResult latest = await downloader.DownloadAsync(
+                new CdnDownloadOptions(output, DryRun: true, ContentType: ContentType.Stage));
+            CdnDownloadResult all = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    DryRun: true,
+                    LatestVersionOnly: false,
+                    ContentType: ContentType.Stage));
+
+            Assert.True(latest.Success);
+            Assert.Equal(1, latest.ItemsSelected);
+            Assert.Equal(2, latest.FilesSelected);
+            Assert.True(all.Success);
+            Assert.Equal(1, all.ItemsSelected);
+            Assert.Equal(4, all.FilesSelected);
+        }
+
+        [Fact]
+        public async Task DownloadAsync_WritesStageBucketLayout()
+        {
+            using var server = new TestHttpServer();
+            const string pc = "pc stage";
+            const string quest = "quest stage";
+            string pcKey = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
+            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagequest";
+            server.Enqueue(200, ListingXml(
+                null,
+                (pcKey, Encoding.UTF8.GetByteCount(pc), null),
+                (questKey, Encoding.UTF8.GetByteCount(quest), null)));
+            server.Enqueue(200, pc);
+            server.Enqueue(200, quest);
+
+            string output = Path.Combine(_directory, "stage-download");
+            var downloader = new CdnBulkDownloader(new CdnCatalog(server.BaseUrl), _logger);
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    MaxConcurrentDownloads: 1,
+                    ContentType: ContentType.Stage));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(2, result.Downloaded);
+            Assert.Equal(
+                pc,
+                await File.ReadAllTextAsync(Path.Combine(
+                    output, "models", "stages", "174", Path.GetFileName(pcKey))));
+            Assert.Equal(
+                quest,
+                await File.ReadAllTextAsync(Path.Combine(
+                    output, "models", "stages", "174", Path.GetFileName(questKey))));
+        }
+
+        [Fact]
+        public async Task ApiContentArchiver_WritesAvatarAndPlaylistTrees()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(
+                200,
+                "[{\"id\":113,\"name\":\"MICHUPUP\",\"published\":true," +
+                "\"filename_original\":\"MichuPup.vrm\",\"download_url\":\"/api/models/avatars/113/download\"}]");
+            server.Enqueue(200, "avatar bytes");
+            server.Enqueue(
+                200,
+                "[{\"id\":3209,\"name\":\"Video Game & 8 Bit\",\"published\":true," +
+                "\"download_url\":\"/api/playlists/3209/download\"}]");
+            server.Enqueue(200, "playlist bytes");
+
+            var archiver = new ApiContentArchiver(
+                new ContentApiSource(server.BaseUrl),
+                _logger);
+            string output = Path.Combine(_directory, "api-archive");
+
+            CdnDownloadResult avatar = await archiver.ArchiveAsync(
+                ContentType.Avatar,
+                new CdnDownloadOptions(output, ContentType: ContentType.Avatar));
+            CdnDownloadResult playlist = await archiver.ArchiveAsync(
+                ContentType.Playlist,
+                new CdnDownloadOptions(output, ContentType: ContentType.Playlist));
+
+            Assert.True(avatar.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(playlist.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(
+                output, "models", "avatars", "113", "MichuPup.vrm")));
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "3209", "Video Game & 8 Bit.playlist")));
         }
 
         private static string ListingXml(
@@ -387,17 +522,18 @@ namespace SRTimestampLib.Tests
             return builder.ToString();
         }
 
-        private sealed class FakeStatusProvider : ICdnMapStatusProvider
+        private sealed class FakeStatusProvider : ICdnStatusProvider
         {
-            private readonly IReadOnlyDictionary<int, CdnMapStatus> _statuses;
+            private readonly IReadOnlyDictionary<int, CdnContentStatus> _statuses;
 
-            public FakeStatusProvider(IReadOnlyDictionary<int, CdnMapStatus> statuses)
+            public FakeStatusProvider(IReadOnlyDictionary<int, CdnContentStatus> statuses)
             {
                 _statuses = statuses;
             }
 
-            public Task<IReadOnlyDictionary<int, CdnMapStatus>> GetStatusesAsync(
-                IReadOnlyCollection<int> mapIds,
+            public Task<IReadOnlyDictionary<int, CdnContentStatus>> GetStatusesAsync(
+                ContentType contentType,
+                IReadOnlyCollection<int> contentIds,
                 CancellationToken cancellationToken = default) =>
                 Task.FromResult(_statuses);
         }

@@ -419,7 +419,9 @@ namespace SRTimestampLib
                 "content_id INTEGER NOT NULL, " +
                 "file_path TEXT NOT NULL COLLATE NOCASE, " +
                 "sha256 TEXT NOT NULL DEFAULT '', " +
+                "md5 TEXT NOT NULL DEFAULT '', " +
                 "length INTEGER NOT NULL DEFAULT 0, " +
+                "last_write_time_utc_ticks INTEGER NOT NULL DEFAULT 0, " +
                 "status TEXT NOT NULL DEFAULT 'installed', " +
                 "is_primary INTEGER NOT NULL DEFAULT 0, " +
                 "first_seen_at_utc TEXT NOT NULL, " +
@@ -443,6 +445,12 @@ namespace SRTimestampLib
             EnsureColumn(connection, "maps", "publication_status_unknown", "INTEGER NOT NULL DEFAULT 0");
             EnsureColumn(connection, "maps", "timestamp_json", "TEXT");
             EnsureColumn(connection, "content_files", "timestamp_json", "TEXT");
+            EnsureColumn(connection, "content_files", "md5", "TEXT NOT NULL DEFAULT ''");
+            EnsureColumn(
+                connection,
+                "content_files",
+                "last_write_time_utc_ticks",
+                "INTEGER NOT NULL DEFAULT 0");
 
             connection.Execute(
                 "CREATE TABLE IF NOT EXISTS map_versions (" +
@@ -736,7 +744,9 @@ namespace SRTimestampLib
             ContentId = record.ContentId,
             FilePath = record.FilePath,
             Sha256 = record.Sha256,
+            Md5 = record.Md5,
             Length = record.Length,
+            LastWriteTimeUtcTicks = record.LastWriteTimeUtcTicks,
             Status = record.Status,
             IsPrimary = record.IsPrimary,
             FirstSeenAtUtc = ToDb(record.FirstSeenAtUtc),
@@ -755,7 +765,9 @@ namespace SRTimestampLib
             ContentId = row.ContentId,
             FilePath = row.FilePath,
             Sha256 = row.Sha256,
+            Md5 = row.Md5,
             Length = row.Length,
+            LastWriteTimeUtcTicks = row.LastWriteTimeUtcTicks,
             Status = row.Status,
             IsPrimary = row.IsPrimary,
             FirstSeenAtUtc = FromDb(row.FirstSeenAtUtc) ?? DateTime.MinValue,
@@ -1176,8 +1188,12 @@ namespace SRTimestampLib
             public string FilePath { get; set; } = "";
             [Column("sha256")]
             public string Sha256 { get; set; } = "";
+            [Column("md5")]
+            public string Md5 { get; set; } = "";
             [Column("length")]
             public long Length { get; set; }
+            [Column("last_write_time_utc_ticks")]
+            public long LastWriteTimeUtcTicks { get; set; }
             [Column("status")]
             public string Status { get; set; } = "installed";
             [Column("is_primary")]

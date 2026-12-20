@@ -28,7 +28,7 @@ namespace SRCustomLib
 
     public sealed record CdnRepositoryResult(
         bool Success,
-        int MapsFound,
+        int ItemsFound,
         int MapsResolved,
         int MapsPublished,
         int MapsDraft,
@@ -43,7 +43,10 @@ namespace SRCustomLib
         int Downloaded,
         int Failed,
         long BytesPlanned,
-        long BytesDownloaded);
+        long BytesDownloaded,
+        IReadOnlyList<int>? RemovedMapIds = null,
+        IReadOnlyList<string>? MissingFiles = null,
+        int FilesIgnored = 0);
 
     /// <summary>
     /// Places CDN archives into the live Synth Riders library. The API decides whether a
@@ -62,14 +65,15 @@ namespace SRCustomLib
         };
 
         private readonly CdnCatalog _catalog;
-        private readonly ICdnMapStatusProvider _statusProvider;
+        private readonly ICdnStatusProvider _statusProvider;
         private readonly CustomFileManager _files;
         private readonly ISRLogHandler _logger;
         private readonly CdnBulkDownloader _downloader;
+        private int _ignoredCandidates;
 
         public CdnRepositoryInstaller(
             CdnCatalog catalog,
-            ICdnMapStatusProvider statusProvider,
+            ICdnStatusProvider statusProvider,
             CustomFileManager files,
             ISRLogHandler logger)
         {
@@ -86,28 +90,30 @@ namespace SRCustomLib
         {
             ValidateOptions(options);
             string root = Path.GetFullPath(options.CustomSongsRoot);
+            _ignoredCandidates = 0;
             await _files.db.Load();
 
-            IReadOnlyList<CdnBeatmapFile> allFiles = await _catalog.ListBeatmapFilesAsync(
+            IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListBeatmapFilesAsync(
                 _logger,
                 cancellationToken);
-            List<CdnBeatmapFile> filtered = allFiles
+            List<CdnContentFile> filtered = allFiles
                 .Where(file => file.MapId > 0)
                 .Where(file => !options.StartId.HasValue || file.MapId >= options.StartId.Value)
                 .Where(file => !options.EndId.HasValue || file.MapId <= options.EndId.Value)
                 .ToList();
             int[] mapIds = filtered.Select(file => file.MapId).Distinct().OrderBy(id => id).ToArray();
-            IReadOnlyDictionary<int, CdnMapStatus> statuses =
-                await _statusProvider.GetStatusesAsync(mapIds, cancellationToken);
+            IReadOnlyDictionary<int, CdnContentStatus> statuses =
+                await _statusProvider.GetStatusesAsync(ContentType.Map, mapIds, cancellationToken);
 
             int mapsPublished = 0;
             int mapsDraft = 0;
             int mapsUnpublished = 0;
             int mapsRemoved = 0;
             int mapsUnknown = 0;
+            var removedMapIds = new List<int>();
             foreach (int mapId in mapIds)
             {
-                if (!statuses.TryGetValue(mapId, out CdnMapStatus? status))
+                if (!statuses.TryGetValue(mapId, out CdnContentStatus? status))
                 {
                     mapsUnknown++;
                     continue;
@@ -116,29 +122,30 @@ namespace SRCustomLib
                 bool included = ShouldInclude(status, options);
                 switch (status.Publication)
                 {
-                    case CdnMapPublication.Published:
+                    case CdnPublication.Published:
                         mapsPublished++;
                         if (included)
                         {
                             MarkAvailable(mapId);
                         }
                         break;
-                    case CdnMapPublication.Draft:
+                    case CdnPublication.Draft:
                         mapsDraft++;
                         if (included)
                         {
                             MarkAvailable(mapId);
                         }
                         break;
-                    case CdnMapPublication.Unpublished:
+                    case CdnPublication.Unpublished:
                         mapsUnpublished++;
                         if (included)
                         {
                             MarkAvailable(mapId);
                         }
                         break;
-                    case CdnMapPublication.Removed:
+                    case CdnPublication.Removed:
                         mapsRemoved++;
+                        removedMapIds.Add(mapId);
                         if (included)
                         {
                             _files.db.SetApiMapAvailability(mapId, isAvailable: false);
@@ -153,29 +160,29 @@ namespace SRCustomLib
 
             var actions = new List<InstallAction>();
             int filesFound = 0;
-            foreach (IGrouping<int, CdnBeatmapFile> group in filtered
+            foreach (IGrouping<int, CdnContentFile> group in filtered
                          .GroupBy(file => file.MapId)
                          .OrderBy(group => group.Key))
             {
-                if (!statuses.TryGetValue(group.Key, out CdnMapStatus? status) ||
-                    status.Publication == CdnMapPublication.Unknown ||
+                if (!statuses.TryGetValue(group.Key, out CdnContentStatus? status) ||
+                    status.Publication == CdnPublication.Unknown ||
                     !ShouldInclude(status, options))
                 {
                     continue;
                 }
 
-                List<CdnBeatmapFile> files = group
+                List<CdnContentFile> files = group
                     .OrderBy(file => file.VersionNumber)
                     .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                CdnBeatmapFile current = SelectCurrentFile(status.Map, files);
+                CdnContentFile current = SelectCurrentFile(status.Map, files);
                 if (options.LatestVersionOnly)
                 {
-                    files = new List<CdnBeatmapFile> { current };
+                    files = new List<CdnContentFile> { current };
                 }
 
                 filesFound += files.Count;
-                foreach (CdnBeatmapFile file in files)
+                foreach (CdnContentFile file in files)
                 {
                     string folder = GetTargetFolder(status, file, current);
                     string targetPath = GetTargetPath(root, folder, file.FileName);
@@ -187,7 +194,7 @@ namespace SRCustomLib
                         cancellationToken);
                     bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
                     bool needsUnpublishedCopy =
-                        status.Publication == CdnMapPublication.Unpublished &&
+                        status.Publication == CdnPublication.Unpublished &&
                         string.Equals(folder, ArchiveFolders.Active, StringComparison.OrdinalIgnoreCase) &&
                         isCurrent;
                     actions.Add(new InstallAction(
@@ -214,6 +221,16 @@ namespace SRCustomLib
             int filesReused = actions.Count(action =>
                 action.ExistingPath != null &&
                 PathsEqual(action.ExistingPath, action.TargetPath));
+            List<string> missingFiles = actions
+                .Where(action => action.ExistingPath == null)
+                .Select(action => action.File.FileName)
+                .ToList();
+            if (_ignoredCandidates > 0)
+            {
+                _logger.DebugLog(
+                    $"Ignored {_ignoredCandidates:N0} existing file(s) whose size or ETag " +
+                    "does not match the CDN.");
+            }
 
             if (options.DryRun)
             {
@@ -234,7 +251,10 @@ namespace SRCustomLib
                     0,
                     0,
                     bytesPlanned,
-                    0);
+                    0,
+                    RemovedMapIds: removedMapIds,
+                    MissingFiles: missingFiles,
+                    FilesIgnored: _ignoredCandidates);
             }
 
             Directory.CreateDirectory(root);
@@ -369,11 +389,14 @@ namespace SRCustomLib
                 downloaded,
                 failed,
                 bytesPlanned,
-                bytesDownloaded);
+                bytesDownloaded,
+                RemovedMapIds: removedMapIds,
+                MissingFiles: missingFiles,
+                FilesIgnored: _ignoredCandidates);
         }
 
         private static bool ShouldInclude(
-            CdnMapStatus status,
+            CdnContentStatus status,
             CdnRepositoryOptions options) =>
             CdnPublicationFilter.ShouldInclude(
                 status,
@@ -386,14 +409,14 @@ namespace SRCustomLib
             _files.db.ClearContentTombstone(ContentType.Map, mapId);
         }
 
-        private static CdnBeatmapFile SelectCurrentFile(
+        private static CdnContentFile SelectCurrentFile(
             MapItem? map,
-            IReadOnlyList<CdnBeatmapFile> files)
+            IReadOnlyList<CdnContentFile> files)
         {
             string? apiFileName = string.IsNullOrWhiteSpace(map?.filename)
                 ? null
                 : Path.GetFileName(map!.filename);
-            CdnBeatmapFile? match = apiFileName == null
+            CdnContentFile? match = apiFileName == null
                 ? null
                 : files.FirstOrDefault(file =>
                     string.Equals(file.FileName, apiFileName, StringComparison.OrdinalIgnoreCase));
@@ -405,19 +428,19 @@ namespace SRCustomLib
         }
 
         private string GetTargetFolder(
-            CdnMapStatus status,
-            CdnBeatmapFile file,
-            CdnBeatmapFile current)
+            CdnContentStatus status,
+            CdnContentFile file,
+            CdnContentFile current)
         {
             bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
             switch (status.Publication)
             {
-                case CdnMapPublication.Draft:
+                case CdnPublication.Draft:
                     return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldDrafts;
-                case CdnMapPublication.Unpublished:
-                case CdnMapPublication.Published:
+                case CdnPublication.Unpublished:
+                case CdnPublication.Published:
                     return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldVersions;
-                case CdnMapPublication.Removed:
+                case CdnPublication.Removed:
                     return IsDraftFile(status.MapId, file.FileName)
                         ? ArchiveFolders.OldDrafts
                         : ArchiveFolders.Removed;
@@ -438,7 +461,7 @@ namespace SRCustomLib
 
         private async Task<string?> FindExistingCopyAsync(
             string root,
-            CdnBeatmapFile file,
+            CdnContentFile file,
             string targetPath,
             CdnRepositoryOptions options,
             CancellationToken cancellationToken)
@@ -465,8 +488,7 @@ namespace SRCustomLib
                 long length = new FileInfo(candidate).Length;
                 if (file.Size > 0 && length != file.Size)
                 {
-                    _logger.DebugLog(
-                        $"Ignoring {candidate}; its size {length} does not match the CDN size {file.Size}.");
+                    _ignoredCandidates++;
                     continue;
                 }
 
@@ -476,7 +498,7 @@ namespace SRCustomLib
                         file.ETag,
                         cancellationToken))
                 {
-                    _logger.DebugLog($"Ignoring {candidate}; its ETag does not match the CDN.");
+                    _ignoredCandidates++;
                     continue;
                 }
 
@@ -724,7 +746,7 @@ namespace SRCustomLib
                 ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
                     archiveInfo,
                     state.SiteUploadedAtUtc,
-                    removedFromSite: action.Status.Publication == CdnMapPublication.Removed);
+                    removedFromSite: action.Status.Publication == CdnPublication.Removed);
                 DateTime? timestamp = TimestampSelector.Select(
                     state,
                     localMappingUtc: null,
@@ -836,8 +858,8 @@ namespace SRCustomLib
         }
 
         private sealed record InstallAction(
-            CdnBeatmapFile File,
-            CdnMapStatus Status,
+            CdnContentFile File,
+            CdnContentStatus Status,
             string TargetFolder,
             string TargetPath,
             string? ExistingPath,

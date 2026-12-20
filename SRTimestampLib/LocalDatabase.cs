@@ -135,13 +135,17 @@ namespace SRTimestampLib
                 string timestampBefore = JsonConvert.SerializeObject(existing.Timestamp);
                 bool changed =
                     existing.Sha256 != record.Sha256 ||
+                    existing.Md5 != record.Md5 ||
                     existing.Length != record.Length ||
+                    existing.LastWriteTimeUtcTicks != record.LastWriteTimeUtcTicks ||
                     existing.Status != record.Status ||
                     existing.IsPrimary != record.IsPrimary ||
                     existing.VoteIdentityId != record.VoteIdentityId ||
                     existing.FileRole != record.FileRole;
                 existing.Sha256 = record.Sha256;
+                existing.Md5 = record.Md5;
                 existing.Length = record.Length;
+                existing.LastWriteTimeUtcTicks = record.LastWriteTimeUtcTicks;
                 existing.Status = record.Status;
                 existing.IsPrimary = record.IsPrimary;
                 existing.VoteIdentityId = record.VoteIdentityId;
@@ -154,6 +158,48 @@ namespace SRTimestampLib
                     MarkDirty();
                 }
                 return changed;
+            }
+        }
+
+        /// <summary>
+        /// Returns the cached MD5 when the file still has the recorded length and
+        /// modification time. A mismatch means the cache is stale and the caller must
+        /// recompute the hash.
+        /// </summary>
+        public string? GetCachedContentFileMd5(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return null;
+            }
+
+            lock (_sync)
+            {
+                ContentFileRecord? record = contentFiles.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+                if (record == null ||
+                    string.IsNullOrWhiteSpace(record.Md5) ||
+                    record.LastWriteTimeUtcTicks <= 0)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    var info = new FileInfo(filePath);
+                    if (!info.Exists ||
+                        info.Length != record.Length ||
+                        info.LastWriteTimeUtc.Ticks != record.LastWriteTimeUtcTicks)
+                    {
+                        return null;
+                    }
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+
+                return record.Md5;
             }
         }
 

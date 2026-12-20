@@ -37,11 +37,11 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests` |
 | `SRLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
-| `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 hex output and missing-file handling |
+| `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 and one-pass SHA-256/MD5 output and missing-file handling |
 | `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, legacy SQLite JSON-state round trip and backup recovery, restore opt-out, invalid parent |
-| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `ReleaseEngineeringTests`, `LocalDatabaseTests`; normalized tables, schema v4, timestamp provenance JSON, content metadata snapshots, map version history, backup restore, old JSON-state migration |
+| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `ReleaseEngineeringTests`, `LocalDatabaseTests`; normalized tables, schema v6, cached content-file MD5 and modification time, timestamp provenance JSON, content metadata snapshots, map version history, backup restore, old JSON-state migration |
 | `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`; shared cache, single load on startup, content metadata snapshots, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
-| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records, timestamps, map versions, tombstones, shared/per-installation root selection |
+| `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records and MD5 cache invalidation by length and modification time, timestamps, map versions, tombstones, shared/per-installation root selection |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
 | `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
@@ -62,11 +62,13 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, exhaustion, cancellation, permanent failures, streaming, size cap, truncated body |
 | `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`, `ZApiFixtureTests`; every endpoint, paged/bare-array rules, individual item routes, captured fixture parsing with no unmapped top-level fields, mapper paging validation, malformed/empty responses, query construction |
-| `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording, installed-content timestamp refresh, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
-| `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, safe key validation, non-`.synth` rejection |
-| `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, publication filtering, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 |
-| `CdnMapStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal |
-| `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version folders, missing-only reuse, moves, `UNPUBLISHED` copies, removed-map timestamp repair, unknown-status skip |
+| `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording with SHA-256/MD5/length/modification time, installed-content timestamp refresh, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
+| `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, per-type prefixes and extensions, safe key validation, non-map rejection |
+| `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, stage platform variants, publication filtering, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 and stage 174 |
+| `CdnStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal for maps and non-map item endpoints |
+| `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version folders, missing-only reuse, moves, `UNPUBLISHED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
+| `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, content-file records with cached MD5, timestamp application |
+| `ApiContentArchiver` | ✅ | ✅ | ✅ | ➖ | `CdnArchiveTests`; avatar and playlist API collection reads, download routing, archive layout, response-name fallback |
 | `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with confirmed-missing cache reuse, removed-item tombstones, downloads, superseded-version archiving, identical-archive cleanup, duplicate conflicts, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
@@ -83,7 +85,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, and `ContentRootResolver` modern/legacy detection |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, `install` and `mirror` subcommands, API routing in both modes, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
+| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; positional `<type>:<id>`, directory before or after the key, tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
@@ -153,9 +155,19 @@ Manual gates performed locally:
 - `srm cdn mirror ... --all-versions` against the live CDN for map 6463: listed two
   stored versions and downloaded both, then skipped both on a second run by size. The live
   listing is an external service, so the automated tests use `TestHttpServer`.
+- `srm cdn mirror --type stages --ids 174` against the live CDN: listed both the PC
+  `.stage` and Quest `.stagequest` variants, downloaded both, then skipped both on a
+  second run by size.
+- `srm cdn mirror --type avatars --ids 113` and `--type playlists --ids 3209`: built
+  `models/avatars/113/MichuPup.vrm` and `playlists/3209/Video Game & 8 Bit.playlist`
+  through the API download routes.
 - `srm cdn install --dry-run` against a live library: classified CDN IDs through the API
   and reported routing without writing files. The API and listing are external services, so
   automated tests use `TestHttpServer` plus a deterministic status provider.
+- `srm cdn install --type stages --ids 174`, `--type avatars --ids 113`, and
+  `--type playlists --ids 3209` against a temporary library: wrote both stage variants to
+  `CustomStages`, the avatar to `CustomAvatars`, and the playlist to `CustomPlaylists`,
+  then skipped the stage files on a second run.
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 

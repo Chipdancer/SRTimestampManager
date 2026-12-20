@@ -246,84 +246,63 @@ srm download --override-policy --reason "manual review"
 
 ## CDN archive (`srm cdn`)
 
-The CDN command has two subcommands.
-
-`srm cdn install [directory]` integrates the public Synthriderz CDN with a live library. It
-uses the Synthriderz API to classify each map. By default it selects published maps only
-and keeps only the highest version per map. Add `--include-drafts`, `--include-unpublished`,
-and `--all-versions` to widen the selection. The destination table is:
-
-| API state | Current version | Older versions with `--all-versions` |
-| --- | --- | --- |
-| Published | `CustomSongs` | `OLD_VERSIONS` |
-| Draft | `CustomSongs` | `OLD_DRAFTS` |
-| Unpublished | `CustomSongs` plus an `UNPUBLISHED` copy | `OLD_VERSIONS` |
-| Removed | `REMOVED` | `REMOVED` (or `OLD_DRAFTS` for a known draft) |
-
-Existing files are found in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`,
-`REMOVED`, and `PRIVATE`. A file in the wrong folder is moved or copied instead of
-downloaded. Only a file missing from every folder is fetched from the CDN. The install
-updates `library.sqlite` and applies timestamps.
-
-`srm cdn mirror <directory>` builds a bucket-shaped archive of the public Synthriderz
-CDN. It is for backups, offline archives, and replicating the CDN; it is not an installer.
-It never writes to `CustomSongs`, SynthDB, or `library.sqlite`, and it never extracts or
-changes `.synth` files. Both subcommands use the Synthriderz API for publication filters,
-but only `install` places files in the live library.
+The CDN command has two subcommands and supports four content types.
 
 ```text
-srm cdn install [directory] [options]
-srm cdn mirror <directory> [options]
+srm cdn install [directory] [--type maps|stages|avatars|playlists] [options]
+srm cdn mirror <directory> [--type maps|stages|avatars|playlists] [options]
 ```
+
+`--type` defaults to `maps`. Maps and stages are read from the public CDN object listing.
+Avatars and playlists are not stored in that bucket; the Synthriderz API supplies their
+item list and download routes. The command still uses the same selection, resume, and
+timestamp rules for them.
+
+| Type | Source | Mirror layout | Install destination |
+| --- | --- | --- | --- |
+| `maps` | CDN `beatmaps/` | `<dir>/beatmaps/<id>/<filename>` | `CustomSongs` and archive folders |
+| `stages` | CDN `models/stages/` | `<dir>/models/stages/<id>/<filename>` | `CustomStages` |
+| `avatars` | Synthriderz API | `<dir>/models/avatars/<id>/<filename>` | `CustomAvatars` |
+| `playlists` | Synthriderz API | `<dir>/playlists/<id>/<filename>` | `CustomPlaylists` |
+
+The CDN bucket currently exposes `beatmaps/`, `models/stages/`, and `events/`. It has no
+`models/avatars/` or `playlists/` objects. Stage objects use `.stage`, `.stagequest`,
+`.spinstage`, and `.spinstagequest`. The live stage download route redirects to
+`r2.synthriderz.com`, but the older CDN copies remain listable and mirrorable.
+
+`srm cdn install` places content in the live library and updates `library.sqlite` and
+timestamps. `srm cdn mirror` builds an archive tree and never writes to `CustomSongs`,
+`CustomStages`, `CustomAvatars`, `CustomPlaylists`, SynthDB, or `library.sqlite`.
 
 ### How mirror works
 
-1. **List the bucket.** The command reads the S3-compatible listing at
-   `https://cdn.synthriderz.com/synthriderz/` with `list-type=2`, `prefix=beatmaps/`, and
-   `max-keys=1000`. It follows `NextContinuationToken` until the listing is complete.
-2. **Parse only safe map objects.** A key must be exactly
-   `beatmaps/<map-id>/<filename>`, the ID must be a positive integer, and the filename must
-   end in `.synth`. Path separators, control characters, invalid filename characters, and
-   names ending in a space or dot are skipped. Other bucket prefixes are ignored.
-3. **Apply the ID range.** `--ids` filters on the numeric map ID before classification:
+1. **List the source.** For maps and stages, the command reads the S3-compatible listing at
+   `https://cdn.synthriderz.com/synthriderz/` with `list-type=2`, the type prefix, and
+   `max-keys=1000`. It follows `NextContinuationToken` until the listing is complete. For
+   avatars and playlists, it reads the bare-array API collection instead.
+2. **Parse only safe objects.** A CDN key must be exactly
+   `<prefix>/<content-id>/<filename>`, the ID must be a positive integer, and the filename
+   must use an allowed extension. Path separators, control characters, invalid filename
+   characters, and names ending in a space or dot are skipped.
+3. **Apply the ID range.** `--ids` filters on the numeric content ID before classification:
    `--ids 6463` is one ID, `--ids 5000-6000` is inclusive, `--ids 5000-` runs to the highest
    listed ID, and `--ids -500` starts at 1.
-4. **Classify each map.** The distinct IDs in the remaining listing are checked against the
-   Synthriderz API in batches of 10. A map is `Published`, `Removed` (HTTP 404/410), `Draft`
-   (`is_draft: true`), `Unpublished` (`published: false`), or `Unknown` (transport error).
-   Published and removed maps are included by default. Drafts need `--include-drafts`;
-   unpublished maps need `--include-unpublished`. Unknown maps are skipped and make the
-   run incomplete.
-5. **Select versions.** By default one file is kept per map ID: the highest version parsed
+4. **Classify each item.** CDN items are checked against the Synthriderz API in batches of
+   10. An item is `Published`, `Removed` (HTTP 404/410), `Draft` (`is_draft: true`),
+   `Unpublished` (`published: false`), or `Unknown` (transport error). Published and
+   removed items are included by default. Drafts need `--include-drafts`; unpublished items
+   need `--include-unpublished`. Unknown items are skipped and make the run incomplete.
+5. **Select versions.** For maps, one file is kept per map ID: the highest version parsed
    from the filename by `MapVersionHelper.GetVersionNumber`, with the listing's
-   `LastModified` time and then the filename as tie-breakers. `--all-versions` keeps every
-   listed `.synth` object for the selected maps, including superseded versions.
-6. **Download.** Each selected object is written to
-   `<directory>/beatmaps/<map-id>/<filename>`. Downloads run in parallel, up to
-   `--max-concurrent`, with a per-request timeout.
-7. **Verify and report.** A downloaded file must match the listing `Size`. With
-   `--verify-etag`, a single-part MD5 ETag is also checked. The result tracks maps found,
-   files selected, bytes planned, downloaded, skipped, and failed counts; the CLI prints
-   the selection totals for a dry run and the download totals for a real run.
-
-The mirror keeps the bucket layout:
-
-```text
-<directory>/beatmaps/<map-id>/<filename>
-```
-
-| Option | Behavior |
-| --- | --- |
-| `--all-versions` | Keep every stored version for each map ID. |
-| `--include-drafts` | Include draft maps. |
-| `--include-unpublished` | Include unpublished maps. |
-| `--ids <start>[-<end>]` | Restrict the map ID range. |
-| `--dry-run` | List maps, files, routing, and total size without writing. |
-| `--overwrite` | Download even when a file with the same size already exists. |
-| `--verify-etag` | Verify single-part MD5 ETags after download. |
-| `--max-concurrent <1-16>` | Parallel downloads. Default: `4`. |
-| `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
-| `--verbose` | Show listing pages and skipped files. |
+   `LastModified` time and then the filename as tie-breakers. For stages, every platform
+   variant of the highest version is kept. For avatars and playlists, the API exposes only
+   the current item. `--all-versions` keeps every listed CDN version for maps and stages;
+   the API types have no version history to add.
+6. **Download.** Files go to the layout in the table above. CDN downloads run in parallel,
+   up to `--max-concurrent`, with a per-request timeout. API downloads run sequentially.
+7. **Verify and report.** A CDN download must match the listing `Size`. With
+   `--verify-etag`, a single-part MD5 ETag is also checked. API downloads have no listing
+   size or ETag, so they are not size-verified.
 
 ### Selection rules
 
@@ -335,49 +314,87 @@ The mirror keeps the bucket layout:
 | Unpublished | No | `--include-unpublished` |
 | Unknown | No | — (reported as a failure) |
 
-Removed maps stay eligible because the CDN can retain archives after the site listing is
-gone. This is what makes mirror useful as an archive. A map whose status cannot be read is
-not guessed: it is skipped, an error is logged, and the command exits with status 1 even if
-every other file downloaded successfully.
+Removed items stay eligible because the CDN can retain archives after the site listing is
+gone. An item whose status cannot be read is not guessed: it is skipped, an error is
+logged, and the command exits with status 1 even if every other file downloaded
+successfully.
 
 ### Downloads, resume, and integrity
 
-The command does not need a filename in advance. It discovers files from the listing and
-creates the destination directories as needed.
+The command does not need a filename in advance. It discovers files from the listing or the
+API and creates the destination directories as needed.
 
 - If the final file already exists and `--overwrite` is not set, it is skipped when its size
-  matches the listing. With `--verify-etag`, the existing file's MD5 must also match. This
-  is the resume path for an interrupted run.
-- If the existing file has the wrong size or ETag, it is replaced.
+  matches the CDN listing. With `--verify-etag`, the existing file's MD5 must also match.
+  Installed stages, avatars, and playlists cache that MD5 in `content_files`; the cache is
+  reused only while the file length and modification time still match.
+  This is the resume path for an interrupted CDN run.
+- API mirror mode skips an existing file by name; it cannot compare sizes without another
+  request.
+- If an existing CDN file has the wrong size or ETag, it is replaced.
 - `--overwrite` downloads the file again even when the existing size matches.
-- A download goes to a temporary `.srm-cdn-<guid>.partial` file in the destination map
-  folder. The final file is replaced only after the download succeeds, the size matches,
-  and the optional ETag check passes. A failed or cancelled download deletes its partial
-  file and leaves the previous final file untouched.
-- The destination path must stay inside `<directory>`; unsafe paths are rejected.
-- The mirror does not delete files that are no longer in the listing, does not prune old
+- A download goes to a temporary `.srm-cdn-<guid>.partial` file. The final file is replaced
+  only after the download succeeds and, for CDN files, the size and optional ETag checks
+  pass. A failed or cancelled download deletes its partial file and leaves the previous
+  final file untouched.
+- The destination path must stay inside the target directory; unsafe paths are rejected.
+- The mirror does not delete files that are no longer in the source, does not prune old
   versions, and does not compare archive contents beyond size and the optional ETag.
+
+### Options
+
+| Option | Behavior |
+| --- | --- |
+| `--type <type>` | Select `maps`, `stages`, `avatars`, or `playlists`. Default: `maps`. |
+| `--all-versions` | Keep every stored CDN version for each ID. Maps and stages only. |
+| `--include-drafts` | Include draft items. |
+| `--include-unpublished` | Include unpublished items. |
+| `--ids <start>[-<end>]` | Restrict the content ID range. |
+| `--dry-run` | List items, files, routing, and total size without writing. With `--verbose`, also list removed IDs and missing files. |
+| `--overwrite` | Download even when a file with the same size already exists. |
+| `--verify-etag` | Verify single-part MD5 ETags after download. CDN types only. |
+| `--max-concurrent <1-16>` | Parallel CDN downloads. Default: `4`. |
+| `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
+| `--verbose` | Show listing progress, ignored-file counts, removed IDs, missing files, and skipped files. |
+
+### Install destinations
+
+For maps, the install destination depends on the API state:
+
+| API state | Current version | Older versions with `--all-versions` |
+| --- | --- | --- |
+| Published | `CustomSongs` | `OLD_VERSIONS` |
+| Draft | `CustomSongs` | `OLD_DRAFTS` |
+| Unpublished | `CustomSongs` plus an `UNPUBLISHED` copy | `OLD_VERSIONS` |
+| Removed | `REMOVED` | `REMOVED` (or `OLD_DRAFTS` for a known draft) |
+
+Existing map files are found in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`,
+`REMOVED`, and `PRIVATE`. A file in the wrong folder is moved or copied instead of
+downloaded. Only a file missing from every folder is fetched from the CDN. The install
+updates `library.sqlite` and applies timestamps.
+
+Stages install into `CustomStages`, avatars into `CustomAvatars`, and playlists into
+`CustomPlaylists`. Stage installs keep every platform variant of the selected version.
+The content install records files in `library.sqlite` and applies API timestamps; stage
+timestamps also target `StagesCache.date_created` when SynthDB is present.
 
 ### Mirror versus install
 
 | Behavior | `srm cdn mirror` | `srm cdn install` |
 | --- | --- | --- |
-| Destination | `<directory>/beatmaps/<id>/<filename>` | `CustomSongs`, `OLD_VERSIONS`, `OLD_DRAFTS`, `UNPUBLISHED`, `REMOVED` |
+| Destination | Bucket-shaped archive tree | Live content folders |
 | Writes `library.sqlite` | No | Yes |
 | Writes SynthDB timestamps | No | Yes |
-| Moves or reuses library files | No | Yes |
+| Moves or reuses library files | No | Maps only |
 | Applies download policy blocks | No | No |
-| Includes removed maps | Yes | Yes |
-| Default version selection | Highest filename version per ID | Highest filename version per ID |
+| Includes removed items | Yes | Yes |
+| Default version selection | Highest version per ID; stage variants kept | Highest version per ID; stage variants kept |
 | Best use | Backup, offline archive, CDN replica | Populate or repair a live library |
 
 Both modes perform API classification and therefore need network access even with
-`--dry-run`. `--dry-run` still lists the bucket and checks map status, but it writes no
-files and downloads no archives. On a large bucket, the API classification and listing are
+`--dry-run`. `--dry-run` still lists the source and checks status, but it writes no files
+and downloads no archives. On a large bucket, the API classification and listing are
 usually the slow parts; `--ids` limits both.
-
-The command does not mirror stages, avatars, or playlists. It only reads the `beatmaps/`
-prefix and only accepts `.synth` objects.
 
 Install mode always uses the API timestamp first. If a map has been removed from the site,
 the timestamp inside `synthriderz.meta.json` is compared with the newest date in the other
@@ -390,9 +407,15 @@ free space.
 ```powershell
 srm cdn install --dry-run
 srm cdn install "C:\...\SynthRidersUC"
+srm cdn install --type stages --dry-run
+srm cdn install --type avatars --ids 113
+srm cdn install --type playlists --ids 3209
 srm cdn mirror D:\SynthRiderzCDN --dry-run
 srm cdn mirror D:\SynthRiderzCDN --all-versions
 srm cdn mirror D:\SynthRiderzCDN --ids 6463
+srm cdn mirror D:\SynthRiderzCDN --type stages --ids 174
+srm cdn mirror D:\SynthRiderzContent --type avatars --ids 113
+srm cdn mirror D:\SynthRiderzContent --type playlists --ids 3209
 ```
 
 ## Fix (`srm fix`)
@@ -429,6 +452,22 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.0
+
+- Added `--type maps|stages|avatars|playlists` to `srm cdn install` and `srm cdn mirror`.
+  Maps and stages come from the public CDN listing; avatars and playlists come from the
+  Synthriderz API and use the same archive and install rules.
+- Added stage, avatar, and playlist install support, including registration in
+  `library.sqlite` and timestamp application for `CustomStages`, `CustomAvatars`, and
+  `CustomPlaylists`.
+- Improved `srm cdn` progress and dry-run output: CDN listing progress is a single updating
+  line, ignored existing files are summarized instead of logged one by one, and
+  `--dry-run --verbose` lists removed map IDs and missing files.
+- Cached content-file MD5 hashes with file length and modification time so `--verify-etag`
+  can reuse unchanged stage, avatar, and playlist hashes.
+- Updated CDN documentation and tests for the new content types, dry-run reporting, and
+  MD5 cache.
 
 ## Version 1.13.1
 

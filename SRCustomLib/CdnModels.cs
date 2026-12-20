@@ -1,18 +1,21 @@
 using System;
+using SRTimestampLib.Models;
 
 namespace SRCustomLib
 {
     /// <summary>
-    /// One object listed in the Synthriderz CDN bucket.
+    /// One content object listed in the Synthriderz CDN bucket.
     /// </summary>
-    public sealed record CdnBeatmapFile(
-        int MapId,
+    public sealed record CdnContentFile(
+        ContentType ContentType,
+        int ContentId,
         string Key,
         string FileName,
         long Size,
         string? ETag,
         DateTimeOffset LastModifiedUtc)
     {
+        public int MapId => ContentId;
         public int VersionNumber => SRTimestampLib.MapVersionHelper.GetVersionNumber(FileName);
     }
 
@@ -27,35 +30,48 @@ namespace SRCustomLib
         int? EndId = null,
         int MaxConcurrentDownloads = 4,
         int TimeoutSeconds = 120,
-        bool VerifyEtag = false);
+        bool VerifyEtag = false,
+        ContentType ContentType = ContentType.Map);
 
     public static class CdnPublicationFilter
     {
         public static bool ShouldInclude(
-            CdnMapStatus status,
+            CdnContentStatus status,
             bool includeDrafts,
             bool includeUnpublished) =>
             status.Publication switch
             {
-                CdnMapPublication.Published => true,
-                CdnMapPublication.Removed => true,
-                CdnMapPublication.Draft => includeDrafts,
-                CdnMapPublication.Unpublished => includeUnpublished,
+                CdnPublication.Published => true,
+                CdnPublication.Removed => true,
+                CdnPublication.Draft => includeDrafts,
+                CdnPublication.Unpublished => includeUnpublished,
                 _ => false,
             };
     }
 
     public readonly record struct CdnDownloadResult(
         bool Success,
-        int MapsFound,
+        int ItemsFound,
         int FilesFound,
-        int MapsSelected,
+        int ItemsSelected,
         int FilesSelected,
         long BytesPlanned,
         int Downloaded,
         int Skipped,
         int Failed,
         long BytesDownloaded);
+
+    public static class CdnContentPaths
+    {
+        public static string GetBucketPrefix(ContentType contentType) => contentType switch
+        {
+            ContentType.Map => "beatmaps",
+            ContentType.Stage => "models/stages",
+            ContentType.Avatar => "models/avatars",
+            ContentType.Playlist => "playlists",
+            _ => throw new ArgumentOutOfRangeException(nameof(contentType), contentType, null),
+        };
+    }
 
     public enum CdnFileDownloadOutcome
     {

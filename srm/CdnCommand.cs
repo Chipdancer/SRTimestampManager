@@ -1,5 +1,6 @@
 using SRCustomLib;
 using SRTimestampLib;
+using SRTimestampLib.Models;
 
 namespace SynthRiderzManager;
 
@@ -20,6 +21,7 @@ internal static class CdnCommand
         }
 
         bool install = mode == "install";
+        ContentType contentType = ContentType.Map;
         string? directory = null;
         bool dryRun = false;
         bool overwrite = false;
@@ -35,7 +37,22 @@ internal static class CdnCommand
         for (int i = 1; i < args.Length; i++)
         {
             string arg = args[i];
-            if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
+            if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length ||
+                    !TryParseContentType(args[++i], out contentType))
+                {
+                    return InvalidArguments();
+                }
+            }
+            else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryParseContentType(arg["--type=".Length..], out contentType))
+                {
+                    return InvalidArguments();
+                }
+            }
+            else if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
             {
                 allVersions = true;
             }
@@ -110,18 +127,49 @@ internal static class CdnCommand
                 return InvalidArguments();
             }
 
-            return await RunInstallAsync(
+            if (contentType == ContentType.Map)
+            {
+                return await RunInstallAsync(
+                    directory,
+                    dryRun,
+                    overwrite,
+                    !allVersions,
+                    includeDrafts,
+                    includeUnpublished,
+                    verifyEtag,
+                    verbose,
+                    startId,
+                    endId,
+                    maxConcurrentDownloads,
+                    timeoutSeconds);
+            }
+
+            if (contentType == ContentType.Stage)
+            {
+                return await RunStageInstallAsync(
+                    directory,
+                    dryRun,
+                    overwrite,
+                    !allVersions,
+                    includeDrafts,
+                    includeUnpublished,
+                    verifyEtag,
+                    verbose,
+                    startId,
+                    endId,
+                    maxConcurrentDownloads,
+                    timeoutSeconds);
+            }
+
+            return await RunApiContentInstallAsync(
+                contentType,
                 directory,
                 dryRun,
-                overwrite,
-                !allVersions,
                 includeDrafts,
                 includeUnpublished,
-                verifyEtag,
                 verbose,
                 startId,
                 endId,
-                maxConcurrentDownloads,
                 timeoutSeconds);
         }
 
@@ -149,17 +197,59 @@ internal static class CdnCommand
 
         var logger = new SRLogHandler { Verbose = verbose };
         using var cancellation = ConsoleCancellationScope.Create();
+        CdnDownloadResult result;
+        if (contentType is ContentType.Avatar or ContentType.Playlist)
+        {
+            var archiver = new ApiContentArchiver(new ContentApiSource(), logger);
+            try
+            {
+                ConsoleOutput.WriteLine(
+                    $"Listing {contentType.ToString().ToLowerInvariant()} content from the Synthriderz API...",
+                    ConsoleColor.Cyan);
+                result = await archiver.ArchiveAsync(
+                    contentType,
+                    new CdnDownloadOptions(
+                        fullOutput,
+                        DryRun: dryRun,
+                        Overwrite: overwrite,
+                        LatestVersionOnly: true,
+                        IncludeDrafts: includeDrafts,
+                        IncludeUnpublished: includeUnpublished,
+                        StartId: startId,
+                        EndId: endId,
+                        MaxConcurrentDownloads: maxConcurrentDownloads,
+                        TimeoutSeconds: timeoutSeconds,
+                        VerifyEtag: false,
+                        ContentType: contentType),
+                    cancellation.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                Console.Error.WriteLine("CDN mirror cancelled.");
+                return 1;
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine($"CDN mirror failed: {e.Message}");
+                return 1;
+            }
+
+            return PrintMirrorResult(contentType, dryRun, result);
+        }
+
         var files = new CustomFileManager(logger) { DryRun = dryRun };
         var downloadManager = new DownloadManagerZ(logger, files);
         var catalog = new CdnCatalog();
         var downloader = new CdnBulkDownloader(
             catalog,
             logger,
-            new CdnMapStatusProvider(downloadManager));
+            new CdnStatusProvider(downloadManager, logger: logger));
         try
         {
-            ConsoleOutput.WriteLine("Listing CDN beatmap inventory...", ConsoleColor.Cyan);
-            CdnDownloadResult result = await downloader.DownloadAsync(
+            ConsoleOutput.WriteLine(
+                $"Listing CDN {contentType.ToString().ToLowerInvariant()} inventory...",
+                ConsoleColor.Cyan);
+            result = await downloader.DownloadAsync(
                 new CdnDownloadOptions(
                     fullOutput,
                     DryRun: dryRun,
@@ -171,30 +261,10 @@ internal static class CdnCommand
                     EndId: endId,
                     MaxConcurrentDownloads: maxConcurrentDownloads,
                     TimeoutSeconds: timeoutSeconds,
-                    VerifyEtag: verifyEtag),
+                    VerifyEtag: verifyEtag,
+                    ContentType: contentType),
                 cancellation.Token);
-            if (dryRun)
-            {
-                ConsoleOutput.WriteLine(
-                    $"Dry run: {result.MapsSelected:N0} map(s), {result.FilesSelected:N0} file(s), " +
-                    $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.",
-                    ConsoleColor.Yellow);
-            }
-            else if (result.Success)
-            {
-                ConsoleOutput.WriteLine(
-                    $"CDN mirror complete: {result.Downloaded:N0} file(s) downloaded, " +
-                    $"{result.Skipped:N0} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
-                    ConsoleColor.Green);
-            }
-            else
-            {
-                Console.Error.WriteLine(
-                    $"CDN mirror incomplete: {result.Downloaded:N0} downloaded, " +
-                    $"{result.Skipped:N0} skipped, {result.Failed:N0} failed. Review the errors above.");
-            }
-
-            return result.Success ? 0 : 1;
+            return PrintMirrorResult(contentType, dryRun, result);
         }
         catch (OperationCanceledException)
         {
@@ -239,7 +309,7 @@ internal static class CdnCommand
         using var cancellation = ConsoleCancellationScope.Create();
         var files = new CustomFileManager(logger) { DryRun = dryRun };
         var downloadManager = new DownloadManagerZ(logger, files);
-        var statusProvider = new CdnMapStatusProvider(downloadManager);
+        var statusProvider = new CdnStatusProvider(downloadManager);
         var installer = new CdnRepositoryInstaller(
             new CdnCatalog(),
             statusProvider,
@@ -275,10 +345,35 @@ internal static class CdnCommand
             if (dryRun)
             {
                 ConsoleOutput.WriteLine(
-                    $"Dry run: {result.MapsFound:N0} map(s) ({status}), " +
+                    $"Dry run: {result.ItemsFound:N0} map(s) ({status}), " +
                     $"{result.FilesFound:N0} file(s), {result.FilesMissing:N0} missing " +
                     $"({CdnBulkDownloader.FormatBytes(result.BytesPlanned)}); no files written.",
                     ConsoleColor.Yellow);
+                if (result.FilesIgnored > 0)
+                {
+                    Console.WriteLine(
+                        $"Ignored {result.FilesIgnored:N0} existing file(s) whose size or ETag " +
+                        "does not match the CDN.");
+                }
+
+                if (verbose)
+                {
+                    if (result.RemovedMapIds is { Count: > 0 })
+                    {
+                        Console.WriteLine(
+                            $"Confirmed missing map IDs ({result.RemovedMapIds.Count:N0}): " +
+                            string.Join(", ", result.RemovedMapIds));
+                    }
+
+                    if (result.MissingFiles is { Count: > 0 })
+                    {
+                        Console.WriteLine($"Missing files ({result.MissingFiles.Count:N0}):");
+                        foreach (string file in result.MissingFiles)
+                        {
+                            Console.WriteLine($"  {file}");
+                        }
+                    }
+                }
             }
             else if (result.Success)
             {
@@ -312,6 +407,242 @@ internal static class CdnCommand
         }
     }
 
+
+    private static async Task<int> RunStageInstallAsync(
+        string? libraryDirectory,
+        bool dryRun,
+        bool overwrite,
+        bool latestVersionOnly,
+        bool includeDrafts,
+        bool includeUnpublished,
+        bool verifyEtag,
+        bool verbose,
+        int? startId,
+        int? endId,
+        int maxConcurrentDownloads,
+        int timeoutSeconds)
+    {
+        if (libraryDirectory != null)
+        {
+            FileUtils.OverrideSynthCustomContentDir =
+                ContentRootResolver.Resolve(libraryDirectory);
+        }
+
+        string targetDirectory = FileUtils.CustomStagesPath;
+        if (File.Exists(targetDirectory))
+        {
+            Console.Error.WriteLine($"CustomStages path is a file: {targetDirectory}");
+            return 2;
+        }
+
+        var logger = new SRLogHandler { Verbose = verbose };
+        using var cancellation = ConsoleCancellationScope.Create();
+        var files = new CustomFileManager(logger) { DryRun = dryRun };
+        var downloadManager = new DownloadManagerZ(logger, files);
+        var installer = new CdnContentInstaller(
+            new CdnCatalog(),
+            new CdnStatusProvider(downloadManager, logger: logger),
+            files,
+            logger);
+        try
+        {
+            ConsoleOutput.WriteLine(
+                $"Installing CDN stages into {targetDirectory}...",
+                ConsoleColor.Cyan);
+            CdnContentInstallResult result = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    targetDirectory,
+                    DryRun: dryRun,
+                    Overwrite: overwrite,
+                    LatestVersionOnly: latestVersionOnly,
+                    IncludeDrafts: includeDrafts,
+                    IncludeUnpublished: includeUnpublished,
+                    StartId: startId,
+                    EndId: endId,
+                    MaxConcurrentDownloads: maxConcurrentDownloads,
+                    TimeoutSeconds: timeoutSeconds,
+                    VerifyEtag: verifyEtag),
+                cancellation.Token);
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLine(
+                    $"Dry run: {result.ItemsSelected:N0} stage(s), {result.FilesSelected:N0} file(s), " +
+                    $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.",
+                    ConsoleColor.Yellow);
+            }
+            else if (result.Success)
+            {
+                ConsoleOutput.WriteLine(
+                    $"CDN stage install complete: {result.Downloaded:N0} downloaded, " +
+                    $"{result.Skipped:N0} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
+                    ConsoleColor.Green);
+            }
+            else
+            {
+                Console.Error.WriteLine(
+                    $"CDN stage install incomplete: {result.Downloaded:N0} downloaded, " +
+                    $"{result.Skipped:N0} skipped, {result.Failed:N0} failed, " +
+                    $"{result.Unknown:N0} unresolved stage(s). Review the errors above.");
+            }
+
+            return result.Success ? 0 : 1;
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("CDN stage install cancelled.");
+            return 1;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"CDN stage install failed: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static async Task<int> RunApiContentInstallAsync(
+        ContentType contentType,
+        string? libraryDirectory,
+        bool dryRun,
+        bool includeDrafts,
+        bool includeUnpublished,
+        bool verbose,
+        int? startId,
+        int? endId,
+        int timeoutSeconds)
+    {
+        if (libraryDirectory != null)
+        {
+            FileUtils.OverrideSynthCustomContentDir =
+                ContentRootResolver.Resolve(libraryDirectory);
+        }
+
+        string targetDirectory = contentType switch
+        {
+            ContentType.Avatar => FileUtils.CustomAvatarsPath,
+            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
+            _ => throw new ArgumentOutOfRangeException(nameof(contentType)),
+        };
+        if (File.Exists(targetDirectory))
+        {
+            Console.Error.WriteLine($"Content path is a file: {targetDirectory}");
+            return 2;
+        }
+
+        var logger = new SRLogHandler { Verbose = verbose };
+        using var cancellation = ConsoleCancellationScope.Create();
+        var files = new CustomFileManager(logger) { DryRun = dryRun };
+        var manager = new ContentDownloadManager(
+            logger,
+            database: files.db,
+            customFileManager: files);
+        try
+        {
+            ConsoleOutput.WriteLine(
+                $"Installing {contentType.ToString().ToLowerInvariant()} content into {targetDirectory}...",
+                ConsoleColor.Cyan);
+            ContentDownloadResult result = await manager.DownloadAsync(
+                contentType,
+                includeUnpublished: includeDrafts || includeUnpublished,
+                dryRun: dryRun,
+                cancellationToken: cancellation.Token,
+                timeoutSec: timeoutSeconds,
+                bypassPolicy: true,
+                startId: startId,
+                endId: endId);
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLine(
+                    $"Dry run: {result.Found:N0} item(s), {result.Planned:N0} would be downloaded; " +
+                    "no files written.",
+                    ConsoleColor.Yellow);
+            }
+            else if (result.Success)
+            {
+                ConsoleOutput.WriteLine(
+                    $"CDN {contentType.ToString().ToLowerInvariant()} install complete: " +
+                    $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped.",
+                    ConsoleColor.Green);
+            }
+            else
+            {
+                Console.Error.WriteLine(
+                    $"CDN {contentType.ToString().ToLowerInvariant()} install incomplete: " +
+                    $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped, " +
+                    $"{result.Failed:N0} failed. Review the errors above.");
+            }
+
+            return result.Success ? 0 : 1;
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("CDN content install cancelled.");
+            return 1;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"CDN content install failed: {e.Message}");
+            return 1;
+        }
+    }
+
+    private static int PrintMirrorResult(
+        ContentType contentType,
+        bool dryRun,
+        CdnDownloadResult result)
+    {
+        string label = contentType.ToString().ToLowerInvariant();
+        if (dryRun)
+        {
+            string size = result.BytesPlanned > 0
+                ? CdnBulkDownloader.FormatBytes(result.BytesPlanned)
+                : "size not reported by the API";
+            ConsoleOutput.WriteLine(
+                $"Dry run: {result.ItemsSelected:N0} {label} item(s), " +
+                $"{result.FilesSelected:N0} file(s), {size}; no files written.",
+                ConsoleColor.Yellow);
+        }
+        else if (result.Success)
+        {
+            ConsoleOutput.WriteLine(
+                $"CDN {label} mirror complete: {result.Downloaded:N0} file(s) downloaded, " +
+                $"{result.Skipped:N0} skipped, " +
+                $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
+                ConsoleColor.Green);
+        }
+        else
+        {
+            Console.Error.WriteLine(
+                $"CDN {label} mirror incomplete: {result.Downloaded:N0} downloaded, " +
+                $"{result.Skipped:N0} skipped, {result.Failed:N0} failed. Review the errors above.");
+        }
+
+        return result.Success ? 0 : 1;
+    }
+
+    private static bool TryParseContentType(string value, out ContentType contentType)
+    {
+        switch (value.Trim().TrimEnd('s').ToLowerInvariant())
+        {
+            case "map":
+            case "beatmap":
+                contentType = ContentType.Map;
+                return true;
+            case "stage":
+                contentType = ContentType.Stage;
+                return true;
+            case "avatar":
+                contentType = ContentType.Avatar;
+                return true;
+            case "playlist":
+                contentType = ContentType.Playlist;
+                return true;
+            default:
+                contentType = default;
+                return false;
+        }
+    }
+
     private static bool TryParsePositiveInt(string text, out int value) =>
         int.TryParse(text, out value) && value > 0;
 
@@ -333,22 +664,27 @@ internal static class CdnCommand
             ConsoleColor.Cyan);
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
-        Console.WriteLine("  srm cdn install [directory] [options]");
-        Console.WriteLine("  srm cdn mirror <directory> [options]");
+        Console.WriteLine("  srm cdn install [directory] [--type <type>] [options]");
+        Console.WriteLine("  srm cdn mirror <directory> [--type <type>] [options]");
         Console.WriteLine("  srm cdn --help | -h");
         Console.WriteLine();
         Console.WriteLine("Modes");
-        Console.WriteLine("  install   Place archives in CustomSongs and archive folders, update library.sqlite,");
-        Console.WriteLine("            and apply timestamps. [directory] is an optional SynthRidersUC root.");
-        Console.WriteLine("  mirror    Copy the bucket layout to <directory>/beatmaps/<id>/<filename>.");
+        Console.WriteLine("  install   Place content in the live library and apply timestamps.");
+        Console.WriteLine("            [directory] is an optional SynthRidersUC root.");
+        Console.WriteLine("  mirror    Copy the bucket layout to <directory>/<prefix>/<id>/<filename>.");
         Console.WriteLine("            The target directory is required.");
         Console.WriteLine();
+        ConsoleOutput.WriteLine("Content types", ConsoleColor.Yellow);
+        Console.WriteLine("  --type maps|stages|avatars|playlists   Default: maps.");
+        Console.WriteLine("  Maps and stages are read from the CDN object listing.");
+        Console.WriteLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
+        Console.WriteLine();
         ConsoleOutput.WriteLine("Selection", ConsoleColor.Yellow);
-        Console.WriteLine("  --all-versions             Keep every stored version for each map ID.");
-        Console.WriteLine("  --include-drafts           Include draft maps.");
-        Console.WriteLine("  --include-unpublished      Include unpublished maps.");
-        Console.WriteLine("  --ids <start>[-<end>]      Include map IDs in an explicit range.");
-        Console.WriteLine("  Default: highest published version per map.");
+        Console.WriteLine("  --all-versions             Keep every stored version for each ID.");
+        Console.WriteLine("  --include-drafts           Include draft items.");
+        Console.WriteLine("  --include-unpublished      Include unpublished items.");
+        Console.WriteLine("  --ids <start>[-<end>]      Include content IDs in an explicit range.");
+        Console.WriteLine("  Default: highest version per ID; stages keep every platform variant.");
         Console.WriteLine();
         ConsoleOutput.WriteLine("Options", ConsoleColor.Yellow);
         Console.WriteLine("  --dry-run                  Report the plan without writing files.");
@@ -360,7 +696,10 @@ internal static class CdnCommand
         Console.WriteLine();
         Console.WriteLine("Examples");
         Console.WriteLine("  srm cdn install --dry-run");
-        Console.WriteLine("  srm cdn install --include-drafts --include-unpublished --all-versions");
+        Console.WriteLine("  srm cdn install --type stages --dry-run");
+        Console.WriteLine("  srm cdn install --type avatars");
         Console.WriteLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
+        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
+        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
     }
 }

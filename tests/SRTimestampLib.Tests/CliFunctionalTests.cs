@@ -138,7 +138,8 @@ namespace SRTimestampLib.Tests
             Assert.Contains("--all-versions", capture.Out);
             Assert.Contains("--include-drafts", capture.Out);
             Assert.Contains("--include-unpublished", capture.Out);
-            Assert.Contains("beatmaps/<id>/<filename>", capture.Out);
+            Assert.Contains("--type maps|stages|avatars|playlists", capture.Out);
+            Assert.Contains("<prefix>/<id>/<filename>", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "cdn" }));
@@ -152,6 +153,13 @@ namespace SRTimestampLib.Tests
             Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "cdn", "mirror", _directory, "--ids", "3-2",
+            }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "cdn", "mirror", _directory, "--type", "unknown",
             }));
             Assert.Contains("Invalid arguments", capture.Error);
 

@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using SRCustomLib;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    [Collection("FileUtils")]
+    [Trait("Category", "Network")]
+    public sealed class CdnContentInstallerTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _synthRoot;
+        private readonly string _customStages;
+        private readonly TestLogger _logger = new();
+
+        public CdnContentInstallerTests()
+        {
+            _directory = Path.Combine(
+                Path.GetTempPath(),
+                "srtimestamp-cdn-content-" + Guid.NewGuid().ToString("N"));
+            _synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            _customStages = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(_customStages);
+            Directory.CreateDirectory(Path.Combine(_directory, "persistent"));
+            FileUtils.OverrideSynthCustomContentDir = _synthRoot;
+            FileUtils.OverridePersistentFolder = Path.Combine(_directory, "persistent");
+        }
+
+        public void Dispose()
+        {
+            FileUtils.OverrideSynthCustomContentDir = "";
+            FileUtils.OverridePersistentFolder = "";
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        [Fact]
+        public async Task InstallAsync_WritesStageVariantsAndRecordsThem()
+        {
+            const string pc = "pc stage";
+            const string quest = "quest stage";
+            string pcKey = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
+            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagequest";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                (pcKey, Encoding.UTF8.GetByteCount(pc)),
+                (questKey, Encoding.UTF8.GetByteCount(quest))));
+            server.Enqueue(200, pc);
+            server.Enqueue(200, quest);
+
+            var files = new CustomFileManager(_logger);
+            var installer = new CdnContentInstaller(
+                new CdnCatalog(server.BaseUrl),
+                new FakeStatusProvider(new Dictionary<int, CdnContentStatus>
+                {
+                    [174] = new CdnContentStatus(174, CdnPublication.Published, new StageItem
+                    {
+                        id = 174,
+                        name = "Rainbow Road",
+                        published = true,
+                        published_at = "2023-11-03T01:11:46.666Z",
+                    }),
+                }),
+                files,
+                _logger);
+
+            CdnContentInstallResult result = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    _customStages,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(2, result.Downloaded);
+            Assert.Equal(pc, await File.ReadAllTextAsync(
+                Path.Combine(_customStages, Path.GetFileName(pcKey))));
+            Assert.Equal(quest, await File.ReadAllTextAsync(
+                Path.Combine(_customStages, Path.GetFileName(questKey))));
+            var records = files.db.GetContentFilesCopy(ContentType.Stage, 174);
+            Assert.Equal(2, records.Count);
+            Assert.All(records, record =>
+            {
+                Assert.Equal("installed", record.Status);
+                Assert.Equal(32, record.Md5.Length);
+                Assert.True(record.LastWriteTimeUtcTicks > 0);
+                Assert.Equal(record.Md5, files.db.GetCachedContentFileMd5(record.FilePath));
+            });
+        }
+
+        private static string ListingXml(params (string Key, long Size)[] files)
+        {
+            var builder = new StringBuilder();
+            builder.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+            builder.Append("<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
+            builder.Append("<IsTruncated>false</IsTruncated>");
+            foreach ((string key, long size) in files)
+            {
+                builder.Append("<Contents><Key>");
+                builder.Append(System.Security.SecurityElement.Escape(key));
+                builder.Append("</Key><LastModified>2024-07-19T14:18:08.000Z</LastModified><Size>");
+                builder.Append(size);
+                builder.Append("</Size></Contents>");
+            }
+
+            builder.Append("</ListBucketResult>");
+            return builder.ToString();
+        }
+
+        private sealed class FakeStatusProvider : ICdnStatusProvider
+        {
+            private readonly IReadOnlyDictionary<int, CdnContentStatus> _statuses;
+
+            public FakeStatusProvider(IReadOnlyDictionary<int, CdnContentStatus> statuses)
+            {
+                _statuses = statuses;
+            }
+
+            public Task<IReadOnlyDictionary<int, CdnContentStatus>> GetStatusesAsync(
+                ContentType contentType,
+                IReadOnlyCollection<int> contentIds,
+                CancellationToken cancellationToken = default) =>
+                Task.FromResult(_statuses);
+        }
+    }
+}

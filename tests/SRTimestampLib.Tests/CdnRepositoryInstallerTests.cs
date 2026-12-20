@@ -67,9 +67,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
                 });
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
@@ -100,19 +100,19 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(
+                    [42] = new CdnContentStatus(
                         42,
-                        CdnMapPublication.Published,
+                        CdnPublication.Published,
                         CreateMap(42, publishedV2, published: true, isDraft: false)),
-                    [77] = new CdnMapStatus(
+                    [77] = new CdnContentStatus(
                         77,
-                        CdnMapPublication.Draft,
+                        CdnPublication.Draft,
                         CreateMap(77, draftV2, published: true, isDraft: true)),
-                    [88] = new CdnMapStatus(
+                    [88] = new CdnContentStatus(
                         88,
-                        CdnMapPublication.Unpublished,
+                        CdnPublication.Unpublished,
                         CreateMap(88, unpublishedV2, published: false, isDraft: false)),
                 });
 
@@ -145,9 +145,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
                 },
                 latestVersionOnly: false);
 
@@ -184,9 +184,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [77] = new CdnMapStatus(77, CdnMapPublication.Draft, map),
+                    [77] = new CdnContentStatus(77, CdnPublication.Draft, map),
                 },
                 latestVersionOnly: false,
                 includeDrafts: true);
@@ -215,9 +215,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [88] = new CdnMapStatus(88, CdnMapPublication.Unpublished, map),
+                    [88] = new CdnContentStatus(88, CdnPublication.Unpublished, map),
                 },
                 latestVersionOnly: false,
                 includeUnpublished: true);
@@ -257,9 +257,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [99] = new CdnMapStatus(99, CdnMapPublication.Removed, null),
+                    [99] = new CdnContentStatus(99, CdnPublication.Removed, null),
                 },
                 latestVersionOnly: false);
 
@@ -297,9 +297,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
                 },
                 latestVersionOnly: false);
 
@@ -333,9 +333,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
                 },
                 latestVersionOnly: false);
 
@@ -350,6 +350,40 @@ namespace SRTimestampLib.Tests
                 Path.GetFileName(v1Key))));
         }
 
+
+        [Fact]
+        public async Task InstallAsync_DryRunReportsMissingFilesAndRemovedIds()
+        {
+            string key = "beatmaps/42/42-song.synth";
+            string removedKey = "beatmaps/43/43-song.synth";
+            byte[] payload = CreateArchive(42, "hash-42");
+            byte[] removedPayload = CreateArchive(43, "hash-43");
+            File.WriteAllBytes(
+                Path.Combine(_customSongs, Path.GetFileName(key)),
+                new byte[payload.Length + 1]);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((key, payload), (removedKey, removedPayload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(
+                        42,
+                        CdnPublication.Published,
+                        CreateMap(42, key, published: true, isDraft: false)),
+                    [43] = new CdnContentStatus(43, CdnPublication.Removed, null),
+                },
+                dryRun: true);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(2, result.FilesMissing);
+            Assert.Equal(1, result.FilesIgnored);
+            Assert.Contains(Path.GetFileName(key), result.MissingFiles!);
+            Assert.Contains(Path.GetFileName(removedKey), result.MissingFiles!);
+            Assert.Contains(43, result.RemovedMapIds!);
+        }
+
         [Fact]
         public async Task InstallAsync_SkipsMapsWithUnknownApiStatus()
         {
@@ -360,9 +394,9 @@ namespace SRTimestampLib.Tests
 
             CdnRepositoryResult result = await InstallAsync(
                 server,
-                new Dictionary<int, CdnMapStatus>
+                new Dictionary<int, CdnContentStatus>
                 {
-                    [42] = new CdnMapStatus(42, CdnMapPublication.Unknown, null),
+                    [42] = new CdnContentStatus(42, CdnPublication.Unknown, null),
                 });
 
             Assert.False(result.Success);
@@ -383,12 +417,12 @@ namespace SRTimestampLib.Tests
                 _logger,
                 files,
                 new ContentApiSource(server.BaseUrl));
-            var provider = new CdnMapStatusProvider(downloadManager);
+            var provider = new CdnStatusProvider(downloadManager);
 
-            IReadOnlyDictionary<int, CdnMapStatus> statuses =
-                await provider.GetStatusesAsync(new[] { 42 });
+            IReadOnlyDictionary<int, CdnContentStatus> statuses =
+                await provider.GetStatusesAsync(ContentType.Map, new[] { 42 });
 
-            Assert.Equal(CdnMapPublication.Published, statuses[42].Publication);
+            Assert.Equal(CdnPublication.Published, statuses[42].Publication);
             Assert.Equal("42-v2-song.synth", statuses[42].Map!.filename);
         }
 
@@ -402,20 +436,21 @@ namespace SRTimestampLib.Tests
                 _logger,
                 files,
                 new ContentApiSource(server.BaseUrl));
-            var provider = new CdnMapStatusProvider(downloadManager);
+            var provider = new CdnStatusProvider(downloadManager);
 
-            IReadOnlyDictionary<int, CdnMapStatus> statuses =
-                await provider.GetStatusesAsync(new[] { 43 });
+            IReadOnlyDictionary<int, CdnContentStatus> statuses =
+                await provider.GetStatusesAsync(ContentType.Map, new[] { 43 });
 
-            Assert.Equal(CdnMapPublication.Removed, statuses[43].Publication);
+            Assert.Equal(CdnPublication.Removed, statuses[43].Publication);
         }
 
         private async Task<CdnRepositoryResult> InstallAsync(
             TestHttpServer server,
-            IReadOnlyDictionary<int, CdnMapStatus> statuses,
+            IReadOnlyDictionary<int, CdnContentStatus> statuses,
             bool latestVersionOnly = true,
             bool includeDrafts = false,
-            bool includeUnpublished = false)
+            bool includeUnpublished = false,
+            bool dryRun = false)
         {
             var files = new CustomFileManager(_logger);
             var installer = new CdnRepositoryInstaller(
@@ -425,6 +460,7 @@ namespace SRTimestampLib.Tests
                 _logger);
             return await installer.InstallAsync(new CdnRepositoryOptions(
                 _customSongs,
+                DryRun: dryRun,
                 LatestVersionOnly: latestVersionOnly,
                 IncludeDrafts: includeDrafts,
                 IncludeUnpublished: includeUnpublished,
@@ -492,17 +528,18 @@ namespace SRTimestampLib.Tests
             return builder.ToString();
         }
 
-        private sealed class FakeStatusProvider : ICdnMapStatusProvider
+        private sealed class FakeStatusProvider : ICdnStatusProvider
         {
-            private readonly IReadOnlyDictionary<int, CdnMapStatus> _statuses;
+            private readonly IReadOnlyDictionary<int, CdnContentStatus> _statuses;
 
-            public FakeStatusProvider(IReadOnlyDictionary<int, CdnMapStatus> statuses)
+            public FakeStatusProvider(IReadOnlyDictionary<int, CdnContentStatus> statuses)
             {
                 _statuses = statuses;
             }
 
-            public Task<IReadOnlyDictionary<int, CdnMapStatus>> GetStatusesAsync(
-                IReadOnlyCollection<int> mapIds,
+            public Task<IReadOnlyDictionary<int, CdnContentStatus>> GetStatusesAsync(
+                ContentType contentType,
+                IReadOnlyCollection<int> contentIds,
                 CancellationToken cancellationToken = default) =>
                 Task.FromResult(_statuses);
         }
