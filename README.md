@@ -459,6 +459,11 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.14.8
+
+- Fixed the nullable map-ID warning that failed the Linux and Windows build legs in
+  CI for 1.14.7. No behavior changed.
+
 ## Version 1.14.7
 
 - Removed duplicate-hash beatmaps are now archived to `OLD_VERSIONS`, not `REMOVED`,

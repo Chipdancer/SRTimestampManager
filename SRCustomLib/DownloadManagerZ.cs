@@ -1304,7 +1304,9 @@ namespace SRCustomLib
                 SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
                 SynthriderzMetadata? metadata = archiveInfo.SynthriderzMetadata;
                 int metadataId = metadata?.Id ?? 0;
-                int mapId = (int)(metadataId > 0 ? metadataId : GetMapIdFromFileName(filePath));
+                int mapId = metadataId > 0
+                    ? metadataId
+                    : GetMapIdFromFileName(filePath) ?? -1;
                 string? hash = metadata?.Hash;
                 if (mapId <= 0 || string.IsNullOrWhiteSpace(hash))
                 {
