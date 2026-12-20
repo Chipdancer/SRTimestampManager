@@ -41,8 +41,8 @@ namespace SRTimestampFixer
             // If we have an override for the synth directory, use that
             if (args.Length > 0)
             {
-                var synthDir = args[0];
-                Debug.Log($"Override synth dir is '{synthDir}'");
+                var synthDir = ContentRootResolver.Normalize(args[0]);
+                Debug.Log($"Content root: '{synthDir}'");
                 if (!Directory.Exists(synthDir))
                 {
                     Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");

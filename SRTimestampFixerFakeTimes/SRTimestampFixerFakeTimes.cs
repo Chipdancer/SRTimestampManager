@@ -35,7 +35,8 @@ namespace SRTimestampFixerFakeTimes
             if (args.Length > 0)
             {
                 var synthDir = args[0];
-                Debug.Log($"Override synth dir is '{synthDir}'");
+                Debug.Log($"Content root: '{synthDir}'");
+                synthDir = ContentRootResolver.Normalize(synthDir);
                 if (!Directory.Exists(synthDir))
                 {
                     Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");

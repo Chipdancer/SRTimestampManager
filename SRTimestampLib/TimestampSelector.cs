@@ -81,13 +81,12 @@ namespace SRTimestampLib
 
             if (archive?.MetadataRejected == true && archive.TimestampUtc.HasValue)
             {
+                if (state.CdnLastModifiedUtc.HasValue &&
+                    state.CdnLastModifiedUtc.Value < archive.TimestampUtc.Value)
+                {
+                    return Set(state, state.CdnLastModifiedUtc, TimestampSources.CdnLastModified);
+                }
                 return Set(state, archive.TimestampUtc, TimestampSources.ArchiveFallbackLatest);
-            }
-
-            if (archive?.TimestampUtc != null &&
-                string.Equals(archive.Source, TimestampSources.SynthriderzMetaUploadedAt, StringComparison.OrdinalIgnoreCase))
-            {
-                return Set(state, archive.TimestampUtc, TimestampSources.SynthriderzMetaUploadedAt);
             }
 
             if (localMappingUtc.HasValue)
@@ -96,9 +95,15 @@ namespace SRTimestampLib
                 return Set(state, localMappingUtc, TimestampSources.LocalMapping);
             }
 
-            if (synthDbTimestampUtc.HasValue)
+            if (archive?.TimestampUtc != null &&
+                string.Equals(archive.Source, TimestampSources.SynthriderzMetaUploadedAt, StringComparison.OrdinalIgnoreCase))
             {
-                return Set(state, synthDbTimestampUtc, TimestampSources.SynthDbDateCreated);
+                if (state.CdnLastModifiedUtc.HasValue &&
+                    state.CdnLastModifiedUtc.Value < archive.TimestampUtc.Value)
+                {
+                    return Set(state, state.CdnLastModifiedUtc, TimestampSources.CdnLastModified);
+                }
+                return Set(state, archive.TimestampUtc, TimestampSources.SynthriderzMetaUploadedAt);
             }
 
             if (archive?.TimestampUtc != null &&
@@ -112,7 +117,22 @@ namespace SRTimestampLib
                 state.ArchiveFallbackSource = archive.Source;
                 state.ArchiveFallbackEntry = archive.Entry;
                 state.ArchiveFallbackComputedAtUtc = archive.ComputedAtUtc;
+                if (state.CdnLastModifiedUtc.HasValue &&
+                    state.CdnLastModifiedUtc.Value < archive.TimestampUtc.Value)
+                {
+                    return Set(state, state.CdnLastModifiedUtc, TimestampSources.CdnLastModified);
+                }
                 return Set(state, archive.TimestampUtc, TimestampSources.ArchiveFallbackLatest);
+            }
+
+            if (state.CdnLastModifiedUtc.HasValue)
+            {
+                return Set(state, state.CdnLastModifiedUtc, TimestampSources.CdnLastModified);
+            }
+
+            if (synthDbTimestampUtc.HasValue)
+            {
+                return Set(state, synthDbTimestampUtc, TimestampSources.SynthDbDateCreated);
             }
 
             if (contentId > 0)

@@ -42,6 +42,11 @@ namespace SRTimestampLib.Models
         public DateTime? UpdatedAtUtc { get; set; }
         public DateTime? CreatedAtUtc { get; set; }
         public DateTime? UploadedAtUtc { get; set; }
+        public DateTime? CdnLastModifiedUtc { get; set; }
+        public DateTime? CdnNewestLastModifiedUtc { get; set; }
+        public string? CdnETag { get; set; }
+        public long? CdnSize { get; set; }
+        public string? CdnFileName { get; set; }
         public DateTime FetchedAtUtc { get; set; }
         public string? MetadataJson { get; set; }
 

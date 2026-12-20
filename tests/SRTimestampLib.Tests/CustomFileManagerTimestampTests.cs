@@ -522,6 +522,193 @@ namespace SRTimestampLib.Tests
         }
 
 
+        [Fact]
+        public async Task ApplyLocalMappings_UpdatesNestedSubdirectory()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string nestedDirectory = Path.Combine(synthRoot, "CustomSongs", "Artist");
+            Directory.CreateDirectory(nestedDirectory);
+            string mapPath = Path.Combine(nestedDirectory, "nested.synth");
+            var archiveTime = new DateTimeOffset(2024, 5, 6, 7, 8, 8, TimeSpan.Zero);
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadataEntry.Open()))
+                {
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
+                }
+            }
+
+            File.SetLastWriteTimeUtc(mapPath, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+
+                await manager.ApplyLocalMappings(new LocalMapTimestampMappings());
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(archiveTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+        }
+
+        [Fact]
+        public async Task ApplyLocalMappings_UsesCachedApiMetadataWithoutMappingFile()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+            string mapPath = Path.Combine(songsDirectory, "api-cache.synth");
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using var writer = new StreamWriter(metadataEntry.Open());
+                writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+            }
+
+            var publishedAt = new DateTime(2022, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(mapPath, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                manager.CacheApiMapMetadata(new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        published_at = publishedAt.ToString("O"),
+                    }
+                });
+
+                Assert.NotNull(
+                    manager.db.GetContentMetadata(DownloadPolicy.FormatContentKey(ContentType.Map, 42)));
+                await manager.ApplyLocalMappings(new LocalMapTimestampMappings());
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(publishedAt, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+        }
+
+        [Fact]
+        public async Task ApplyLocalMappings_UsesCachedApiTimestampWhenArchiveHasNoTimestamp()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+            string mapPath = Path.Combine(songsDirectory, "api-time.synth");
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using var writer = new StreamWriter(metadataEntry.Open());
+                writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+            }
+
+            var publishedAt = new DateTime(2023, 4, 5, 6, 7, 8, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(mapPath, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                manager.db.RecordContentMetadata(new ContentMetadataSnapshot
+                {
+                    ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 42),
+                    ContentType = ContentType.Map,
+                    SiteId = 42,
+                    PublishedAtUtc = publishedAt,
+                    FetchedAtUtc = DateTime.UtcNow,
+                });
+
+                await manager.ApplyLocalMappings(new LocalMapTimestampMappings());
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(publishedAt, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+        }
+
+        [Fact]
+        public async Task ApplyLocalMappings_PrefersOlderCdnTimestampOverArchive()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+            string mapPath = Path.Combine(songsDirectory, "cdn-vs-archive.synth");
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using var writer = new StreamWriter(metadataEntry.Open());
+                writer.Write("{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
+            }
+
+            var cdnTimestamp = new DateTime(2024, 4, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(mapPath, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                manager.db.RecordContentMetadata(new ContentMetadataSnapshot
+                {
+                    ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 42),
+                    ContentType = ContentType.Map,
+                    SiteId = 42,
+                    CdnLastModifiedUtc = cdnTimestamp,
+                    FetchedAtUtc = DateTime.UtcNow,
+                });
+
+                await manager.ApplyLocalMappings(new LocalMapTimestampMappings());
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(cdnTimestamp, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+        }
+
+        [Fact]
+        public async Task RefreshLocalDatabase_IndexesNestedActiveMap()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string nestedDirectory = Path.Combine(synthRoot, "CustomSongs", "Artist");
+            Directory.CreateDirectory(nestedDirectory);
+            string mapPath = Path.Combine(nestedDirectory, "nested.synth");
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using var writer = new StreamWriter(metadataEntry.Open());
+                writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+            }
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+
+                await manager.Initialize();
+
+                Assert.NotNull(manager.db.GetFromPath(mapPath));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
         private (string SynthRoot, string MapPath) CreateSynthMap()
         {
             string synthRoot = Path.Combine(_directory, "SynthRidersUC");

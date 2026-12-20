@@ -10,21 +10,31 @@ namespace SRTimestampLib
     /// </summary>
     public static class ContentRootResolver
     {
-        public static string Resolve(string path)
+        public static string Normalize(string path)
         {
             if (string.IsNullOrWhiteSpace(path))
             {
                 throw new ArgumentException("A content directory is required.", nameof(path));
             }
 
-            string fullPath = Path.GetFullPath(path);
+            string cleaned = path.Trim();
+            if (cleaned.Length >= 2 && cleaned[0] == '"' && cleaned[^1] == '"')
+            {
+                cleaned = cleaned[1..^1].Trim();
+            }
+            return cleaned.TrimEnd('"');
+        }
+
+        public static string Resolve(string path)
+        {
+            string fullPath = Path.GetFullPath(Normalize(path));
             if (HasCustomSongs(fullPath))
             {
                 return fullPath;
             }
 
             string child = Path.Combine(fullPath, "SynthRidersUC");
-            if (HasCustomSongs(child))
+            if (Directory.Exists(child) && HasCustomSongs(child))
             {
                 return child;
             }
@@ -43,6 +53,11 @@ namespace SRTimestampLib
                 {
                     return nested;
                 }
+            }
+
+            if (Directory.Exists(child))
+            {
+                return child;
             }
 
             if (string.Equals(

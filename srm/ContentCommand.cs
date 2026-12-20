@@ -115,6 +115,7 @@ internal static class ContentCommand
 
         if (synthDir != null)
         {
+            synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
             {
                 Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
@@ -232,6 +233,7 @@ internal static class ContentCommand
 
         if (synthDir != null)
         {
+            synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
             {
                 Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");

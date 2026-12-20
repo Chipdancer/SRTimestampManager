@@ -77,6 +77,7 @@ live in `docs/testing.md`.
 | D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
 | D64 | CDN archives use the bucket listing for maps and stages, and the API for avatars and playlists | Fixed |
 | D65 | CDN install routes maps into archive folders and non-map content into its live folders | Fixed |
+| D66 | API cache records CDN listing timestamps and timestamp selection uses the older CDN or archive value | Fixed |
 
 ## Implementation status
 
@@ -120,7 +121,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D26 | Unknown game state means no auto-launch | Deferred | Quest work is deferred by D53 |
 | D27 | Steam Frame uses the Android APK | Deferred | Validation is part of the Quest work |
 | D28 | Separate GameInstallRoot, ContentRoot, ManagerRoot | Implemented desktop; Quest adapter deferred | `ContentRootProbe`, `FileUtils`; Quest resolver not started |
-| D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/legacy layout selection |
+| D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/legacy layout selection; `ContentRootResolver` rebases game roots onto `SynthRidersUC` |
 | D30 | Distinct modern and legacy avatar directories | Implemented | `FileUtils.CustomAvatarsPath` |
 | D31 | Split shared and per-installation manager roots | Implemented desktop; Quest adapter deferred | `FileUtils.GetPersistentFolder` is `%APPDATA%/SynthRiderzManager`; `GetLocalManagerFolder` is `<ContentRoot>/SynthRiderzManager`; legacy state is migrated once |
 | D32 | Manager databases use `.sqlite` with normalized tables | Implemented desktop; Quest adapter deferred | `library.sqlite` and `api-cache.sqlite` use typed tables, keys, and indexes; old JSON state rows migrate on load |
@@ -151,12 +152,13 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D57 | Empty filters and short pages do not truncate work | Implemented | `MapRepo.NormalizeDifficulties`, mapper paging tests |
 | D58 | Unity HTTP paths mirror desktop | Implemented by inspection | Removed a duplicate `UnityWebRequest.Get`; Unity code is not compiled in desktop CI |
 | D59 | Writable persistent-state fallback | Implemented | `FileUtils.GetPersistentFolder` falls back to the temp directory |
-| D60 | Availability report with draft subcategories | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests` |
+| D60 | Availability report with draft subcategories | Implemented | `MapAvailabilityReport`, `srm report summary`, `CliFunctionalTests`; removed drafts are separate from removed and unpublished maps |
 | D61 | Relational manager data model | Implemented | `SqliteDatabaseStore`, `SqliteSchemaTests`; normalized tables, keys, indexes, and old JSON-state migration |
-| D62 | Timestamp provenance, metadata snapshots, and version history | Implemented | `TimestampState`, `ContentMetadataSnapshot`, `map_versions`, `srm report` |
+| D62 | Timestamp provenance, metadata snapshots, and version history | Implemented | `TimestampState`, `ContentMetadataSnapshot`, `map_versions`, `srm report`; API cache records CDN metadata |
 | D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
 | D64 | CDN archive mirror and content coverage | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `ApiContentArchiver`, `CdnStatusProvider`, `srm cdn`, `CdnArchiveTests` |
 | D65 | CDN live-library install | Implemented | `CdnRepositoryInstaller`, `CdnContentInstaller`, `ContentDownloadManager`, `srm cdn install`, installer tests |
+| D66 | CDN metadata in the API cache and CDN/archive timestamp comparison | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
 
 ## 1. Product and CLI
 
@@ -547,7 +549,10 @@ never used to construct content paths.
 ### D29 — ContentRoot and layout
 
 `ContentRoot` is the folder that directly contains `CustomSongs`, `CustomStages`,
-`CustomPlaylists`, and the avatar directory.
+`CustomPlaylists`, and the avatar directory. `ContentRootResolver` accepts a content root,
+a `CustomSongs` folder, or a game root. When the first probes fail and a `SynthRidersUC`
+child exists, it rebases onto that child even if `CustomSongs` has not been created yet.
+It also trims a stray trailing quote left by Windows shell quoting.
 
 Quest:
 
@@ -804,11 +809,17 @@ schema, and drops `state`.
 ### D62 — Timestamp provenance and archive metadata
 
 `TimestampState` records where a timestamp came from, not only its value. The selection
-order is: API `published_at`, `updated_at`, `created_at`, `uploaded_at`; validated
-`synthriderz.meta.json` upload timestamp; local mapping; SynthDB `date_created`; the
-most recent date from other files inside the archive, only when
-`synthriderz.meta.json` is absent; then the ID fallback. The `.synth` file mtime is never a
-source.
+order is: API `published_at`, `updated_at`, `created_at`, `uploaded_at`; a rejected
+archive fallback; local mapping; the older of the validated `synthriderz.meta.json` upload
+timestamp and the CDN `Last-Modified` value; the older of the archive fallback and the CDN
+value; CDN alone; SynthDB `date_created`; then the ID fallback. The `.synth` file mtime is
+never a source.
+
+`ContentMetadataSnapshot` also records CDN listing metadata: the oldest and newest
+`Last-Modified` values, ETag, size, and filename. `ApiCache.RecordCdnMetadata` updates this
+snapshot during a CDN listing, so `srm fix` can compare known CDN and archive timestamps
+without another API request. A Z API timestamp always wins; CDN and archive values only
+break ties when the API has no timestamp.
 
 `ContentMetadataSnapshot` stores the latest site metadata for every content type so a
 missing API response does not erase what was last observed. `map_versions` and
@@ -967,6 +978,20 @@ removed map, `SynthArchiveReader` compares the `synthriderz.meta.json` timestamp
 newest date in the other JSON/BIN entries. A difference greater than one day rejects the
 metadata timestamp and uses the newest other entry. The fallback is recorded on
 `TimestampState.ArchiveMetadataRejected`.
+
+### D66 — CDN metadata and timestamp comparison
+
+Every CDN listing writes its `LastModified`, ETag, size, and filename into the matching
+`ContentMetadataSnapshot`. `CdnRepositoryInstaller` records every listed file before
+filtering, so a later `srm fix` can correct a known beatmap without another API request.
+`CdnLastModifiedUtc` is the oldest `LastModified` seen for the content key and
+`CdnNewestLastModifiedUtc` is the newest.
+
+Timestamp selection still puts the Z API first. When the API has no timestamp, the selector
+compares the CDN value with the validated archive timestamp and uses the older one. A
+rejected archive fallback and the archive fallback path are compared the same way. This
+keeps corrected file timestamps close to the original publication date even when the API
+cache has no record for a map.
 
 `CdnContentInstaller` handles stage installs from the CDN listing. It writes selected
 platform variants directly to `CustomStages`, reuses existing files by size and optional
@@ -1588,8 +1613,8 @@ categories separately:
 
 - Maps no longer available: cached site state or a removed tombstone confirms the ID is
   missing, and the map has site history (Z metadata, cached API status, confirmed
-  availability, or a tombstone). A draft with a site identifier, no published version, and
-  no site availability also belongs here.
+  availability, or a tombstone). Drafts never belong here; removed drafts have their own
+  category.
 - Unpublished beatmaps: cached publication status says the map is not published, the
   map is not known missing, and either it has no publication history or the API confirmed
   it is still available. A confirmed-available cache entry is not required for a map that
@@ -1601,6 +1626,8 @@ categories separately:
 - Availability not checked: a map has Z metadata or a site identifier but no cached
   publication status and no confirmed availability or removal. These maps are listed
   explicitly instead of being omitted.
+- Removed draft beatmaps: drafts that have a site identifier, no published version, and no
+  confirmed site availability. Drafts never appear in the removed or unpublished lists.
 - Unpublished draft beatmaps: drafts that have Z properties and cached site availability
   but no published version.
 - Drafts with a published version: a draft that has a published local version, or whose
@@ -1613,9 +1640,10 @@ Without `--refresh`, the report uses cached availability and tombstones and does
 network requests. `--refresh` rechecks every current map ID, including files that are not in
 the local database, and updates the availability cache before reporting. `--only` selects
 categories and ``--exclude` suppresses them; both accept comma-separated names and
-may be repeated. The category keys are `removed`, `unpublished`, `unconfirmed`,
+may be repeated. The category keys are `removed`, `removed-drafts`, `unpublished`, `unconfirmed`,
 `unchecked`, `unpublished-drafts`, `drafts-with-published`, `private-drafts`, and
-`never-on-site`; `all` selects every category. Archived folders are not scanned. A file
+`never-on-site`; `all` selects every category. Output prints the content root once and
+lists relative paths. Archived folders are not scanned. A file
 that cannot be read as a beatmap archive is skipped rather than guessed. SynthDB song names use `(REMOVED)` for maps that were once
 published and are now confirmed missing. Removed drafts use `(REMOVED DRAFT 12308 v3)`.
 Marker keywords are uppercase, duplicate markers collapse into one suffix, and full scans

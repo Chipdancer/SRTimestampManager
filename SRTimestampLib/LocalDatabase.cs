@@ -18,11 +18,14 @@ namespace SRTimestampLib
     {
         public int SameIdDuplicateHashSkipped { get; private set; }
         public int CrossIdDuplicateHashConflicts { get; private set; }
+        public int ArchivedToActiveReplacements { get; private set; }
+        public bool SuppressDetailedPathLogs { get; set; }
 
         public void ResetDuplicateHashCounters()
         {
             SameIdDuplicateHashSkipped = 0;
             CrossIdDuplicateHashConflicts = 0;
+            ArchivedToActiveReplacements = 0;
         }
 
         [JsonIgnore]
@@ -217,6 +220,15 @@ namespace SRTimestampLib
 
         public bool RecordContentMetadata(ContentMetadataSnapshot snapshot) =>
             _apiCache.RecordContentMetadata(snapshot);
+
+        public bool RecordCdnMetadata(
+            ContentType contentType,
+            int siteId,
+            DateTimeOffset lastModifiedUtc,
+            string? etag,
+            long size,
+            string? fileName) =>
+            _apiCache.RecordCdnMetadata(contentType, siteId, lastModifiedUtc, etag, size, fileName);
 
         public ContentMetadataSnapshot? GetContentMetadata(string contentKey) =>
             _apiCache.GetContentMetadata(contentKey);
@@ -734,7 +746,9 @@ namespace SRTimestampLib
                 // Remove existing to replace with new
                 if (localMapPathLookup.ContainsKey(mapMeta.FilePath))
                 {
-                    logger.DebugLog($"Map already exists at file path; skipping duplicate: '{mapMeta.FilePath}'");
+                    logger.DebugLog(
+                        $"Map already exists at file path; skipping duplicate: " +
+                        $"'{PathDisplay.Relative(mapMeta.FilePath)}'");
                     return false;
                     // logger.DebugLog($"Removing map with existing path {mapMeta.FilePath}");
                     // localMapMetadata.Remove(localMapPathLookup[mapMeta.FilePath]);
@@ -754,14 +768,21 @@ namespace SRTimestampLib
                         {
                             if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
                             {
-                                logger.DebugLog(
-                                    $"Replaced archived database entry '{existingMap.FilePath}' with active file '{mapMeta.FilePath}' " +
-                                    $"for beatmap ID {mapMeta.id}.");
+                                ArchivedToActiveReplacements++;
+                                if (!SuppressDetailedPathLogs)
+                                {
+                                    logger.DebugLog(
+                                        $"Replaced archived entry for beatmap ID {mapMeta.id}:\n" +
+                                        $"  archived: {PathDisplay.Relative(existingMap.FilePath)}\n" +
+                                        $"  active:   {PathDisplay.Relative(mapMeta.FilePath)}");
+                                }
                                 return true;
                             }
 
                             logger.ErrorLog(
-                                $"Failed to replace archived database entry '{existingMap.FilePath}' with active file '{mapMeta.FilePath}'.");
+                                $"Failed to replace archived entry for beatmap ID {mapMeta.id}:\n" +
+                                $"  archived: {PathDisplay.Relative(existingMap.FilePath)}\n" +
+                                $"  active:   {PathDisplay.Relative(mapMeta.FilePath)}");
                             return false;
                         }
 
@@ -778,10 +799,13 @@ namespace SRTimestampLib
                         CrossIdDuplicateHashConflicts++;
                     }
 
-                    logger.DebugLog(
-                        $"Shared hash for map IDs {existingMap.id} and {mapMeta.id}; " +
-                        $"indexing both ('{Path.GetFileName(existingMap.FilePath)}', " +
-                        $"'{Path.GetFileName(mapMeta.FilePath)}').");
+                    if (!SuppressDetailedPathLogs)
+                    {
+                        logger.DebugLog(
+                            $"Shared hash for map IDs {existingMap.id} and {mapMeta.id}:\n" +
+                            $"  {existingMap.id}: {PathDisplay.Relative(existingMap.FilePath)}\n" +
+                            $"  {mapMeta.id}: {PathDisplay.Relative(mapMeta.FilePath)}");
+                    }
                 }
 
                 if (_logVerbose)

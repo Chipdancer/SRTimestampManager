@@ -296,6 +296,12 @@ namespace SRTimestampLib.Tests
             var loaded = new LocalDatabase(_logger);
             Assert.True(await loaded.LoadExisting());
             Assert.Equal(2, loaded.GetFromHashAll("shared-hash").Count);
+            ContentMetadataSnapshot? cdnMetadata = loaded.GetContentMetadata(
+                DownloadPolicy.FormatContentKey(ContentType.Map, 100));
+            Assert.NotNull(cdnMetadata);
+            Assert.Equal(
+                new DateTime(2024, 7, 19, 14, 18, 8, DateTimeKind.Utc),
+                cdnMetadata.CdnLastModifiedUtc);
             Assert.NotNull(loaded.GetFromPath(Path.Combine(_customSongs, Path.GetFileName(firstKey))));
             Assert.NotNull(loaded.GetFromPath(Path.Combine(_customSongs, Path.GetFileName(secondKey))));
             Assert.DoesNotContain(

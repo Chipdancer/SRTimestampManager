@@ -610,9 +610,19 @@ namespace SRTimestampLib
                 "updated_at_utc TEXT, " +
                 "created_at_utc TEXT, " +
                 "uploaded_at_utc TEXT, " +
+                "cdn_last_modified_utc TEXT, " +
+                "cdn_newest_last_modified_utc TEXT, " +
+                "cdn_etag TEXT, " +
+                "cdn_size INTEGER, " +
+                "cdn_file_name TEXT, " +
                 "fetched_at_utc TEXT NOT NULL, " +
                 "metadata_json TEXT)");
             EnsureColumn(connection, "content_metadata", "metadata_json", "TEXT");
+            EnsureColumn(connection, "content_metadata", "cdn_last_modified_utc", "TEXT");
+            EnsureColumn(connection, "content_metadata", "cdn_newest_last_modified_utc", "TEXT");
+            EnsureColumn(connection, "content_metadata", "cdn_etag", "TEXT");
+            EnsureColumn(connection, "content_metadata", "cdn_size", "INTEGER");
+            EnsureColumn(connection, "content_metadata", "cdn_file_name", "TEXT");
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_content_metadata_type_site " +
                 "ON content_metadata(content_type, site_id)");
@@ -1040,6 +1050,11 @@ namespace SRTimestampLib
             UpdatedAtUtc = ToDb(snapshot.UpdatedAtUtc),
             CreatedAtUtc = ToDb(snapshot.CreatedAtUtc),
             UploadedAtUtc = ToDb(snapshot.UploadedAtUtc),
+            CdnLastModifiedUtc = ToDb(snapshot.CdnLastModifiedUtc),
+            CdnNewestLastModifiedUtc = ToDb(snapshot.CdnNewestLastModifiedUtc),
+            CdnETag = snapshot.CdnETag,
+            CdnSize = snapshot.CdnSize,
+            CdnFileName = snapshot.CdnFileName,
             FetchedAtUtc = ToDb(snapshot.FetchedAtUtc),
             MetadataJson = snapshot.MetadataJson,
         };
@@ -1081,6 +1096,11 @@ namespace SRTimestampLib
             UpdatedAtUtc = FromDb(row.UpdatedAtUtc),
             CreatedAtUtc = FromDb(row.CreatedAtUtc),
             UploadedAtUtc = FromDb(row.UploadedAtUtc),
+            CdnLastModifiedUtc = FromDb(row.CdnLastModifiedUtc),
+            CdnNewestLastModifiedUtc = FromDb(row.CdnNewestLastModifiedUtc),
+            CdnETag = row.CdnETag,
+            CdnSize = row.CdnSize,
+            CdnFileName = row.CdnFileName,
             FetchedAtUtc = FromDb(row.FetchedAtUtc) ?? DateTime.MinValue,
             MetadataJson = row.MetadataJson,
         };
@@ -1440,6 +1460,16 @@ namespace SRTimestampLib
             public string? CreatedAtUtc { get; set; }
             [Column("uploaded_at_utc")]
             public string? UploadedAtUtc { get; set; }
+            [Column("cdn_last_modified_utc")]
+            public string? CdnLastModifiedUtc { get; set; }
+            [Column("cdn_newest_last_modified_utc")]
+            public string? CdnNewestLastModifiedUtc { get; set; }
+            [Column("cdn_etag")]
+            public string? CdnETag { get; set; }
+            [Column("cdn_size")]
+            public long? CdnSize { get; set; }
+            [Column("cdn_file_name")]
+            public string? CdnFileName { get; set; }
             [Column("fetched_at_utc")]
             public string FetchedAtUtc { get; set; } = "";
             [Column("metadata_json")]

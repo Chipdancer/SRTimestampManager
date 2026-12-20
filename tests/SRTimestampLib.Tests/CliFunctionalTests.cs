@@ -1111,41 +1111,42 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary" }));
 
             Assert.Contains(
-                $"Directory: {Path.Combine(_contentRoot, "CustomSongs")}",
+                $"Content root: {_contentRoot}",
                 capture.Out);
-            Assert.Contains("Beatmaps no longer available on the site: 3", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(removedZ)}", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(draft)}", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(removedWithoutMetadata)}", capture.Out);
+            Assert.Contains("Beatmaps no longer available on the site: 2", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(removedZ))}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(removedWithoutMetadata))}", capture.Out);
+            Assert.Contains("Removed draft beatmaps: 1", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draft))}", capture.Out);
             Assert.True(
-                capture.Out.IndexOf($"  {Path.GetFileName(removedZ)}", StringComparison.Ordinal) <
-                capture.Out.IndexOf($"  {Path.GetFileName(draft)}", StringComparison.Ordinal));
-            Assert.True(
-                capture.Out.IndexOf($"  {Path.GetFileName(draft)}", StringComparison.Ordinal) <
+                capture.Out.IndexOf($"  {Path.Combine("CustomSongs", Path.GetFileName(removedZ))}", StringComparison.Ordinal) <
                 capture.Out.IndexOf(
-                    $"  {Path.GetFileName(removedWithoutMetadata)}",
+                    $"  {Path.Combine("CustomSongs", Path.GetFileName(removedWithoutMetadata))}",
                     StringComparison.Ordinal));
+            Assert.True(
+                capture.Out.IndexOf("Removed draft beatmaps:", StringComparison.Ordinal) <
+                capture.Out.IndexOf($"  {Path.Combine("CustomSongs", Path.GetFileName(draft))}", StringComparison.Ordinal));
             Assert.Contains("Unpublished beatmaps: 2", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(unpublished)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(unpublished))}", capture.Out);
             Assert.Contains(
-                $"  {Path.GetFileName(unpublishedWithoutAvailability)}",
+                $"  {Path.Combine("CustomSongs", Path.GetFileName(unpublishedWithoutAvailability))}",
                 capture.Out);
             Assert.Contains(
                 "Unconfirmed previously published beatmaps: 1",
                 capture.Out);
-            Assert.Contains($"  {Path.GetFileName(unconfirmed)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(unconfirmed))}", capture.Out);
             Assert.Contains("Availability not checked: 1", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(unknownZ)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(unknownZ))}", capture.Out);
             Assert.Contains(
                 "Draft beatmaps with a published version (archive): 1",
                 capture.Out);
-            Assert.Contains($"  {Path.GetFileName(draftWithPublishedVersion)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draftWithPublishedVersion))}", capture.Out);
             Assert.Contains("Unpublished draft beatmaps: 1", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(draftOnSite)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draftOnSite))}", capture.Out);
             Assert.Contains("Private drafts (no Z properties): 1", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(draftWithoutId)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draftWithoutId))}", capture.Out);
             Assert.Contains("Beatmaps never available on the site (not Z): 1", capture.Out);
-            Assert.Contains($"  {Path.GetFileName(nonZ)}", capture.Out);
+            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(nonZ))}", capture.Out);
             Assert.DoesNotContain("ID 10:", capture.Out);
             Assert.DoesNotContain("ID 15:", capture.Out);
             Assert.DoesNotContain(removedZ, capture.Out);
@@ -1157,8 +1158,9 @@ namespace SRTimestampLib.Tests
                 0,
                 await Program.RunAsync(
                     new[] { "report", "summary", "--only", "removed,unchecked" }));
-            Assert.Contains("Beatmaps no longer available on the site: 3", capture.Out);
+            Assert.Contains("Beatmaps no longer available on the site: 2", capture.Out);
             Assert.Contains("Availability not checked: 1", capture.Out);
+            Assert.DoesNotContain("Removed draft beatmaps:", capture.Out);
             Assert.DoesNotContain("Unpublished beatmaps:", capture.Out);
             Assert.DoesNotContain("Private drafts", capture.Out);
 

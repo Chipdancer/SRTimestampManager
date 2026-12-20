@@ -459,6 +459,22 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.14.5
+
+- `srm fix` now scans every subdirectory under `CustomSongs`, not only the top level.
+  Timestamp selection prefers the cached Z API timestamp, then the local mapping, then the
+  older of the CDN `Last-Modified` value and the timestamp inside the `.synth` archive.
+- The API cache records CDN listing metadata (`Last-Modified`, ETag, size, and filename)
+  so known beatmaps can be corrected without another API request. CDN and archive values
+  are compared and the older one wins when the Z API has no timestamp.
+- `srm report summary` treats removed drafts as their own category. Drafts are never
+  listed as removed or unpublished, and removed maps stay out of the unpublished list.
+- Content-root resolution now rebases a passed game root onto its `SynthRidersUC` child,
+  even when `CustomSongs` has not been created yet, and tolerates a stray trailing quote
+  from Windows shell quoting.
+- Report output prints the content root once and uses relative paths for files and
+  versions.
+
 ## Version 1.14.4
 
 - CDN listing progress now ends with a timed summary such as

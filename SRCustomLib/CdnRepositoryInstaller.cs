@@ -103,6 +103,17 @@ namespace SRCustomLib
             IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListBeatmapFilesAsync(
                 _logger,
                 cancellationToken);
+            foreach (CdnContentFile file in allFiles)
+            {
+                _files.db.RecordCdnMetadata(
+                    file.ContentType,
+                    file.ContentId,
+                    file.LastModifiedUtc,
+                    file.ETag,
+                    file.Size,
+                    file.FileName);
+            }
+
             List<CdnContentFile> filtered = allFiles
                 .Where(file => file.MapId > 0)
                 .Where(file => !options.StartId.HasValue || file.MapId >= options.StartId.Value)

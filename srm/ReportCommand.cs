@@ -245,6 +245,8 @@ internal static class ReportCommand
         Console.WriteLine(
             $"  publication:  unknown={timestamp.PublicationStatusUnknown}");
         Console.WriteLine(
+            $"  cdn:          last-modified={FormatTimestamp(timestamp.CdnLastModifiedUtc)}");
+        Console.WriteLine(
             $"  archive:      present={timestamp.ArchiveMetadataPresent} " +
             $"encrypted={timestamp.ArchiveMetadataEncrypted} " +
             $"metadata={FormatTimestamp(timestamp.ArchiveMetadataTimestampUtc)} " +
@@ -341,12 +343,13 @@ internal static class ReportCommand
 
         if (synthDir != null)
         {
-            if (!Directory.Exists(synthDir))
+            string resolvedSynthDir = ContentRootResolver.Resolve(synthDir);
+            if (!Directory.Exists(resolvedSynthDir))
             {
                 Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
-            FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
+            FileUtils.OverrideSynthCustomContentDir = resolvedSynthDir;
         }
 
         var logger = new SRLogHandler
@@ -423,7 +426,7 @@ internal static class ReportCommand
             return 0;
         }
 
-        Console.WriteLine($"Directory: {FileUtils.CustomSongsPath}");
+        Console.WriteLine($"Content root: {FileUtils.SynthCustomContentDir}");
         Console.WriteLine();
         foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
         {
@@ -512,6 +515,12 @@ internal static class ReportCommand
             "Unpublished beatmaps",
             report => report.Unpublished),
         new(
+            AvailabilityCategory.RemovedDrafts,
+            "removed-drafts",
+            Array.Empty<string>(),
+            "Removed draft beatmaps",
+            report => report.RemovedDrafts),
+        new(
             AvailabilityCategory.Unconfirmed,
             "unconfirmed",
             Array.Empty<string>(),
@@ -552,6 +561,7 @@ internal static class ReportCommand
     private enum AvailabilityCategory
     {
         Removed,
+        RemovedDrafts,
         Unpublished,
         Unconfirmed,
         Unchecked,
@@ -585,7 +595,7 @@ internal static class ReportCommand
                 !FileNameContainsId(entry.FileName, entry.SiteId.Value)
                     ? $"ID {entry.SiteId.Value}: "
                     : "";
-            Console.WriteLine($"  {prefix}{entry.FileName}");
+            Console.WriteLine($"  {prefix}{PathDisplay.Relative(entry.FilePath)}");
         }
     }
 
@@ -720,6 +730,7 @@ internal static class ReportCommand
         if (type == ContentType.Map)
         {
             List<MapZMetadata> maps = database.GetLocalMapsByIdCopy(id);
+            Console.WriteLine($"  content root: {FileUtils.SynthCustomContentDir}");
             Console.WriteLine("  local files:");
             if (maps.Count == 0)
             {
@@ -731,12 +742,14 @@ internal static class ReportCommand
             {
                 string status = File.Exists(maps[index].FilePath) ? "installed" : "missing";
                 string primary = index == 0 ? "primary" : "       ";
-                Console.WriteLine($"    {status,-9} {primary}  {maps[index].FilePath}");
+                Console.WriteLine(
+                    $"    {status,-9} {primary}  {PathDisplay.Relative(maps[index].FilePath)}");
             }
             return;
         }
 
         List<ContentFileRecord> files = database.GetContentFilesCopy(type, id);
+        Console.WriteLine($"  content root: {FileUtils.SynthCustomContentDir}");
         Console.WriteLine("  local files:");
         if (files.Count == 0)
         {
@@ -748,7 +761,7 @@ internal static class ReportCommand
         {
             string status = File.Exists(file.FilePath) ? file.Status : "missing";
             string primary = file.IsPrimary ? "primary" : "       ";
-            Console.WriteLine($"    {status,-9} {primary}  {file.FilePath}");
+            Console.WriteLine($"    {status,-9} {primary}  {PathDisplay.Relative(file.FilePath)}");
         }
     }
 

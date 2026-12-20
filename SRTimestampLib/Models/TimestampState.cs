@@ -18,6 +18,7 @@ namespace SRTimestampLib.Models
         public DateTime? SiteCreatedAtUtc { get; set; }
         public DateTime? SiteUploadedAtUtc { get; set; }
         public DateTime? SiteMetadataFetchedAtUtc { get; set; }
+        public DateTime? CdnLastModifiedUtc { get; set; }
         public DateTime? LocalMappingTimestampUtc { get; set; }
         public DateTime? ArchiveMetadataTimestampUtc { get; set; }
         public string? ArchiveMetadataSource { get; set; }
@@ -62,6 +63,7 @@ namespace SRTimestampLib.Models
         public const string SiteUploadedAt = "site_uploaded_at";
         public const string SynthriderzMetaUploadedAt = "synthriderz_meta_uploaded_at";
         public const string LocalMapping = "local_mapping";
+        public const string CdnLastModified = "cdn_last_modified";
         public const string SynthDbDateCreated = "synthdb_date_created";
         public const string ArchiveFallbackLatest = "archive_fallback_latest";
         public const string IdFallback = "id_fallback";

@@ -302,7 +302,8 @@ namespace SRCustomLib
                     LogWarning(
                         $"Neither beatmap ID {conflict.Existing.id} nor ID {conflict.Duplicate.id} is available from the API. " +
                         "No files or database entries were changed. " +
-                        $"Files: '{conflict.Existing.FilePath}' and '{conflict.Duplicate.FilePath}'.");
+                        $"Files: '{PathDisplay.Relative(conflict.Existing.FilePath)}' and " +
+                        $"'{PathDisplay.Relative(conflict.Duplicate.FilePath)}'.");
                     continue;
                 }
 
@@ -337,7 +338,8 @@ namespace SRCustomLib
                     {
                         LogWarning(
                             $"Beatmap ID {unavailable.id} is no longer available from the API; " +
-                            $"dry run: would move '{unavailable.FilePath}' to {ArchiveFolders.Removed}.");
+                            $"dry run: would move '{PathDisplay.Relative(unavailable.FilePath)}' " +
+                            $"to {ArchiveFolders.Removed}.");
                         continue;
                     }
 
@@ -365,7 +367,7 @@ namespace SRCustomLib
                         {
                             LogWarning(
                                 $"Local database now references surviving beatmap ID {replacementMap.id} at " +
-                                $"'{replacementMap.FilePath}'.");
+                                $"'{PathDisplay.Relative(replacementMap.FilePath)}'.");
                         }
                     }
                 }
@@ -395,8 +397,8 @@ namespace SRCustomLib
                     LogWarning(
                         $"Could not confirm API availability for both sides of duplicate hash '{conflict.Existing.hash}'. " +
                         $"No automatic decision was made for files with unknown status.{movedMessage} " +
-                        $"Files: '{conflict.Existing.FilePath}' (ID {conflict.Existing.id}) and " +
-                        $"'{conflict.Duplicate.FilePath}' (ID {conflict.Duplicate.id}).");
+                        $"Files: '{PathDisplay.Relative(conflict.Existing.FilePath)}' (ID {conflict.Existing.id}) and " +
+                        $"'{PathDisplay.Relative(conflict.Duplicate.FilePath)}' (ID {conflict.Duplicate.id}).");
                 }
             }
 
@@ -1237,13 +1239,14 @@ namespace SRCustomLib
                 }
 
                 logger.DebugLog(
-                    $"Planned deletion of duplicate draft: {localMap.FilePath} " +
+                    $"Planned deletion of duplicate draft: {PathDisplay.Relative(localMap.FilePath)} " +
                     $"(draft ID {duplicate.Draft.id}, published ID {duplicate.Published.id})");
 
                 if (customFileManager.DryRun)
                 {
                     logger.DebugLog(
-                        $"Dry run: would {(archiveInsteadOfDeleting ? "move to OLD_DRAFTS" : "delete")} {localMap.FilePath}");
+                        $"Dry run: would {(archiveInsteadOfDeleting ? "move to OLD_DRAFTS" : "delete")} " +
+                        $"{PathDisplay.Relative(localMap.FilePath)}");
                     continue;
                 }
 
@@ -1259,12 +1262,13 @@ namespace SRCustomLib
                     try
                     {
                         File.Delete(localMap.FilePath);
-                        logger.DebugLog($"Deleted duplicate draft {localMap.FilePath}");
+                        logger.DebugLog($"Deleted duplicate draft {PathDisplay.Relative(localMap.FilePath)}");
                         filesChanged++;
                     }
                     catch (System.Exception e)
                     {
-                        logger.ErrorLog($"Failed to delete duplicate draft {localMap.FilePath}: {e.Message}");
+                        logger.ErrorLog(
+                        $"Failed to delete duplicate draft {PathDisplay.Relative(localMap.FilePath)}: {e.Message}");
                     }
                 }
             }
@@ -1397,7 +1401,9 @@ namespace SRCustomLib
                     foreach (var oldMap in supersededMaps)
                     {
                         string archiveFolder = GetUpdatedMapArchiveFolder(oldMap.FilePath, map.filename ?? "");
-                        logger.DebugLog($"Dry run: would move superseded version {oldMap.FilePath} to {archiveFolder}");
+                        logger.DebugLog(
+                        $"Dry run: would move superseded version {PathDisplay.Relative(oldMap.FilePath)} " +
+                        $"to {archiveFolder}");
                     }
                     continue;
                 }
@@ -1458,7 +1464,8 @@ namespace SRCustomLib
                     FilesAreIdentical(copyPath, localMap.FilePath));
                 if (!alreadyCurrent)
                 {
-                    logger.DebugLog($"Dry run: would copy or update unpublished map {localMap.FilePath}");
+                    logger.DebugLog(
+                        $"Dry run: would copy or update unpublished map {PathDisplay.Relative(localMap.FilePath)}");
                 }
             }
         }
@@ -1991,7 +1998,9 @@ namespace SRCustomLib
                             {
                                 FileUtils.DeleteFile(destinationPath, logger);
                                 logger.ErrorLog(
-                                    $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}");
+                                    $"Failed to replace archived map database entry: " +
+                                    $"{PathDisplay.Relative(existingMap.FilePath)} -> " +
+                                    $"{PathDisplay.Relative(replacementMap.FilePath)}");
                                 return false;
                             }
                         }
@@ -2016,8 +2025,11 @@ namespace SRCustomLib
                             }
                             logger.ErrorLog(
                                 replacementMap != null
-                                    ? $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}"
-                                    : $"Failed to remove archived map database entry: {existingMap.FilePath}");
+                                    ? $"Failed to replace archived map database entry: " +
+                                        $"{PathDisplay.Relative(existingMap.FilePath)} -> " +
+                                        $"{PathDisplay.Relative(replacementMap.FilePath)}"
+                                    : $"Failed to remove archived map database entry: " +
+                                        $"{PathDisplay.Relative(existingMap.FilePath)}");
                             return false;
                         }
                     }

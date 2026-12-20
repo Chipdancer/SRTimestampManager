@@ -127,6 +127,15 @@ namespace SRTimestampLib
                     existing.Published != snapshot.Published ||
                     existing.IsDraft != snapshot.IsDraft ||
                     existing.UpdatedAtUtc != snapshot.UpdatedAtUtc ||
+                    (snapshot.CdnLastModifiedUtc.HasValue &&
+                     existing.CdnLastModifiedUtc != snapshot.CdnLastModifiedUtc) ||
+                    (snapshot.CdnNewestLastModifiedUtc.HasValue &&
+                     existing.CdnNewestLastModifiedUtc != snapshot.CdnNewestLastModifiedUtc) ||
+                    (snapshot.CdnSize.HasValue && existing.CdnSize != snapshot.CdnSize) ||
+                    (!string.IsNullOrEmpty(snapshot.CdnETag) &&
+                     !string.Equals(existing.CdnETag, snapshot.CdnETag, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(snapshot.CdnFileName) &&
+                     !string.Equals(existing.CdnFileName, snapshot.CdnFileName, StringComparison.OrdinalIgnoreCase)) ||
                     existing.FetchedAtUtc != snapshot.FetchedAtUtc ||
                     !string.Equals(existing.MetadataJson, snapshot.MetadataJson, StringComparison.Ordinal);
                 existing.ContentType = snapshot.ContentType;
@@ -160,6 +169,12 @@ namespace SRTimestampLib
                 existing.UpdatedAtUtc = snapshot.UpdatedAtUtc;
                 existing.CreatedAtUtc = snapshot.CreatedAtUtc;
                 existing.UploadedAtUtc = snapshot.UploadedAtUtc;
+                existing.CdnLastModifiedUtc = snapshot.CdnLastModifiedUtc ?? existing.CdnLastModifiedUtc;
+                existing.CdnNewestLastModifiedUtc =
+                    snapshot.CdnNewestLastModifiedUtc ?? existing.CdnNewestLastModifiedUtc;
+                existing.CdnETag = snapshot.CdnETag ?? existing.CdnETag;
+                existing.CdnSize = snapshot.CdnSize ?? existing.CdnSize;
+                existing.CdnFileName = snapshot.CdnFileName ?? existing.CdnFileName;
                 existing.FetchedAtUtc = snapshot.FetchedAtUtc;
                 existing.MetadataJson = snapshot.MetadataJson;
                 if (changed)
@@ -287,6 +302,75 @@ namespace SRTimestampLib
             lock (_sync)
             {
                 return id > 0 && confirmedAvailableApiMapIds.Contains(id);
+            }
+        }
+
+        public bool RecordCdnMetadata(
+            ContentType contentType,
+            int siteId,
+            DateTimeOffset lastModifiedUtc,
+            string? etag,
+            long size,
+            string? fileName)
+        {
+            if (siteId <= 0)
+            {
+                return false;
+            }
+
+            string contentKey = DownloadPolicy.FormatContentKey(contentType, siteId);
+            DateTime timestampUtc = lastModifiedUtc.UtcDateTime;
+            lock (_sync)
+            {
+                ContentMetadataSnapshot? existing = contentMetadata.FirstOrDefault(candidate =>
+                    string.Equals(candidate.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase));
+                bool changed = false;
+                if (existing == null)
+                {
+                    existing = new ContentMetadataSnapshot
+                    {
+                        ContentKey = contentKey,
+                        ContentType = contentType,
+                        SiteId = siteId,
+                        FetchedAtUtc = DateTime.UtcNow,
+                    };
+                    contentMetadata.Add(existing);
+                    changed = true;
+                }
+
+                if (!existing.CdnLastModifiedUtc.HasValue ||
+                    timestampUtc < existing.CdnLastModifiedUtc.Value)
+                {
+                    existing.CdnLastModifiedUtc = timestampUtc;
+                    changed = true;
+                }
+                if (!existing.CdnNewestLastModifiedUtc.HasValue ||
+                    timestampUtc > existing.CdnNewestLastModifiedUtc.Value)
+                {
+                    existing.CdnNewestLastModifiedUtc = timestampUtc;
+                    changed = true;
+                }
+                if (!string.Equals(existing.CdnETag, etag, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.CdnETag = etag;
+                    changed = true;
+                }
+                if (existing.CdnSize != size)
+                {
+                    existing.CdnSize = size;
+                    changed = true;
+                }
+                if (!string.Equals(existing.CdnFileName, fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.CdnFileName = fileName;
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    MarkDirty();
+                }
+                return changed;
             }
         }
 

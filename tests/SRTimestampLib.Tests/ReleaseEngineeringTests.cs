@@ -298,6 +298,72 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void TimestampSelector_PrefersOlderCdnTimestampOverArchive()
+        {
+            var state = new TimestampState
+            {
+                CdnLastModifiedUtc = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            };
+            var archive = new ArchiveTimestampInfo
+            {
+                TimestampUtc = new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+                Source = TimestampSources.SynthriderzMetaUploadedAt,
+            };
+
+            DateTime? selected = TimestampSelector.Select(state, archive: archive, contentId: 42);
+
+            Assert.Equal(state.CdnLastModifiedUtc, selected);
+            Assert.Equal(TimestampSources.CdnLastModified, state.DesiredTimestampSource);
+        }
+
+        [Fact]
+        public void TimestampSelector_PrefersOlderArchiveTimestampOverCdn()
+        {
+            var state = new TimestampState
+            {
+                CdnLastModifiedUtc = new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+            };
+            var archive = new ArchiveTimestampInfo
+            {
+                TimestampUtc = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                Source = TimestampSources.SynthriderzMetaUploadedAt,
+            };
+
+            DateTime? selected = TimestampSelector.Select(state, archive: archive, contentId: 42);
+
+            Assert.Equal(archive.TimestampUtc, selected);
+            Assert.Equal(TimestampSources.SynthriderzMetaUploadedAt, state.DesiredTimestampSource);
+        }
+
+        [Fact]
+        public async Task CdnMetadata_IsPersistedInTheApiCache()
+        {
+            var logger = new TestLogger();
+            string libraryPath = Path.Combine(_directory, "library.sqlite");
+            string cachePath = Path.Combine(_directory, "api-cache.sqlite");
+            var database = new LocalDatabase(logger, libraryPath, cachePath);
+            var lastModified = new DateTimeOffset(2024, 7, 19, 14, 18, 8, TimeSpan.Zero);
+
+            Assert.True(database.RecordCdnMetadata(
+                ContentType.Map,
+                42,
+                lastModified,
+                "etag-42",
+                12345,
+                "42-song.synth"));
+            Assert.True(await database.Save(force: true), string.Join("; ", logger.ErrorMessages));
+
+            var loaded = new LocalDatabase(logger, libraryPath, cachePath);
+            Assert.True(await loaded.LoadExisting());
+            ContentMetadataSnapshot metadata = Assert.Single(loaded.GetContentMetadataCopy());
+            Assert.Equal(lastModified.UtcDateTime, metadata.CdnLastModifiedUtc);
+            Assert.Equal(lastModified.UtcDateTime, metadata.CdnNewestLastModifiedUtc);
+            Assert.Equal("etag-42", metadata.CdnETag);
+            Assert.Equal(12345, metadata.CdnSize);
+            Assert.Equal("42-song.synth", metadata.CdnFileName);
+        }
+
+        [Fact]
         public void SynthArchiveReader_ParsesBeatmapBinAndUtf16Json()
         {
             string path = Path.Combine(_directory, "beatmap-bin.synth");

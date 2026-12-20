@@ -198,8 +198,9 @@ public class SRDownloadAll
         {
             if (!reconcile)
             {
-                Debug.Log($"Override synth dir is '{synthDir}'");
+                Debug.Log($"Content root: '{synthDir}'");
             }
+            synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
             {
                 Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");
