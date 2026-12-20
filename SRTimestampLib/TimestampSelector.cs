@@ -31,6 +31,37 @@ namespace SRTimestampLib
             ArchiveTimestampInfo? archive = null,
             int contentId = 0)
         {
+            if (archive != null)
+            {
+                state.ArchiveMetadataPresent = archive.MetadataPresent;
+                state.ArchiveMetadataEncrypted = archive.MetadataEncrypted;
+                state.ArchiveMetadataRejected = archive.MetadataRejected;
+                state.ArchiveMetadataMatchesApiUploadedAt = archive.MatchesApiUploadedAt;
+                state.ArchiveMetadataDeltaSeconds = archive.DeltaSeconds;
+                state.ArchiveMetadataSource = archive.Source;
+                state.ArchiveMetadataField = archive.Field;
+                state.ArchiveMetadataTimestampUtc = archive.MetadataTimestampUtc ??
+                    (string.Equals(
+                        archive.Source,
+                        TimestampSources.SynthriderzMetaUploadedAt,
+                        StringComparison.OrdinalIgnoreCase)
+                        ? archive.TimestampUtc
+                        : null);
+                if (archive.TimestampUtc.HasValue &&
+                    (archive.MetadataRejected ||
+                     (!archive.MetadataPresent &&
+                      string.Equals(
+                          archive.Source,
+                          TimestampSources.ArchiveFallbackLatest,
+                          StringComparison.OrdinalIgnoreCase))))
+                {
+                    state.ArchiveFallbackTimestampUtc = archive.TimestampUtc;
+                    state.ArchiveFallbackSource = archive.Source;
+                    state.ArchiveFallbackEntry = archive.Entry;
+                    state.ArchiveFallbackComputedAtUtc = archive.ComputedAtUtc;
+                }
+            }
+
             if (state.SitePublishedAtUtc.HasValue)
             {
                 return Set(state, state.SitePublishedAtUtc, TimestampSources.SitePublishedAt);
@@ -48,14 +79,9 @@ namespace SRTimestampLib
                 return Set(state, state.SiteUploadedAtUtc, TimestampSources.SiteUploadedAt);
             }
 
-            if (archive != null)
+            if (archive?.MetadataRejected == true && archive.TimestampUtc.HasValue)
             {
-                state.ArchiveMetadataPresent = archive.MetadataPresent;
-                state.ArchiveMetadataEncrypted = archive.MetadataEncrypted;
-                state.ArchiveMetadataMatchesApiUploadedAt = archive.MatchesApiUploadedAt;
-                state.ArchiveMetadataDeltaSeconds = archive.DeltaSeconds;
-                state.ArchiveMetadataSource = archive.Source;
-                state.ArchiveMetadataTimestampUtc = archive.TimestampUtc;
+                return Set(state, archive.TimestampUtc, TimestampSources.ArchiveFallbackLatest);
             }
 
             if (archive?.TimestampUtc != null &&
@@ -76,7 +102,7 @@ namespace SRTimestampLib
             }
 
             if (archive?.TimestampUtc != null &&
-                !archive.MetadataPresent &&
+                (!archive.MetadataPresent || archive.MetadataRejected) &&
                 string.Equals(
                     archive.Source,
                     TimestampSources.ArchiveFallbackLatest,

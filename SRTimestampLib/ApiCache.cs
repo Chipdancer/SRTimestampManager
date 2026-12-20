@@ -127,7 +127,8 @@ namespace SRTimestampLib
                     existing.Published != snapshot.Published ||
                     existing.IsDraft != snapshot.IsDraft ||
                     existing.UpdatedAtUtc != snapshot.UpdatedAtUtc ||
-                    existing.FetchedAtUtc != snapshot.FetchedAtUtc;
+                    existing.FetchedAtUtc != snapshot.FetchedAtUtc ||
+                    !string.Equals(existing.MetadataJson, snapshot.MetadataJson, StringComparison.Ordinal);
                 existing.ContentType = snapshot.ContentType;
                 existing.SiteVersion = snapshot.SiteVersion;
                 existing.SiteHash = snapshot.SiteHash;
@@ -160,6 +161,7 @@ namespace SRTimestampLib
                 existing.CreatedAtUtc = snapshot.CreatedAtUtc;
                 existing.UploadedAtUtc = snapshot.UploadedAtUtc;
                 existing.FetchedAtUtc = snapshot.FetchedAtUtc;
+                existing.MetadataJson = snapshot.MetadataJson;
                 if (changed)
                 {
                     MarkDirty();

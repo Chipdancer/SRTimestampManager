@@ -21,7 +21,9 @@ namespace SRTimestampLib.Models
         public DateTime? LocalMappingTimestampUtc { get; set; }
         public DateTime? ArchiveMetadataTimestampUtc { get; set; }
         public string? ArchiveMetadataSource { get; set; }
+        public string? ArchiveMetadataField { get; set; }
         public bool ArchiveMetadataPresent { get; set; }
+        public bool ArchiveMetadataRejected { get; set; }
         public bool? ArchiveMetadataMatchesApiUploadedAt { get; set; }
         public double? ArchiveMetadataDeltaSeconds { get; set; }
         public bool ArchiveMetadataEncrypted { get; set; }

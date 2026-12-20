@@ -60,6 +60,7 @@ internal static class ArchiveSummary
     private sealed class ArchiveFile
     {
         public int Id { get; init; }
+        public string Hash { get; init; } = "";
         public string Path { get; init; } = "";
         public string Folder { get; init; } = "";
         public string VersionKey { get; init; } = "";
@@ -88,7 +89,8 @@ internal static class ArchiveSummary
         LocalDatabase localDb,
         bool dryRun,
         bool verbose,
-        ISRProgressLogHandler? progressLogger = null)
+        ISRProgressLogHandler? progressLogger = null,
+        ISRLogHandler? logHandler = null)
     {
         var totalTimer = Stopwatch.StartNew();
         if (!Directory.Exists(customSongsDirectory))
@@ -100,6 +102,13 @@ internal static class ArchiveSummary
         if (dryRun)
         {
             ConsoleOutput.WriteLine("Dry run: previewing archive cleanup without changing files or database/cache.", ConsoleColor.Yellow);
+        }
+
+        CustomFileManager? synthDbManager = null;
+        if (!dryRun && File.Exists(FileUtils.SynthDBPath))
+        {
+            synthDbManager = new CustomFileManager(
+                logHandler ?? progressLogger as ISRLogHandler ?? new SRLogHandler { Verbose = false });
         }
 
         List<(string Path, string Folder, bool IsCurrent)> files;
@@ -128,11 +137,17 @@ internal static class ArchiveSummary
             plannedMoves,
             plannedDeletes,
             verbose,
-            progressLogger);
+            progressLogger,
+            synthDbManager);
 
         LogStep(progressLogger, verbose, "Checking archived versions against current files...");
         plannedDeletes.UnionWith(
-            RemoveIdenticalArchivedCopies(customSongsDirectory, dryRun, verbose, progressLogger));
+            RemoveIdenticalArchivedCopies(
+                customSongsDirectory,
+                dryRun,
+                verbose,
+                progressLogger,
+                synthDbManager));
         if (databaseChanged && !dryRun)
         {
             LogStep(progressLogger, verbose, "Saving local database changes...");
@@ -287,6 +302,7 @@ internal static class ArchiveSummary
             maps.Add(new ArchiveFile
             {
                 Id = id.Value,
+                Hash = hash ?? cachedMap?.hash ?? "",
                 Path = file.Path,
                 Folder = file.Folder,
                 VersionKey = versionKey,
@@ -318,7 +334,8 @@ internal static class ArchiveSummary
         HashSet<string> plannedMoves,
         HashSet<string> plannedDeletes,
         bool verbose,
-        ISRProgressLogHandler? progressLogger)
+        ISRProgressLogHandler? progressLogger,
+        CustomFileManager? synthDbManager)
     {
         bool databaseChanged = false;
         int totalComparisons = maps
@@ -404,6 +421,9 @@ internal static class ArchiveSummary
                         $"Removed identical duplicate current file: {Path.GetFileName(oldFile.Path)}",
                         ConsoleColor.Green);
                     databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
+                    synthDbManager?.DeleteSynthDbRowsForFileName(
+                        Path.GetFileName(oldFile.Path),
+                        oldFile.Hash);
                     continue;
                 }
 
@@ -428,6 +448,9 @@ internal static class ArchiveSummary
                     $"to {Path.GetRelativePath(customSongsDirectory, destinationPath)}",
                     ConsoleColor.Green);
                 databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
+                synthDbManager?.DeleteSynthDbRowsForFileName(
+                    Path.GetFileName(oldFile.Path),
+                    oldFile.Hash);
             }
         }
 
@@ -439,7 +462,8 @@ internal static class ArchiveSummary
         string customSongsDirectory,
         bool dryRun,
         bool verbose,
-        ISRProgressLogHandler? progressLogger)
+        ISRProgressLogHandler? progressLogger,
+        CustomFileManager? synthDbManager)
     {
         var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var activeFilesByName = Directory.GetFiles(customSongsDirectory, "*.synth")
@@ -534,6 +558,9 @@ internal static class ArchiveSummary
                         progressLogger,
                         $"Removed byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
                         ConsoleColor.Green);
+                    synthDbManager?.DeleteSynthDbRowsForFileName(
+                        Path.GetFileName(archivedPath),
+                        null);
                 }
                 break;
             }

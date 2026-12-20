@@ -1,0 +1,823 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+
+// Avoid annoying warnings in Unity
+#nullable enable
+
+namespace SRCustomLib
+{
+    public sealed record CdnRepositoryOptions(
+        string CustomSongsRoot,
+        bool DryRun = false,
+        bool Overwrite = false,
+        bool LatestVersionOnly = false,
+        int? StartId = null,
+        int? EndId = null,
+        int MaxConcurrentDownloads = 4,
+        int TimeoutSeconds = 120,
+        bool VerifyEtag = false);
+
+    public sealed record CdnRepositoryResult(
+        bool Success,
+        int MapsFound,
+        int MapsResolved,
+        int MapsPublished,
+        int MapsDraft,
+        int MapsUnpublished,
+        int MapsRemoved,
+        int MapsUnknown,
+        int FilesFound,
+        int FilesMissing,
+        int FilesReused,
+        int FilesMoved,
+        int FilesCopied,
+        int Downloaded,
+        int Failed,
+        long BytesPlanned,
+        long BytesDownloaded);
+
+    /// <summary>
+    /// Places CDN archives into the live Synth Riders library. The API decides whether a
+    /// map is published, an unpublished draft, unpublished, or removed; existing files are
+    /// moved or copied instead of downloaded again.
+    /// </summary>
+    public sealed class CdnRepositoryInstaller
+    {
+        private static readonly string[] SearchFolders =
+        {
+            ArchiveFolders.OldDrafts,
+            ArchiveFolders.OldVersions,
+            ArchiveFolders.Unpublished,
+            ArchiveFolders.Removed,
+            ArchiveFolders.Private,
+        };
+
+        private readonly CdnCatalog _catalog;
+        private readonly ICdnMapStatusProvider _statusProvider;
+        private readonly CustomFileManager _files;
+        private readonly ISRLogHandler _logger;
+        private readonly CdnBulkDownloader _downloader;
+
+        public CdnRepositoryInstaller(
+            CdnCatalog catalog,
+            ICdnMapStatusProvider statusProvider,
+            CustomFileManager files,
+            ISRLogHandler logger)
+        {
+            _catalog = catalog;
+            _statusProvider = statusProvider;
+            _files = files;
+            _logger = logger;
+            _downloader = new CdnBulkDownloader(catalog, logger);
+        }
+
+        public async Task<CdnRepositoryResult> InstallAsync(
+            CdnRepositoryOptions options,
+            CancellationToken cancellationToken = default)
+        {
+            ValidateOptions(options);
+            string root = Path.GetFullPath(options.CustomSongsRoot);
+            await _files.db.Load();
+
+            IReadOnlyList<CdnBeatmapFile> allFiles = await _catalog.ListBeatmapFilesAsync(
+                _logger,
+                cancellationToken);
+            List<CdnBeatmapFile> filtered = allFiles
+                .Where(file => file.MapId > 0)
+                .Where(file => !options.StartId.HasValue || file.MapId >= options.StartId.Value)
+                .Where(file => !options.EndId.HasValue || file.MapId <= options.EndId.Value)
+                .ToList();
+            int[] mapIds = filtered.Select(file => file.MapId).Distinct().OrderBy(id => id).ToArray();
+            IReadOnlyDictionary<int, CdnMapStatus> statuses =
+                await _statusProvider.GetStatusesAsync(mapIds, cancellationToken);
+
+            int mapsPublished = 0;
+            int mapsDraft = 0;
+            int mapsUnpublished = 0;
+            int mapsRemoved = 0;
+            int mapsUnknown = 0;
+            foreach (int mapId in mapIds)
+            {
+                if (!statuses.TryGetValue(mapId, out CdnMapStatus? status))
+                {
+                    mapsUnknown++;
+                    continue;
+                }
+
+                switch (status.Publication)
+                {
+                    case CdnMapPublication.Published:
+                        mapsPublished++;
+                        MarkAvailable(mapId);
+                        break;
+                    case CdnMapPublication.Draft:
+                        mapsDraft++;
+                        MarkAvailable(mapId);
+                        break;
+                    case CdnMapPublication.Unpublished:
+                        mapsUnpublished++;
+                        MarkAvailable(mapId);
+                        break;
+                    case CdnMapPublication.Removed:
+                        mapsRemoved++;
+                        _files.db.SetApiMapAvailability(mapId, isAvailable: false);
+                        _files.db.MarkContentRemoved(ContentType.Map, mapId, DateTime.UtcNow);
+                        break;
+                    default:
+                        mapsUnknown++;
+                        break;
+                }
+            }
+
+            var actions = new List<InstallAction>();
+            int filesFound = 0;
+            foreach (IGrouping<int, CdnBeatmapFile> group in filtered
+                         .GroupBy(file => file.MapId)
+                         .OrderBy(group => group.Key))
+            {
+                if (!statuses.TryGetValue(group.Key, out CdnMapStatus? status) ||
+                    status.Publication == CdnMapPublication.Unknown)
+                {
+                    continue;
+                }
+
+                List<CdnBeatmapFile> files = group
+                    .OrderBy(file => file.VersionNumber)
+                    .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                CdnBeatmapFile current = SelectCurrentFile(status.Map, files);
+                if (options.LatestVersionOnly)
+                {
+                    files = new List<CdnBeatmapFile> { current };
+                }
+
+                filesFound += files.Count;
+                foreach (CdnBeatmapFile file in files)
+                {
+                    string folder = GetTargetFolder(status, file, current);
+                    string targetPath = GetTargetPath(root, folder, file.FileName);
+                    string? existingPath = await FindExistingCopyAsync(
+                        root,
+                        file,
+                        targetPath,
+                        options,
+                        cancellationToken);
+                    bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
+                    bool needsUnpublishedCopy =
+                        status.Publication == CdnMapPublication.Unpublished &&
+                        string.Equals(folder, ArchiveFolders.Active, StringComparison.OrdinalIgnoreCase) &&
+                        isCurrent;
+                    actions.Add(new InstallAction(
+                        file,
+                        status,
+                        folder,
+                        targetPath,
+                        existingPath,
+                        needsUnpublishedCopy,
+                        IsCurrent: isCurrent));
+                }
+            }
+
+            actions = actions
+                .OrderBy(action => action.File.MapId)
+                .ThenBy(action => action.IsCurrent ? 0 : 1)
+                .ThenBy(action => action.File.VersionNumber)
+                .ThenBy(action => action.File.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            int filesMissing = actions.Count(action => action.ExistingPath == null);
+            long bytesPlanned = actions
+                .Where(action => action.ExistingPath == null)
+                .Sum(action => action.File.Size);
+            int filesReused = actions.Count(action =>
+                action.ExistingPath != null &&
+                PathsEqual(action.ExistingPath, action.TargetPath));
+
+            if (options.DryRun)
+            {
+                return new CdnRepositoryResult(
+                    mapsUnknown == 0,
+                    mapIds.Length,
+                    mapIds.Length - mapsUnknown,
+                    mapsPublished,
+                    mapsDraft,
+                    mapsUnpublished,
+                    mapsRemoved,
+                    mapsUnknown,
+                    filesFound,
+                    filesMissing,
+                    filesReused,
+                    0,
+                    0,
+                    0,
+                    0,
+                    bytesPlanned,
+                    0);
+            }
+
+            Directory.CreateDirectory(root);
+            var downloadOptions = new CdnDownloadOptions(
+                root,
+                DryRun: false,
+                Overwrite: options.Overwrite,
+                LatestVersionOnly: options.LatestVersionOnly,
+                StartId: options.StartId,
+                EndId: options.EndId,
+                MaxConcurrentDownloads: options.MaxConcurrentDownloads,
+                TimeoutSeconds: options.TimeoutSeconds,
+                VerifyEtag: options.VerifyEtag);
+            var downloadResults = new ConcurrentDictionary<string, CdnFileDownloadResult>(
+                StringComparer.Ordinal);
+            await Parallel.ForEachAsync(
+                actions.Where(action => action.ExistingPath == null),
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = options.MaxConcurrentDownloads,
+                    CancellationToken = cancellationToken,
+                },
+                async (action, token) =>
+                {
+                    CdnFileDownloadResult result = await _downloader.DownloadFileToPathAsync(
+                        action.File,
+                        action.TargetPath,
+                        root,
+                        downloadOptions,
+                        token);
+                    downloadResults[action.File.Key] = result;
+                });
+
+            int filesMoved = 0;
+            int filesCopied = 0;
+            int downloaded = 0;
+            int failed = 0;
+            long bytesDownloaded = 0;
+            foreach (InstallAction action in actions)
+            {
+                if (action.ExistingPath == null)
+                {
+                    if (!downloadResults.TryGetValue(action.File.Key, out CdnFileDownloadResult result) ||
+                        result.Outcome == CdnFileDownloadOutcome.Failed)
+                    {
+                        failed++;
+                        continue;
+                    }
+
+                    if (result.Outcome == CdnFileDownloadOutcome.Skipped)
+                    {
+                        filesReused++;
+                    }
+                    else
+                    {
+                        downloaded++;
+                        bytesDownloaded += result.Bytes;
+                    }
+                }
+                else if (PathsEqual(action.ExistingPath, action.TargetPath))
+                {
+                    // Already in the right folder.
+                }
+                else
+                {
+                    bool copyOnly = ArchiveFolders.IsCopyOnly(action.TargetFolder);
+                    if (!PlaceExisting(action.ExistingPath, action.TargetPath, copyOnly))
+                    {
+                        failed++;
+                        continue;
+                    }
+
+                    if (copyOnly)
+                    {
+                        filesCopied++;
+                    }
+                    else
+                    {
+                        filesMoved++;
+                    }
+                }
+
+                await RegisterPlacedFileAsync(
+                    action.TargetPath,
+                    action.ExistingPath,
+                    action,
+                    cancellationToken);
+
+                if (action.NeedsUnpublishedCopy)
+                {
+                    string copyPath = GetTargetPath(
+                        root,
+                        ArchiveFolders.Unpublished,
+                        action.File.FileName);
+                    CopyOutcome copyOutcome = await EnsureCopyAsync(
+                        action.TargetPath,
+                        copyPath,
+                        action,
+                        options,
+                        cancellationToken);
+                    if (copyOutcome == CopyOutcome.Copied)
+                    {
+                        filesCopied++;
+                    }
+                    else if (copyOutcome == CopyOutcome.Failed)
+                    {
+                        failed++;
+                    }
+                }
+            }
+
+            if (!await _files.db.Save(true))
+            {
+                _logger.ErrorLog("Failed to save the local database after the CDN install.");
+                failed++;
+            }
+
+            return new CdnRepositoryResult(
+                failed == 0 && mapsUnknown == 0,
+                mapIds.Length,
+                mapIds.Length - mapsUnknown,
+                mapsPublished,
+                mapsDraft,
+                mapsUnpublished,
+                mapsRemoved,
+                mapsUnknown,
+                filesFound,
+                filesMissing,
+                filesReused,
+                filesMoved,
+                filesCopied,
+                downloaded,
+                failed,
+                bytesPlanned,
+                bytesDownloaded);
+        }
+
+        private void MarkAvailable(int mapId)
+        {
+            _files.db.SetApiMapAvailability(mapId, isAvailable: true);
+            _files.db.ClearContentTombstone(ContentType.Map, mapId);
+        }
+
+        private static CdnBeatmapFile SelectCurrentFile(
+            MapItem? map,
+            IReadOnlyList<CdnBeatmapFile> files)
+        {
+            string? apiFileName = string.IsNullOrWhiteSpace(map?.filename)
+                ? null
+                : Path.GetFileName(map!.filename);
+            CdnBeatmapFile? match = apiFileName == null
+                ? null
+                : files.FirstOrDefault(file =>
+                    string.Equals(file.FileName, apiFileName, StringComparison.OrdinalIgnoreCase));
+            return match ?? files
+                .OrderByDescending(file => file.VersionNumber)
+                .ThenByDescending(file => file.LastModifiedUtc)
+                .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                .First();
+        }
+
+        private string GetTargetFolder(
+            CdnMapStatus status,
+            CdnBeatmapFile file,
+            CdnBeatmapFile current)
+        {
+            bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
+            switch (status.Publication)
+            {
+                case CdnMapPublication.Draft:
+                    return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldDrafts;
+                case CdnMapPublication.Unpublished:
+                case CdnMapPublication.Published:
+                    return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldVersions;
+                case CdnMapPublication.Removed:
+                    return IsDraftFile(status.MapId, file.FileName)
+                        ? ArchiveFolders.OldDrafts
+                        : ArchiveFolders.Removed;
+                default:
+                    throw new InvalidOperationException(
+                        $"Cannot choose a folder for unknown map {status.MapId}.");
+            }
+        }
+
+        private bool IsDraftFile(int mapId, string fileName) =>
+            fileName.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase) ||
+            _files.db.GetLocalMapsByIdCopy(mapId).Any(map => map.IsDraft);
+
+        private static string GetTargetPath(string root, string folder, string fileName) =>
+            string.Equals(folder, ArchiveFolders.Active, StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(root, fileName)
+                : Path.Combine(root, folder, fileName);
+
+        private async Task<string?> FindExistingCopyAsync(
+            string root,
+            CdnBeatmapFile file,
+            string targetPath,
+            CdnRepositoryOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (options.Overwrite)
+            {
+                return null;
+            }
+
+            var candidates = new List<string> { targetPath };
+            candidates.Add(GetTargetPath(root, ArchiveFolders.Active, file.FileName));
+            foreach (string folder in SearchFolders)
+            {
+                candidates.Add(GetTargetPath(root, folder, file.FileName));
+            }
+
+            foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(candidate))
+                {
+                    continue;
+                }
+
+                long length = new FileInfo(candidate).Length;
+                if (file.Size > 0 && length != file.Size)
+                {
+                    _logger.DebugLog(
+                        $"Ignoring {candidate}; its size {length} does not match the CDN size {file.Size}.");
+                    continue;
+                }
+
+                if (options.VerifyEtag &&
+                    !await CdnBulkDownloader.VerifyEtagAsync(
+                        candidate,
+                        file.ETag,
+                        cancellationToken))
+                {
+                    _logger.DebugLog($"Ignoring {candidate}; its ETag does not match the CDN.");
+                    continue;
+                }
+
+                return candidate;
+            }
+
+            return null;
+        }
+
+        private bool PlaceExisting(string sourcePath, string targetPath, bool copyOnly)
+        {
+            try
+            {
+                string? targetDirectory = Path.GetDirectoryName(targetPath);
+                if (string.IsNullOrEmpty(targetDirectory))
+                {
+                    _logger.ErrorLog($"CDN target has no directory: {targetPath}");
+                    return false;
+                }
+
+                Directory.CreateDirectory(targetDirectory);
+                if (copyOnly)
+                {
+                    return CopyThroughTemp(sourcePath, targetPath);
+                }
+
+                if (!FileUtils.MoveFileOverwrite(sourcePath, targetPath, _logger))
+                {
+                    _logger.ErrorLog($"Failed to move {sourcePath} to {targetPath}");
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception e)
+            {
+                _logger.ErrorLog($"Failed to place {sourcePath} at {targetPath}: {e.Message}");
+                return false;
+            }
+        }
+
+        private bool CopyThroughTemp(string sourcePath, string targetPath)
+        {
+            string? targetDirectory = Path.GetDirectoryName(targetPath);
+            if (string.IsNullOrEmpty(targetDirectory))
+            {
+                return false;
+            }
+
+            string tempPath = Path.Combine(targetDirectory, $".srm-cdn-{Guid.NewGuid():N}.copy");
+            try
+            {
+                Directory.CreateDirectory(targetDirectory);
+                File.Copy(sourcePath, tempPath, overwrite: true);
+                File.SetLastWriteTimeUtc(tempPath, File.GetLastWriteTimeUtc(sourcePath));
+                File.Move(tempPath, targetPath, overwrite: true);
+                return true;
+            }
+            catch (Exception e)
+            {
+                _logger.ErrorLog($"Failed to copy {sourcePath} to {targetPath}: {e.Message}");
+                if (File.Exists(tempPath))
+                {
+                    FileUtils.DeleteFile(tempPath, _logger);
+                }
+                return false;
+            }
+        }
+
+        private async Task<CopyOutcome> EnsureCopyAsync(
+            string sourcePath,
+            string copyPath,
+            InstallAction action,
+            CdnRepositoryOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (File.Exists(copyPath))
+            {
+                long length = new FileInfo(copyPath).Length;
+                bool sizeMatches = action.File.Size <= 0 || length == action.File.Size;
+                bool etagMatches = !options.VerifyEtag ||
+                    await CdnBulkDownloader.VerifyEtagAsync(
+                        copyPath,
+                        action.File.ETag,
+                        cancellationToken);
+                if (sizeMatches && etagMatches)
+                {
+                    await RegisterCopyOnlyAsync(copyPath, sourcePath, action);
+                    return CopyOutcome.AlreadyPresent;
+                }
+            }
+
+            if (!CopyThroughTemp(sourcePath, copyPath))
+            {
+                return CopyOutcome.Failed;
+            }
+
+            await RegisterCopyOnlyAsync(copyPath, sourcePath, action);
+            return CopyOutcome.Copied;
+        }
+
+        private async Task RegisterPlacedFileAsync(
+            string path,
+            string? previousPath,
+            InstallAction action,
+            CancellationToken cancellationToken)
+        {
+            string folder = MapVersionHelper.GetArchiveFolder(path);
+            if (ArchiveFolders.IsCopyOnly(folder))
+            {
+                await RegisterCopyOnlyAsync(path, previousPath, action);
+                return;
+            }
+
+            MapZMetadata? existing = previousPath == null
+                ? null
+                : _files.db.GetFromPath(previousPath);
+            if (existing != null && !PathsEqual(previousPath, path))
+            {
+                existing.FilePath = path;
+                existing.ArchiveFolder = folder;
+                existing.IsArchived = !string.Equals(
+                    folder,
+                    ArchiveFolders.Active,
+                    StringComparison.OrdinalIgnoreCase);
+                existing.VersionNumber = MapVersionHelper.GetVersionNumber(path);
+                if (!_files.db.ReplaceMapByPath(previousPath!, existing))
+                {
+                    _files.db.RemoveMapByPath(previousPath!);
+                    existing = null;
+                }
+            }
+
+            if (existing == null && _files.db.GetFromPath(path) == null)
+            {
+                MapItem? mapForMetadata = action.IsCurrent ? action.Status.Map : null;
+                if (!await _files.AddLocalMap(path, mapForMetadata))
+                {
+                    _logger.ErrorLog($"Failed to register installed CDN file {path}");
+                    return;
+                }
+            }
+
+            MapZMetadata? metadata = _files.db.GetFromPath(path);
+            if (metadata != null && action.Status.Map != null)
+            {
+                _files.db.SetApiMapStatus(
+                    path,
+                    action.Status.Map.published,
+                    action.Status.Map.beat_saber_convert,
+                    action.Status.Map.automapper,
+                    action.Status.Map.is_draft);
+            }
+
+            RecordVersion(path, folder, metadata);
+            ApplyTimestamp(path, action);
+        }
+
+        private async Task RegisterCopyOnlyAsync(
+            string copyPath,
+            string? sourcePath,
+            InstallAction action)
+        {
+            MapZMetadata? source = sourcePath == null
+                ? null
+                : _files.db.GetFromPath(sourcePath);
+            source ??= await CustomFileManager.ParseLocalMap(
+                copyPath,
+                _logger,
+                action.IsCurrent ? action.Status.Map : null);
+            if (source == null)
+            {
+                _logger.ErrorLog($"Failed to parse copied CDN file {copyPath}");
+                return;
+            }
+
+            string folder = MapVersionHelper.GetArchiveFolder(copyPath);
+            int version = MapVersionHelper.GetVersionNumber(copyPath);
+            string contentKey = DownloadPolicy.FormatContentKey(ContentType.Map, source.id);
+            DateTime now = DateTime.UtcNow;
+            _files.db.RecordMapVersion(new MapVersionRecord
+            {
+                VersionId = $"{contentKey}:{source.hash}:v{version}:{folder}",
+                ContentKey = contentKey,
+                SiteId = source.id,
+                Hash = source.hash,
+                VersionNumber = version,
+                FilePath = Path.GetFullPath(copyPath),
+                FileName = Path.GetFileName(copyPath),
+                FolderState = folder,
+                IsActive = false,
+                FirstSeenAtUtc = now,
+                LastSeenAtUtc = now,
+                StateChangedAtUtc = now,
+            }, $"copied to {folder}");
+
+            if (sourcePath != null && File.Exists(sourcePath))
+            {
+                FileUtils.TrySetDateModifiedUtcIfDifferent(
+                    copyPath,
+                    File.GetLastWriteTimeUtc(sourcePath),
+                    _logger);
+            }
+        }
+
+        private void RecordVersion(string path, string folder, MapZMetadata? metadata)
+        {
+            if (metadata == null)
+            {
+                return;
+            }
+
+            int version = MapVersionHelper.GetVersionNumber(path);
+            string contentKey = DownloadPolicy.FormatContentKey(ContentType.Map, metadata.id);
+            DateTime now = DateTime.UtcNow;
+            _files.db.RecordMapVersion(new MapVersionRecord
+            {
+                VersionId = $"{contentKey}:{metadata.hash}:v{version}",
+                ContentKey = contentKey,
+                SiteId = metadata.id,
+                Hash = metadata.hash,
+                VersionNumber = version,
+                FilePath = Path.GetFullPath(path),
+                FileName = Path.GetFileName(path),
+                FolderState = folder,
+                IsActive = string.Equals(
+                    folder,
+                    ArchiveFolders.Active,
+                    StringComparison.OrdinalIgnoreCase),
+                FirstSeenAtUtc = now,
+                LastSeenAtUtc = now,
+                StateChangedAtUtc = now,
+            }, $"installed from CDN in {folder}");
+        }
+
+        private void ApplyTimestamp(string path, InstallAction action)
+        {
+            MapItem? timestampMap = action.IsCurrent ? action.Status.Map : null;
+            TimestampState state = timestampMap != null
+                ? TimestampSelector.FromContentItem(timestampMap, DateTime.UtcNow)
+                : new TimestampState();
+            try
+            {
+                SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(path);
+                ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
+                    archiveInfo,
+                    state.SiteUploadedAtUtc,
+                    removedFromSite: action.Status.Publication == CdnMapPublication.Removed);
+                DateTime? timestamp = TimestampSelector.Select(
+                    state,
+                    localMappingUtc: null,
+                    synthDbTimestampUtc: null,
+                    archive: archiveTimestamp,
+                    contentId: action.Status.MapId);
+
+                if (timestamp.HasValue &&
+                    FileUtils.TrySetDateModifiedUtcIfDifferent(
+                        path,
+                        timestamp.Value,
+                        _logger))
+                {
+                    state.FilesystemTimestampUtc = timestamp;
+                    state.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                    state.State = TimestampStates.Applied;
+                }
+                else
+                {
+                    state.State = timestamp.HasValue
+                        ? TimestampStates.Failed
+                        : TimestampStates.Tracked;
+                }
+            }
+            catch (Exception e) when (
+                e is IOException ||
+                e is InvalidDataException ||
+                e is UnauthorizedAccessException)
+            {
+                _logger.ErrorLog($"Failed to read timestamps from {path}: {e.Message}");
+                state.State = TimestampStates.Failed;
+            }
+
+            MapZMetadata? metadata = _files.db.GetFromPath(path);
+            if (metadata == null)
+            {
+                return;
+            }
+
+            metadata.Timestamp = state;
+            metadata.VersionNumber = MapVersionHelper.GetVersionNumber(path);
+            metadata.ArchiveFolder = MapVersionHelper.GetArchiveFolder(path);
+            metadata.IsArchived = !string.Equals(
+                metadata.ArchiveFolder,
+                ArchiveFolders.Active,
+                StringComparison.OrdinalIgnoreCase);
+            metadata.IsZDistributed = ZDistributionDetector.IsZDistributed(
+                path,
+                metadata.id,
+                metadata.hash);
+            metadata.PublicationStatusUnknown = action.Status.Map == null &&
+                !metadata.HasApiStatus &&
+                metadata.IsZDistributed;
+        }
+
+        private static bool PathsEqual(string? first, string? second) =>
+            first != null &&
+            second != null &&
+            string.Equals(
+                Path.GetFullPath(first),
+                Path.GetFullPath(second),
+                StringComparison.OrdinalIgnoreCase);
+
+        private static void ValidateOptions(CdnRepositoryOptions options)
+        {
+            if (string.IsNullOrWhiteSpace(options.CustomSongsRoot))
+            {
+                throw new ArgumentException(
+                    "A CustomSongs directory is required.",
+                    nameof(options));
+            }
+
+            if (options.MaxConcurrentDownloads < 1 || options.MaxConcurrentDownloads > 16)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "Max concurrent downloads must be 1-16.");
+            }
+
+            if (options.TimeoutSeconds < 10 || options.TimeoutSeconds > 3600)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "Timeout must be 10-3600 seconds.");
+            }
+
+            if (options.StartId is <= 0 || options.EndId is <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "Start and end IDs must be positive.");
+            }
+
+            if (options.StartId.HasValue &&
+                options.EndId.HasValue &&
+                options.EndId.Value < options.StartId.Value)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(options),
+                    "End ID must be greater than or equal to the start ID.");
+            }
+        }
+
+        private enum CopyOutcome
+        {
+            AlreadyPresent,
+            Copied,
+            Failed,
+        }
+
+        private sealed record InstallAction(
+            CdnBeatmapFile File,
+            CdnMapStatus Status,
+            string TargetFolder,
+            string TargetPath,
+            string? ExistingPath,
+            bool NeedsUnpublishedCopy,
+            bool IsCurrent);
+    }
+}

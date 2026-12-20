@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using SRCustomLib;
+using SRTimestampLib;
+using SRTimestampLib.Models;
+using Xunit;
+
+namespace SRTimestampLib.Tests
+{
+    [Collection("FileUtils")]
+    [Trait("Category", "Network")]
+    public sealed class CdnRepositoryInstallerTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _synthRoot;
+        private readonly string _customSongs;
+        private readonly TestLogger _logger = new();
+
+        public CdnRepositoryInstallerTests()
+        {
+            _directory = Path.Combine(
+                Path.GetTempPath(),
+                "srtimestamp-cdn-repo-" + Guid.NewGuid().ToString("N"));
+            _synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            _customSongs = Path.Combine(_synthRoot, "CustomSongs");
+            Directory.CreateDirectory(_customSongs);
+            Directory.CreateDirectory(Path.Combine(_directory, "persistent"));
+            FileUtils.OverrideSynthCustomContentDir = _synthRoot;
+            FileUtils.OverridePersistentFolder = Path.Combine(_directory, "persistent");
+        }
+
+        public void Dispose()
+        {
+            FileUtils.OverrideSynthCustomContentDir = "";
+            FileUtils.OverridePersistentFolder = "";
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+
+        [Fact]
+        public async Task InstallAsync_ClearsAStaleRemovalTombstone()
+        {
+            string key = "beatmaps/42/42-v2-song.synth";
+            byte[] payload = CreateArchive(42, "hash-42-v2");
+            var seed = new LocalDatabase(_logger);
+            seed.MarkContentRemoved(
+                ContentType.Map,
+                42,
+                new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            Assert.True(await seed.Save());
+            MapItem map = CreateMap(42, key, published: true, isDraft: false);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((key, payload)));
+            server.Enqueue(200, payload);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            var loaded = new LocalDatabase(_logger);
+            Assert.True(await loaded.LoadExisting());
+            Assert.False(loaded.IsContentRemoved(ContentType.Map, 42));
+        }
+
+        [Fact]
+        public async Task InstallAsync_PublishedMapRoutesCurrentAndOldVersions()
+        {
+            string v1Key = "beatmaps/42/42-v1-song.synth";
+            string v2Key = "beatmaps/42/42-v2-song.synth";
+            byte[] v1 = CreateArchive(42, "hash-42-v1", uploadedAt: "2023-01-01T00:00:00Z");
+            byte[] v2 = CreateArchive(42, "hash-42-v2", uploadedAt: "2023-01-01T00:00:00Z");
+            MapItem map = CreateMap(42, v2Key, published: true, isDraft: false);
+            map.published_at = "2024-06-01T12:00:00Z";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+            server.Enqueue(200, v2);
+            server.Enqueue(200, v1);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key))));
+            Assert.False(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v1Key))));
+            Assert.Equal(
+                new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.Equal(
+                new DateTime(2023, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(Path.Combine(
+                    _customSongs,
+                    ArchiveFolders.OldVersions,
+                    Path.GetFileName(v1Key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_DraftRoutesCurrentToCustomSongsAndOldToOldDrafts()
+        {
+            string v1Key = "beatmaps/77/DRAFT-77-v1-song.synth";
+            string v2Key = "beatmaps/77/DRAFT-77-v2-song.synth";
+            byte[] v1 = CreateArchive(77, "hash-77-v1", uploadedAt: "2023-01-01T00:00:00Z");
+            byte[] v2 = CreateArchive(77, "hash-77-v2", uploadedAt: "2023-02-01T00:00:00Z");
+            MapItem map = CreateMap(77, v2Key, published: true, isDraft: true);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+            server.Enqueue(200, v2);
+            server.Enqueue(200, v1);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [77] = new CdnMapStatus(77, CdnMapPublication.Draft, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldDrafts,
+                Path.GetFileName(v1Key))));
+            Assert.False(Directory.Exists(Path.Combine(_customSongs, ArchiveFolders.OldVersions)));
+        }
+
+        [Fact]
+        public async Task InstallAsync_UnpublishedMapKeepsAnUnpublishedCopy()
+        {
+            string v1Key = "beatmaps/88/88-v1-song.synth";
+            string v2Key = "beatmaps/88/88-v2-song.synth";
+            byte[] v1 = CreateArchive(88, "hash-88-v1");
+            byte[] v2 = CreateArchive(88, "hash-88-v2");
+            MapItem map = CreateMap(88, v2Key, published: false, isDraft: false);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+            server.Enqueue(200, v2);
+            server.Enqueue(200, v1);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [88] = new CdnMapStatus(88, CdnMapPublication.Unpublished, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.Unpublished,
+                Path.GetFileName(v2Key))));
+            Assert.Equal(1, result.FilesCopied);
+        }
+
+        [Fact]
+        public async Task InstallAsync_RemovedMapRoutesFilesToRemovedAndFixesTimestamp()
+        {
+            string v1Key = "beatmaps/99/99-v1-song.synth";
+            string v2Key = "beatmaps/99/99-v2-song.synth";
+            byte[] v1 = CreateArchive(
+                99,
+                "hash-99-v1",
+                uploadedAt: "2023-01-01T00:00:00Z",
+                beatmapModified: "2024-05-06T07:08:08Z");
+            byte[] v2 = CreateArchive(
+                99,
+                "hash-99-v2",
+                uploadedAt: "2023-01-01T00:00:00Z",
+                beatmapModified: "2024-05-06T07:08:08Z");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+            server.Enqueue(200, v2);
+            server.Enqueue(200, v1);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [99] = new CdnMapStatus(99, CdnMapPublication.Removed, null),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            string removedV1 = Path.Combine(
+                _customSongs,
+                ArchiveFolders.Removed,
+                Path.GetFileName(v1Key));
+            string removedV2 = Path.Combine(
+                _customSongs,
+                ArchiveFolders.Removed,
+                Path.GetFileName(v2Key));
+            Assert.True(File.Exists(removedV1));
+            Assert.True(File.Exists(removedV2));
+            Assert.Equal(
+                new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(removedV2));
+        }
+
+        [Fact]
+        public async Task InstallAsync_OnlyDownloadsMissingFiles()
+        {
+            string v1Key = "beatmaps/42/42-v1-song.synth";
+            string v2Key = "beatmaps/42/42-v2-song.synth";
+            byte[] v1 = CreateArchive(42, "hash-42-v1");
+            byte[] v2 = CreateArchive(42, "hash-42-v2");
+            Directory.CreateDirectory(Path.Combine(_customSongs, ArchiveFolders.OldVersions));
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v2Key)), v2);
+            File.WriteAllBytes(
+                Path.Combine(_customSongs, ArchiveFolders.OldVersions, Path.GetFileName(v1Key)),
+                v1);
+            MapItem map = CreateMap(42, v2Key, published: true, isDraft: false);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, server.RequestCount);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(2, result.FilesReused);
+            Assert.Equal(v2, await File.ReadAllBytesAsync(
+                Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.Equal(v1, await File.ReadAllBytesAsync(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_MovesExistingFilesToTheirCorrectFolders()
+        {
+            string v1Key = "beatmaps/42/42-v1-song.synth";
+            string v2Key = "beatmaps/42/42-v2-song.synth";
+            byte[] v1 = CreateArchive(42, "hash-42-v1");
+            byte[] v2 = CreateArchive(42, "hash-42-v2");
+            Directory.CreateDirectory(Path.Combine(_customSongs, ArchiveFolders.OldVersions));
+            File.WriteAllBytes(Path.Combine(_customSongs, Path.GetFileName(v1Key)), v1);
+            File.WriteAllBytes(
+                Path.Combine(_customSongs, ArchiveFolders.OldVersions, Path.GetFileName(v2Key)),
+                v2);
+            MapItem map = CreateMap(42, v2Key, published: true, isDraft: false);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((v2Key, v2), (v1Key, v1)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, server.RequestCount);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(2, result.FilesMoved);
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldVersions,
+                Path.GetFileName(v1Key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_SkipsMapsWithUnknownApiStatus()
+        {
+            string key = "beatmaps/42/42-song.synth";
+            byte[] payload = CreateArchive(42, "hash-42");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((key, payload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(42, CdnMapPublication.Unknown, null),
+                });
+
+            Assert.False(result.Success);
+            Assert.Equal(1, result.MapsUnknown);
+            Assert.Equal(1, server.RequestCount);
+            Assert.Empty(Directory.GetFiles(_customSongs, "*.synth", SearchOption.AllDirectories));
+        }
+
+        [Fact]
+        public async Task StatusProvider_UsesTheLiveApiToClassifyMaps()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"id":42,"published":true,"is_draft":false,"filename":"42-v2-song.synth","hash":"hash-42"}
+                """);
+            var files = new CustomFileManager(_logger);
+            var downloadManager = new DownloadManagerZ(
+                _logger,
+                files,
+                new ContentApiSource(server.BaseUrl));
+            var provider = new CdnMapStatusProvider(downloadManager);
+
+            IReadOnlyDictionary<int, CdnMapStatus> statuses =
+                await provider.GetStatusesAsync(new[] { 42 });
+
+            Assert.Equal(CdnMapPublication.Published, statuses[42].Publication);
+            Assert.Equal("42-v2-song.synth", statuses[42].Map!.filename);
+        }
+
+        [Fact]
+        public async Task StatusProvider_ClassifiesA404AsRemoved()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            var files = new CustomFileManager(_logger);
+            var downloadManager = new DownloadManagerZ(
+                _logger,
+                files,
+                new ContentApiSource(server.BaseUrl));
+            var provider = new CdnMapStatusProvider(downloadManager);
+
+            IReadOnlyDictionary<int, CdnMapStatus> statuses =
+                await provider.GetStatusesAsync(new[] { 43 });
+
+            Assert.Equal(CdnMapPublication.Removed, statuses[43].Publication);
+        }
+
+        private async Task<CdnRepositoryResult> InstallAsync(
+            TestHttpServer server,
+            IReadOnlyDictionary<int, CdnMapStatus> statuses)
+        {
+            var files = new CustomFileManager(_logger);
+            var installer = new CdnRepositoryInstaller(
+                new CdnCatalog(server.BaseUrl),
+                new FakeStatusProvider(statuses),
+                files,
+                _logger);
+            return await installer.InstallAsync(new CdnRepositoryOptions(
+                _customSongs,
+                MaxConcurrentDownloads: 1));
+        }
+
+        private static MapItem CreateMap(
+            int id,
+            string fileName,
+            bool published,
+            bool isDraft) => new()
+            {
+                id = id,
+                published = published,
+                is_draft = isDraft,
+                filename = Path.GetFileName(fileName),
+                hash = $"hash-{id}-v2",
+                published_at = "2024-01-01T00:00:00Z",
+            };
+
+        private static byte[] CreateArchive(
+            int id,
+            string hash,
+            string? uploadedAt = null,
+            string? beatmapModified = null)
+        {
+            using var stream = new MemoryStream();
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadata.Open()))
+                {
+                    string timestamp = uploadedAt == null
+                        ? ""
+                        : $",\"uploaded_at\":\"{uploadedAt}\"";
+                    writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"{timestamp}}}");
+                }
+
+                if (beatmapModified != null)
+                {
+                    ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");
+                    using var writer = new StreamWriter(beatmap.Open());
+                    writer.Write($"{{\"ModifiedTime\":\"{beatmapModified}\"}}");
+                }
+            }
+
+            return stream.ToArray();
+        }
+
+        private static string ListingXml(params (string Key, byte[] Payload)[] files)
+        {
+            var builder = new StringBuilder();
+            builder.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+            builder.Append("<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
+            builder.Append("<IsTruncated>false</IsTruncated>");
+            foreach ((string key, byte[] payload) in files)
+            {
+                builder.Append("<Contents><Key>");
+                builder.Append(System.Security.SecurityElement.Escape(key));
+                builder.Append("</Key><LastModified>2024-07-19T14:18:08.000Z</LastModified><Size>");
+                builder.Append(payload.Length);
+                builder.Append("</Size></Contents>");
+            }
+            builder.Append("</ListBucketResult>");
+            return builder.ToString();
+        }
+
+        private sealed class FakeStatusProvider : ICdnMapStatusProvider
+        {
+            private readonly IReadOnlyDictionary<int, CdnMapStatus> _statuses;
+
+            public FakeStatusProvider(IReadOnlyDictionary<int, CdnMapStatus> statuses)
+            {
+                _statuses = statuses;
+            }
+
+            public Task<IReadOnlyDictionary<int, CdnMapStatus>> GetStatusesAsync(
+                IReadOnlyCollection<int> mapIds,
+                CancellationToken cancellationToken = default) =>
+                Task.FromResult(_statuses);
+        }
+    }
+}

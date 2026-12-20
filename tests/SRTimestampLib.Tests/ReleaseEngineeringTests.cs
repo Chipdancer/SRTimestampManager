@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using SQLite;
 using SRTimestampLib.Models;
 using Xunit;
 using SharpZip = ICSharpCode.SharpZipLib.Zip;
@@ -31,6 +32,101 @@ namespace SRTimestampLib.Tests
             catch (IOException)
             {
             }
+        }
+
+        [Fact]
+        public void TimestampSelector_RecordsArchiveDiagnosticsWhenASiteTimestampWins()
+        {
+            var state = new TimestampState
+            {
+                SitePublishedAtUtc = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            };
+            var archive = new ArchiveTimestampInfo
+            {
+                TimestampUtc = new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+                MetadataTimestampUtc = new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc),
+                Source = TimestampSources.SynthriderzMetaUploadedAt,
+                Field = "uploaded_at",
+                MetadataPresent = true,
+                MatchesApiUploadedAt = false,
+                DeltaSeconds = -120,
+            };
+
+            DateTime? selected = TimestampSelector.Select(state, archive: archive, contentId: 10);
+
+            Assert.Equal(state.SitePublishedAtUtc, selected);
+            Assert.Equal(TimestampSources.SitePublishedAt, state.DesiredTimestampSource);
+            Assert.True(state.ArchiveMetadataPresent);
+            Assert.Equal(TimestampSources.SynthriderzMetaUploadedAt, state.ArchiveMetadataSource);
+            Assert.Equal("uploaded_at", state.ArchiveMetadataField);
+            Assert.Equal(archive.MetadataTimestampUtc, state.ArchiveMetadataTimestampUtc);
+            Assert.False(state.ArchiveMetadataMatchesApiUploadedAt);
+            Assert.Equal(-120, state.ArchiveMetadataDeltaSeconds);
+        }
+
+        [Fact]
+        public void SynthArchiveReader_SelectsTheMostRecentEntryDateOnlyWithoutMetadata()
+        {
+            string withoutMetadata = Path.Combine(_directory, "entry-dates.synth");
+            using (var archive = ZipFile.Open(withoutMetadata, ZipArchiveMode.Create))
+            {
+                AddDatedEntry(archive, "old.json", new DateTimeOffset(2023, 1, 2, 3, 4, 6, TimeSpan.Zero));
+                AddDatedEntry(archive, "new.json", new DateTimeOffset(2024, 5, 6, 7, 8, 10, TimeSpan.Zero));
+            }
+
+            SynthArchiveInfo info = SynthArchiveReader.Read(withoutMetadata);
+            ArchiveTimestampInfo selected = SynthArchiveReader.SelectTimestamp(info, null);
+
+            Assert.False(info.MetadataPresent);
+            Assert.Equal(
+                new DateTime(2024, 5, 6, 7, 8, 10, DateTimeKind.Utc),
+                selected.TimestampUtc);
+            Assert.Equal(TimestampSources.ArchiveFallbackLatest, selected.Source);
+            Assert.Equal("new.json", selected.Entry);
+        }
+
+        [Fact]
+        public void SynthArchiveReader_IgnoresEntryDatesWhenMetadataIsPresent()
+        {
+            string path = Path.Combine(_directory, "entry-dates-metadata.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadata.Open()))
+                {
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42\"}");
+                }
+                AddDatedEntry(archive, "new.json", new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero));
+            }
+
+            SynthArchiveInfo info = SynthArchiveReader.Read(path);
+
+            Assert.True(info.MetadataPresent);
+            Assert.Null(info.FallbackTimestampUtc);
+            Assert.Null(SynthArchiveReader.SelectTimestamp(info, null).TimestampUtc);
+        }
+
+        [Fact]
+        public void ContentMetadataSnapshot_SerializesTheFullSitePayload()
+        {
+            var playlist = new PlaylistItem
+            {
+                id = 479,
+                name = "Playlist",
+                auto_playlist_id = "favorites",
+                num_maps = 12,
+                gradientTop = "#112233",
+                published = true,
+            };
+
+            ContentMetadataSnapshot snapshot = ContentMetadataSnapshot.FromContentItem(
+                playlist,
+                ContentType.Playlist,
+                DateTime.UtcNow);
+
+            Assert.Contains("\"auto_playlist_id\":\"favorites\"", snapshot.MetadataJson);
+            Assert.Contains("\"num_maps\":12", snapshot.MetadataJson);
+            Assert.Contains("\"gradientTop\":\"#112233\"", snapshot.MetadataJson);
         }
 
         [Fact]
@@ -131,7 +227,7 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
-        public async Task SchemaV4_PersistsMetadataAndTimestampProvenance()
+        public async Task SchemaV5_PersistsMetadataAndTimestampProvenance()
         {
             var logger = new TestLogger();
             string libraryPath = Path.Combine(_directory, "library.sqlite");
@@ -148,6 +244,8 @@ namespace SRTimestampLib.Tests
                     SiteUploadedAtUtc = uploaded,
                     ArchiveMetadataPresent = true,
                     ArchiveMetadataTimestampUtc = uploaded,
+                    ArchiveMetadataSource = TimestampSources.SynthriderzMetaUploadedAt,
+                    ArchiveMetadataField = "uploaded_at",
                     State = TimestampStates.Applied,
                 },
             };
@@ -163,6 +261,7 @@ namespace SRTimestampLib.Tests
                 Name = "Song",
                 UploadedAtUtc = uploaded,
                 FetchedAtUtc = uploaded,
+                MetadataJson = "{\"id\":42,\"title\":\"Song\"}",
             });
             database.RecordMapVersion(new MapVersionRecord
             {
@@ -188,9 +287,11 @@ namespace SRTimestampLib.Tests
             MapZMetadata loadedMap = Assert.Single(loaded.GetLocalMapsByIdCopy(42));
             Assert.Equal(TimestampSources.SynthriderzMetaUploadedAt, loadedMap.Timestamp!.DesiredTimestampSource);
             Assert.Equal(uploaded, loadedMap.Timestamp.ArchiveMetadataTimestampUtc);
+            Assert.Equal("uploaded_at", loadedMap.Timestamp.ArchiveMetadataField);
             ContentMetadataSnapshot metadata = Assert.Single(loaded.GetContentMetadataCopy());
             Assert.Equal(7, metadata.SiteVersion);
             Assert.Equal(uploaded, metadata.UploadedAtUtc);
+            Assert.Equal("{\"id\":42,\"title\":\"Song\"}", metadata.MetadataJson);
             MapVersionRecord version = Assert.Single(loaded.GetMapVersions("map:42"));
             Assert.Equal(3, version.VersionNumber);
             Assert.Single(loaded.GetMapVersionHistory(version.VersionId));
@@ -331,6 +432,64 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(expectedFolder, destination.Folder);
             Assert.Equal(expectedMoveOnly, destination.MoveOnly);
+        }
+
+        [Fact]
+        public async Task ArchiveSummary_DeletesSynthDbRowsForSupersededVersions()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string customSongs = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(customSongs);
+            string first = CreateArchive("{\"id\":42,\"hash\":\"hash-42\"}");
+            using (var archive = ZipFile.Open(first, ZipArchiveMode.Update))
+            {
+                ZipArchiveEntry entry = archive.CreateEntry("version.txt");
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write("v1");
+            }
+            string second = CreateArchive("{\"id\":42,\"hash\":\"hash-42\"}");
+            using (var archive = ZipFile.Open(second, ZipArchiveMode.Update))
+            {
+                ZipArchiveEntry entry = archive.CreateEntry("version.txt");
+                using var writer = new StreamWriter(entry.Open());
+                writer.Write("v2");
+            }
+            File.Move(first, Path.Combine(customSongs, "42-v1-song.synth"));
+            File.Move(second, Path.Combine(customSongs, "42-v2-song.synth"));
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+                {
+                    connection.Execute(
+                        "CREATE TABLE TracksCache (" +
+                        "id INTEGER PRIMARY KEY, file_name TEXT, leaderboard_hash TEXT, song_name TEXT)");
+                    connection.Execute(
+                        "INSERT INTO TracksCache (id, file_name, leaderboard_hash, song_name) VALUES (1, ?, ?, 'Song')",
+                        "42-v1-song.synth",
+                        "hash-42");
+                }
+
+                await SRDownloadAll.ArchiveSummary.Print(
+                    customSongs,
+                    new LocalDatabase(new TestLogger()),
+                    dryRun: false,
+                    verbose: false,
+                    logHandler: new TestLogger());
+
+                using var verification = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+                Assert.Equal(
+                    0,
+                    verification.ExecuteScalar<int>(
+                        "SELECT COUNT(*) FROM TracksCache WHERE file_name = '42-v1-song.synth'"));
+                Assert.True(File.Exists(Path.Combine(customSongs, "OLD_VERSIONS", "42-v1-song.synth")));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
         }
 
         [Fact]
@@ -494,6 +653,137 @@ namespace SRTimestampLib.Tests
 
             Assert.False(Directory.Exists(Path.Combine(customSongs, ArchiveFolders.OldDrafts)));
             Assert.False(Directory.Exists(Path.Combine(customSongs, ArchiveFolders.Removed)));
+        }
+
+
+
+        [Fact]
+        public void SynthArchiveReader_PicksTheNewestOtherDateAcrossJsonAndBin()
+        {
+            string path = Path.Combine(_directory, "removed-newest-other.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadata.Open()))
+                {
+                    writer.Write(
+                        "{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2020-01-01T00:00:00Z\"}");
+                }
+                ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");
+                using (var writer = new StreamWriter(beatmap.Open()))
+                {
+                    writer.Write("{\"ModifiedTime\":\"2023-01-01T00:00:00Z\"}");
+                }
+                ZipArchiveEntry extra = archive.CreateEntry("extra.bin");
+                using (var writer = new StreamWriter(extra.Open()))
+                {
+                    writer.Write("{\"date\":\"2024-02-03T04:05:06Z\"}");
+                }
+            }
+
+            SynthArchiveInfo info = SynthArchiveReader.Read(path);
+            ArchiveTimestampInfo selected = SynthArchiveReader.SelectTimestamp(
+                info,
+                null,
+                removedFromSite: true);
+
+            Assert.True(selected.MetadataRejected);
+            Assert.Equal(new DateTime(2024, 2, 3, 4, 5, 6, DateTimeKind.Utc), selected.TimestampUtc);
+            Assert.Equal("extra.bin", selected.Entry);
+            Assert.Equal(TimestampSources.ArchiveFallbackLatest, selected.Source);
+        }
+
+        [Fact]
+        public void SynthArchiveReader_RejectsWildlyWrongMetadataForRemovedMaps()
+        {
+            string path = Path.Combine(_directory, "removed-mismatch.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadata.Open()))
+                {
+                    writer.Write(
+                        "{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2023-01-01T00:00:00Z\"}");
+                }
+                ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");
+                using (var writer = new StreamWriter(beatmap.Open()))
+                {
+                    writer.Write("{\"ModifiedTime\":\"2024-05-06T07:08:08Z\"}");
+                }
+            }
+
+            SynthArchiveInfo info = SynthArchiveReader.Read(path);
+            ArchiveTimestampInfo selected = SynthArchiveReader.SelectTimestamp(
+                info,
+                null,
+                removedFromSite: true);
+
+            Assert.True(selected.MetadataRejected);
+            Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc), selected.TimestampUtc);
+            Assert.Equal(TimestampSources.ArchiveFallbackLatest, selected.Source);
+            Assert.Equal("beatmap.meta.json", selected.Entry);
+        }
+
+        [Fact]
+        public void SynthArchiveReader_KeepsCloseMetadataForRemovedMaps()
+        {
+            string path = Path.Combine(_directory, "removed-close.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadata.Open()))
+                {
+                    writer.Write(
+                        "{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
+                }
+                ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");
+                using (var writer = new StreamWriter(beatmap.Open()))
+                {
+                    writer.Write("{\"ModifiedTime\":\"2024-05-06T08:08:08Z\"}");
+                }
+            }
+
+            SynthArchiveInfo info = SynthArchiveReader.Read(path);
+            ArchiveTimestampInfo selected = SynthArchiveReader.SelectTimestamp(
+                info,
+                null,
+                removedFromSite: true);
+
+            Assert.False(selected.MetadataRejected);
+            Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc), selected.TimestampUtc);
+            Assert.Equal(TimestampSources.SynthriderzMetaUploadedAt, selected.Source);
+        }
+
+        [Fact]
+        public void TimestampSelector_UsesRejectedArchiveTimestampBeforeLocalMapping()
+        {
+            var state = new TimestampState();
+            var archive = new ArchiveTimestampInfo
+            {
+                TimestampUtc = new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc),
+                Source = TimestampSources.ArchiveFallbackLatest,
+                MetadataPresent = true,
+                MetadataRejected = true,
+                Entry = "beatmap.meta.json",
+            };
+
+            DateTime? selected = TimestampSelector.Select(
+                state,
+                localMappingUtc: new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                archive: archive,
+                contentId: 42);
+
+            Assert.Equal(archive.TimestampUtc, selected);
+            Assert.Equal(TimestampSources.ArchiveFallbackLatest, state.DesiredTimestampSource);
+            Assert.True(state.ArchiveMetadataRejected);
+        }
+
+        private static void AddDatedEntry(ZipArchive archive, string name, DateTimeOffset date)
+        {
+            ZipArchiveEntry entry = archive.CreateEntry(name);
+            entry.LastWriteTime = date;
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write("{}");
         }
 
         private string CreateArchive(string? metadataJson, bool withBeatmapDate = false)

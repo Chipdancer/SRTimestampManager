@@ -124,7 +124,7 @@ internal static class ContentCommand
                 Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
-            FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
+            FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
         }
 
         var logger = new SRLogHandler
@@ -250,7 +250,7 @@ internal static class ContentCommand
                 Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
-            FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
+            FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
         }
 
         var logger = new SRLogHandler

@@ -1,4 +1,5 @@
 using System.Reflection;
+using SRTimestampLib;
 
 namespace SynthRiderzManager;
 
@@ -10,6 +11,7 @@ internal static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
+        args = ApplyLeadingLibraryRoot(args);
         if (args.Length == 0)
         {
             PrintHelp();
@@ -75,6 +77,10 @@ internal static class Program
                 return await PolicyCommand.RunAsync(commandArgs);
             case "content":
                 return await ContentCommand.RunAsync(commandArgs);
+            case "cdn":
+            case "cdn-download":
+            case "download-cdn":
+                return await CdnCommand.RunAsync(commandArgs);
             case "report":
                 return await ReportCommand.RunAsync(commandArgs);
             default:
@@ -88,6 +94,24 @@ internal static class Program
                 Console.Error.WriteLine("Run 'srm --help' for the command list.");
                 return 2;
         }
+    }
+
+    /// <summary>
+    /// Treats a leading directory as the local library root. The directory may be a
+    /// SynthRidersUC folder, a parent containing one, or CustomSongs itself.
+    /// </summary>
+    internal static string[] ApplyLeadingLibraryRoot(string[] args)
+    {
+        if (args.Length == 0 ||
+            args[0].StartsWith("-", StringComparison.Ordinal) ||
+            IsCommand(args[0]) ||
+            !Directory.Exists(args[0]))
+        {
+            return args;
+        }
+
+        FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(args[0]);
+        return args.Skip(1).ToArray();
     }
 
     /// <summary>
@@ -120,6 +144,9 @@ internal static class Program
         arg.Equals("fake", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("policy", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("content", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("cdn", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("cdn-download", StringComparison.OrdinalIgnoreCase) ||
+        arg.Equals("download-cdn", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("report", StringComparison.OrdinalIgnoreCase);
 
     private static async Task<int> RunHelpAsync(string[] args)
@@ -164,6 +191,7 @@ internal static class Program
         Console.WriteLine("Usage");
         Console.WriteLine("  srm <command> [options]");
         Console.WriteLine("  srm <SynthRidersUC-directory> <command> [options]");
+        Console.WriteLine("  srm <SynthRidersUC-directory>          Use the directory as the local library root.");
         Console.WriteLine("  srm help [command [subcommand]]");
         Console.WriteLine("  srm --help | -h | /?");
         Console.WriteLine("  srm --version");
@@ -171,6 +199,8 @@ internal static class Program
         Console.WriteLine("Commands");
         Console.WriteLine("  Download");
         Console.WriteLine("    download [options] [directory]     Download maps, or stages/avatars/playlists with --type.");
+        Console.WriteLine("    cdn --install                      Install missing CDN archives into CustomSongs and archives.");
+        Console.WriteLine("    cdn --output <directory>           Mirror every beatmap version from the CDN listing.");
         Console.WriteLine("    content recheck --type <type> --content-id <id>");
         Console.WriteLine("                                       Clear a removed tombstone and check one item again.");
         Console.WriteLine();
@@ -203,6 +233,8 @@ internal static class Program
         Console.WriteLine("  srm download --last-week --skip-converts");
         Console.WriteLine("  srm download --type avatar --all");
         Console.WriteLine("  srm download --all-beatmaps --recheck-removed");
+        Console.WriteLine("  srm cdn --install --dry-run");
+        Console.WriteLine("  srm cdn --output D:\\SynthRiderzCDN --dry-run");
         Console.WriteLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
         Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         Console.WriteLine("  srm report map:342");

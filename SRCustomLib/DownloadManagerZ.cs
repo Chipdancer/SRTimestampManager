@@ -1910,7 +1910,8 @@ namespace SRCustomLib
                 SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(finalPath);
                 ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
                     archiveInfo,
-                    timestampState.SiteUploadedAtUtc);
+                    timestampState.SiteUploadedAtUtc,
+                    removedFromSite: map == null);
                 DateTime? fileTimestampUtc = TimestampSelector.Select(
                     timestampState,
                     localMappingUtc: null,

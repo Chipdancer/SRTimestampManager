@@ -191,7 +191,7 @@ public class SRDownloadAll
                 return;
             }
 
-            FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
+            FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
         }
 
         var logger = new SRLogHandler();
@@ -253,6 +253,7 @@ public class SRDownloadAll
                 customFileManager.db,
                 dryRun,
                 verbose,
+                logger,
                 logger);
             return;
         }

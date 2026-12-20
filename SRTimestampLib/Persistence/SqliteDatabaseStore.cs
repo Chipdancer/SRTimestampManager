@@ -602,7 +602,9 @@ namespace SRTimestampLib
                 "updated_at_utc TEXT, " +
                 "created_at_utc TEXT, " +
                 "uploaded_at_utc TEXT, " +
-                "fetched_at_utc TEXT NOT NULL)");
+                "fetched_at_utc TEXT NOT NULL, " +
+                "metadata_json TEXT)");
+            EnsureColumn(connection, "content_metadata", "metadata_json", "TEXT");
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_content_metadata_type_site " +
                 "ON content_metadata(content_type, site_id)");
@@ -1027,6 +1029,7 @@ namespace SRTimestampLib
             CreatedAtUtc = ToDb(snapshot.CreatedAtUtc),
             UploadedAtUtc = ToDb(snapshot.UploadedAtUtc),
             FetchedAtUtc = ToDb(snapshot.FetchedAtUtc),
+            MetadataJson = snapshot.MetadataJson,
         };
 
         private static ContentMetadataSnapshot ToContentMetadataSnapshot(ContentMetadataRow row) => new()
@@ -1067,6 +1070,7 @@ namespace SRTimestampLib
             CreatedAtUtc = FromDb(row.CreatedAtUtc),
             UploadedAtUtc = FromDb(row.UploadedAtUtc),
             FetchedAtUtc = FromDb(row.FetchedAtUtc) ?? DateTime.MinValue,
+            MetadataJson = row.MetadataJson,
         };
 
         [Table("maps")]
@@ -1422,6 +1426,8 @@ namespace SRTimestampLib
             public string? UploadedAtUtc { get; set; }
             [Column("fetched_at_utc")]
             public string FetchedAtUtc { get; set; } = "";
+            [Column("metadata_json")]
+            public string? MetadataJson { get; set; }
         }
 
         [Table("content_tombstones")]

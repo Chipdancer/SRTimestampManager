@@ -13,8 +13,9 @@ namespace SRTimestampLib
         /// 1: schema stamp. 2: mapper history and per-file timestamp state.
         /// 3: normalized SQLite tables instead of one JSON state row.
         /// 4: content metadata snapshots, timestamp provenance, and map version history.
+        /// 5: full site metadata JSON in content_metadata.
         /// </summary>
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
 
         public static int Migrate(int storedVersion) =>
             storedVersion < CurrentVersion ? CurrentVersion : storedVersion;

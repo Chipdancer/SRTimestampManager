@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Newtonsoft.Json;
 
 namespace SRTimestampLib.Models
 {
@@ -42,6 +43,7 @@ namespace SRTimestampLib.Models
         public DateTime? CreatedAtUtc { get; set; }
         public DateTime? UploadedAtUtc { get; set; }
         public DateTime FetchedAtUtc { get; set; }
+        public string? MetadataJson { get; set; }
 
         public static ContentMetadataSnapshot FromContentItem(
             ContentItem item,
@@ -86,11 +88,12 @@ namespace SRTimestampLib.Models
                 Rating = item.rating,
                 UserId = item.user?.id ?? 0,
                 Username = item.user?.username,
-                PublishedAtUtc = item.GetPublishedAtUtc(),
+                PublishedAtUtc = ParseTimestamp(item.published_at),
                 UpdatedAtUtc = ParseTimestamp(item.updated_at),
                 CreatedAtUtc = ParseTimestamp(item.created_at),
                 UploadedAtUtc = ParseTimestamp(item.uploaded_at),
                 FetchedAtUtc = fetchedAtUtc,
+                MetadataJson = JsonConvert.SerializeObject(item, Formatting.None),
             };
         }
 

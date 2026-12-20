@@ -49,7 +49,7 @@ namespace SRTimestampFixer
                     return;
                 }
 
-                FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
+                FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
             }
 
             var customFileManager = new CustomFileManager(logger);

@@ -392,6 +392,104 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_UsesBareIdForASingleUnversionedMap()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", title = "Song", published = true } });
+
+            Assert.Equal("Song (42)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_AnnotatesAVersionedFileName()
+        {
+            string mapPath = CreateMap("42-v2-song.synth", 42, "hash-42");
+            CreateSynthDb("42-v2-song.synth", "hash-42", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-v2-song.synth", title = "Song", published = true } });
+
+            Assert.Equal("Song (42 VERSION 2)", ReadSongName());
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_AnnotatesEveryRetainedVersion()
+        {
+            string firstPath = CreateMap("42-v1-song.synth", 42, "hash-42-v1");
+            string secondPath = CreateMap("42-v2-song.synth", 42, "hash-42-v2");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (" +
+                    "id INTEGER PRIMARY KEY, file_name TEXT, leaderboard_hash TEXT, song_name TEXT)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (id, file_name, leaderboard_hash, song_name) VALUES (1, ?, ?, 'Song')",
+                    "42-v1-song.synth",
+                    "hash-42-v1");
+                connection.Execute(
+                    "INSERT INTO TracksCache (id, file_name, leaderboard_hash, song_name) VALUES (2, ?, ?, 'Song')",
+                    "42-v2-song.synth",
+                    "hash-42-v2");
+            }
+
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42-v1", firstPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42-v2", secondPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-v2-song.synth", title = "Song", published = true } });
+
+            Assert.Equal("Song (42 VERSION 1)", ReadSongName("42-v1-song.synth"));
+            Assert.Equal("Song (42 VERSION 2)", ReadSongName("42-v2-song.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_KeepsNumericParenthesesInTheTitle()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "Song (500 Miles)");
+            CreateSynthDb("42-song.synth", "hash-42", "Song (500 Miles)");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", title = "Song (500 Miles)", published = true } });
+
+            Assert.Equal("Song (500 Miles) (42)", ReadSongName());
+        }
+
+        [Fact]
         public void DeleteSynthDbRowsForFileName_RemovesMoveOnlyArchiveRows()
         {
             CreateSynthDb("42-song.synth", "hash-42", "Song");
@@ -449,7 +547,121 @@ namespace SRTimestampLib.Tests
             Assert.True(File.Exists(FileUtils.SynthDBPath + ".srm.bak"));
         }
 
-        private string CreateMap(string fileName, int id, string hash)
+        [Fact]
+        public void UpdateSynthDbContentTimestamps_RecordsProvenanceWhenTheRowAlreadyMatches()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            DateTime expected = new(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc);
+            long unixSeconds = (long)(expected - DateTime.UnixEpoch).TotalSeconds;
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE StagesCache (id INTEGER PRIMARY KEY, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO StagesCache (id, file_name, date_created) VALUES (1, ?, ?)",
+                    "CustomStages/Test.stage",
+                    unixSeconds);
+            }
+
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState { DesiredTimestampUtc = expected },
+            };
+
+            int updated = new CustomFileManager(_logger)
+                .UpdateSynthDbContentTimestamps(new[] { record });
+
+            Assert.Equal(0, updated);
+            Assert.Equal(expected, record.Timestamp!.SynthDbTimestampUtc);
+            Assert.Equal("StagesCache", record.Timestamp.SynthDbTable);
+            Assert.Equal("CustomStages/Test.stage", record.Timestamp.SynthDbKey);
+        }
+
+        [Fact]
+        public void UpdateSynthDbContentTimestamps_MissingTableLeavesTimestampTracked()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute("CREATE TABLE OtherTable (id INTEGER PRIMARY KEY)");
+            }
+
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                },
+            };
+
+            int updated = new CustomFileManager(_logger)
+                .UpdateSynthDbContentTimestamps(new[] { record });
+
+            Assert.Equal(0, updated);
+            Assert.Null(record.Timestamp!.SynthDbTimestampUtc);
+            Assert.Null(record.Timestamp.SynthDbTable);
+            Assert.Null(record.Timestamp.SynthDbKey);
+        }
+
+        [Fact]
+        public void UpdateSynthDbContentTimestamps_RollsBackAndLeavesProvenanceUnchangedOnFailure()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE StagesCache (id INTEGER PRIMARY KEY, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO StagesCache (id, file_name, date_created) VALUES (1, ?, NULL)",
+                    "CustomStages/Test.stage");
+                connection.Execute(
+                    "CREATE TRIGGER reject_stage_timestamp BEFORE UPDATE ON StagesCache " +
+                    "BEGIN SELECT RAISE(ABORT, 'forced failure'); END;");
+            }
+
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                },
+            };
+
+            int updated = new CustomFileManager(_logger)
+                .UpdateSynthDbContentTimestamps(new[] { record });
+
+            Assert.Equal(0, updated);
+            Assert.Null(record.Timestamp!.SynthDbTimestampUtc);
+            Assert.Null(record.Timestamp.SynthDbTable);
+            using var read = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            Assert.Equal(
+                1,
+                read.ExecuteScalar<int>(
+                    "SELECT date_created IS NULL FROM StagesCache WHERE id = 1"));
+        }
+
+        private string CreateMap(string fileName, int id, string hash, string songName = "Song")
         {
             string path = Path.Combine(_songsDirectory, fileName);
             using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
@@ -462,7 +674,7 @@ namespace SRTimestampLib.Tests
             var beatmap = archive.CreateEntry("beatmap.meta.json");
             using (var writer = new StreamWriter(beatmap.Open()))
             {
-                writer.Write("{\"Name\":\"Song\"}");
+                writer.Write($"{{\"Name\":\"{songName}\"}}");
             }
 
             return path;
@@ -508,6 +720,14 @@ namespace SRTimestampLib.Tests
         {
             using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
             return connection.ExecuteScalar<string>("SELECT song_name FROM TracksCache WHERE id = 1");
+        }
+
+        private static string ReadSongName(string fileName)
+        {
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            return connection.ExecuteScalar<string>(
+                "SELECT song_name FROM TracksCache WHERE file_name = ?",
+                fileName);
         }
 
         private static int CountTracks()

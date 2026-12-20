@@ -75,6 +75,8 @@ live in `docs/testing.md`.
 | D61 | Manager databases use normalized tables linked by content keys and indexed site IDs | Fixed |
 | D62 | Timestamp provenance is recorded and reported per file | Fixed |
 | D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
+| D64 | CDN archive downloads read the public bucket listing, not the API | Fixed |
+| D65 | CDN install mode uses the API to route missing archives into the live library | Fixed |
 
 ## Implementation status
 
@@ -153,6 +155,8 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D61 | Relational manager data model | Implemented | `SqliteDatabaseStore`, `SqliteSchemaTests`; normalized tables, keys, indexes, and old JSON-state migration |
 | D62 | Timestamp provenance, metadata snapshots, and version history | Implemented | `TimestampState`, `ContentMetadataSnapshot`, `map_versions`, `srm report` |
 | D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
+| D64 | CDN archive mirror | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `srm cdn`, `CdnArchiveTests` |
+| D65 | CDN live-library install | Implemented | `CdnMapStatusProvider`, `CdnRepositoryInstaller`, `srm cdn --install`, `CdnRepositoryInstallerTests` |
 
 ## 1. Product and CLI
 
@@ -162,6 +166,8 @@ The product is **SynthRiderzManager**. The primary executable is **`srm`** with:
 
 ```text
 srm download [options]
+srm cdn --install [options]
+srm cdn --output <directory> [options]
 srm fix [directory]
 srm gen
 srm fake-times [directory]
@@ -181,8 +187,8 @@ The intended layering is:
 
 - `SRTimestampLib`: filesystem helpers, local state, logging, locking, timestamps, and
   SynthDB access.
-- `SRCustomLib`: Synthriderz API access, download managers, metadata, magnet links,
-  torrents, and map repositories.
+- `SRCustomLib`: Synthriderz API and CDN listing access, download managers, metadata,
+  magnet links, torrents, and map repositories.
 - `srm` and the legacy executables: entry-point adapters.
 - `tests/SRTimestampLib.Tests`: the shared test project.
 
@@ -835,6 +841,75 @@ when `DryRun` is set, or while SynthRiders is running. A successful write record
 Avatars and playlists have no approved SynthDB table. Their timestamps stay in the local
 content-file record and are reported without a SynthDB target. `--update-existing-timestamps`
 refreshes installed content files and then writes the stage rows.
+
+### D64 — CDN archive downloads
+
+`srm cdn` is a backup path, separate from the normal install path. It reads the public
+S3-compatible listing at `https://cdn.synthriderz.com/synthriderz/` with
+`list-type=2&prefix=beatmaps/` and continuation tokens. It does not call the Synthriderz
+API and does not require a filename first.
+
+Every listed `.synth` object is kept, including superseded versions. Files preserve the
+bucket layout:
+
+```text
+<output>/beatmaps/<map-id>/<filename>
+```
+
+The command defaults to every version. `--latest-only` keeps the highest
+`MapVersionHelper.GetVersionNumber` per map ID, with the listing's `LastModified` and
+filename as tie-breakers. `--start-id` and `--end-id` restrict the range. `--dry-run`
+reports map, file, and byte totals without writing.
+
+Downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
+match the downloaded length before the file moves into place. `--verify-etag` also checks
+a single-part MD5 ETag. An existing final file with the same size is skipped, so an
+interrupted run resumes without a separate database. `--overwrite` forces a new copy.
+
+This command writes only the archive tree. It does not add files to `CustomSongs`, change
+SynthDB, or update `library.sqlite`; the normal `srm download` path remains responsible for
+installed content.
+
+### D65 — CDN install into the live library
+
+`srm cdn --install` connects the CDN listing to the live library. `CdnMapStatusProvider`
+resolves every CDN map ID against the API:
+
+- HTTP 200 with `is_draft: true` is **Draft**, even when `published` is also true.
+- HTTP 200 with `published: true` and `is_draft: false` is **Published**.
+- HTTP 200 with `published: false` and `is_draft: false` is **Unpublished**.
+- HTTP 404/410 is **Removed**.
+- A transport error is **Unknown**; that map is skipped and the run reports failure.
+
+`CdnRepositoryInstaller` chooses one folder per CDN file:
+
+| API state | Current version | Older versions |
+| --- | --- | --- |
+| Published | `CustomSongs` | `OLD_VERSIONS` |
+| Draft | `CustomSongs` | `OLD_DRAFTS` |
+| Unpublished | `CustomSongs` plus `UNPUBLISHED` copy | `OLD_VERSIONS` |
+| Removed | `REMOVED` | `REMOVED` or `OLD_DRAFTS` for a known draft |
+
+The current version is the API `filename` when it matches a CDN object; otherwise the
+highest `vN` version, with `LastModified` and filename as tie-breakers.
+
+Before downloading, the installer checks the same filename in `CustomSongs`, `OLD_DRAFTS`,
+`OLD_VERSIONS`, `UNPUBLISHED`, `REMOVED`, and `PRIVATE`. A matching file is moved to a
+move-only destination or copied to a copy-only destination. Only a file missing from every
+folder is downloaded. `--overwrite` opts out of reuse. Downloads use the same partial-file,
+size, and optional ETag checks as the mirror.
+
+The installer updates `library.sqlite`: it records API availability, clears stale removal
+tombstones for available maps, marks removed maps, adds or moves the map record, and records
+the version in its folder. Copy-only `UNPUBLISHED` files get a version record but are not
+added as a second local map.
+
+Timestamps follow `TimestampSelector` precedence. The current version uses the API timestamp
+first. Older versions have no separate API record, so they use the archive timestamp. For a
+removed map, `SynthArchiveReader` compares the `synthriderz.meta.json` timestamp with the
+newest date in the other JSON/BIN entries. A difference greater than one day rejects the
+metadata timestamp and uses the newest other entry. The fallback is recorded on
+`TimestampState.ArchiveMetadataRejected`.
 
 ### D33 — Storage capability belongs to the root
 

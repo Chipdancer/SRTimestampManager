@@ -66,6 +66,9 @@ namespace SRTimestampLib.Models
         public bool MetadataEncrypted { get; set; }
         public DateTime? MetadataTimestampUtc { get; set; }
         public string? MetadataTimestampField { get; set; }
+        public DateTime? NewestOtherTimestampUtc { get; set; }
+        public string? NewestOtherTimestampEntry { get; set; }
+        public string? NewestOtherTimestampField { get; set; }
         public DateTime? FallbackTimestampUtc { get; set; }
         public string? FallbackSource { get; set; }
         public string? FallbackEntry { get; set; }
@@ -77,11 +80,16 @@ namespace SRTimestampLib.Models
     public sealed class ArchiveTimestampInfo
     {
         public DateTime? TimestampUtc { get; set; }
+        public DateTime? MetadataTimestampUtc { get; set; }
         public string Source { get; set; } = TimestampSources.None;
         public string? Field { get; set; }
         public string? Entry { get; set; }
         public bool MetadataPresent { get; set; }
         public bool MetadataEncrypted { get; set; }
+        public bool MetadataRejected { get; set; }
+        public DateTime? OtherTimestampUtc { get; set; }
+        public string? OtherTimestampEntry { get; set; }
+        public string? OtherTimestampField { get; set; }
         public bool? MatchesApiUploadedAt { get; set; }
         public double? DeltaSeconds { get; set; }
         public DateTime ComputedAtUtc { get; set; }

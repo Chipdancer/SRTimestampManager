@@ -722,7 +722,10 @@ namespace SRTimestampLib
             metadata.Timestamp.ArchiveMetadataPresent = archiveInfo.MetadataPresent;
             metadata.Timestamp.ArchiveMetadataEncrypted = archiveInfo.MetadataEncrypted;
             metadata.Timestamp.ArchiveMetadataTimestampUtc = archiveInfo.MetadataTimestampUtc;
-            metadata.Timestamp.ArchiveMetadataSource = archiveInfo.MetadataTimestampField;
+            metadata.Timestamp.ArchiveMetadataSource = archiveInfo.MetadataTimestampUtc.HasValue
+                ? TimestampSources.SynthriderzMetaUploadedAt
+                : null;
+            metadata.Timestamp.ArchiveMetadataField = archiveInfo.MetadataTimestampField;
             metadata.Timestamp.ArchiveFallbackTimestampUtc = archiveInfo.FallbackTimestampUtc;
             metadata.Timestamp.ArchiveFallbackSource = archiveInfo.FallbackSource;
             metadata.Timestamp.ArchiveFallbackEntry = archiveInfo.FallbackEntry;
@@ -992,9 +995,11 @@ namespace SRTimestampLib
                     }
 
                     SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(mapPath);
+                    MapZMetadata? localMap = db.GetFromPath(mapPath);
                     ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
                         archiveInfo,
-                        null);
+                        null,
+                        removedFromSite: IsRemovedFromSite(localMap));
                     if (!archiveTimestamp.TimestampUtc.HasValue)
                     {
                         continue;
@@ -1009,7 +1014,6 @@ namespace SRTimestampLib
                     {
                         numUpdated++;
                         numArchiveFallbacks++;
-                        MapZMetadata? localMap = db.GetFromPath(mapPath);
                         if (localMap != null)
                         {
                             localMap.Timestamp ??= new TimestampState();
@@ -1026,6 +1030,7 @@ namespace SRTimestampLib
                             {
                                 localMap.Timestamp.ArchiveMetadataTimestampUtc = archiveTimestamp.TimestampUtc;
                                 localMap.Timestamp.ArchiveMetadataSource = archiveTimestamp.Source;
+                                localMap.Timestamp.ArchiveMetadataField = archiveTimestamp.Field;
                             }
                             else
                             {
@@ -1371,7 +1376,8 @@ namespace SRTimestampLib
                             SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(map.FilePath);
                             ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
                                 archiveInfo,
-                                timestampState.SiteUploadedAtUtc);
+                                timestampState.SiteUploadedAtUtc,
+                                removedFromSite: apiMap == null && IsRemovedFromSite(map));
                             if (archiveTimestamp.TimestampUtc.HasValue)
                             {
                                 numFromArchives++;
@@ -1428,9 +1434,31 @@ namespace SRTimestampLib
                                 }
                             }
 
-                            cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
-                            cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
-                            numProcessed += cmdUpdateByHash.ExecuteNonQuery();
+                            int synthDbRows = 0;
+                            string? synthDbKey = null;
+                            if (!string.IsNullOrWhiteSpace(map.hash))
+                            {
+                                cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
+                                cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
+                                synthDbRows = cmdUpdateByHash.ExecuteNonQuery();
+                                if (synthDbRows > 0)
+                                {
+                                    synthDbKey = map.hash;
+                                }
+                            }
+
+                            if (synthDbRows == 0)
+                            {
+                                string fileName = Path.GetFileName(map.FilePath);
+                                cmdUpdateByFileName.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
+                                cmdUpdateByFileName.Bind("@file_name", fileName);
+                                synthDbRows = cmdUpdateByFileName.ExecuteNonQuery();
+                                if (synthDbRows > 0)
+                                {
+                                    synthDbKey = fileName;
+                                }
+                            }
+                            numProcessed += synthDbRows;
 
                             DateTime checkedAtUtc = DateTime.UtcNow;
                             DateTime? filesystemTimestampUtc =
@@ -1447,19 +1475,23 @@ namespace SRTimestampLib
                                 fileTimestampApplied && filesystemMatches
                                     ? checkedAtUtc
                                     : timestampState.FilesystemTimestampSetAtUtc;
-                            timestampState.SynthDbTimestampUtc = timestamp.Value;
-                            timestampState.SynthDbTimestampAppliedAtUtc = checkedAtUtc;
-                            timestampState.SynthDbTable = "TracksCache";
-                            timestampState.SynthDbColumn = "date_created";
-                            timestampState.SynthDbKey = map.hash;
+                            timestampState.SynthDbTimestampUtc =
+                                synthDbRows > 0 ? timestamp.Value : null;
+                            timestampState.SynthDbTimestampAppliedAtUtc =
+                                synthDbRows > 0 ? checkedAtUtc : null;
+                            timestampState.SynthDbTable =
+                                synthDbRows > 0 ? "TracksCache" : null;
+                            timestampState.SynthDbColumn =
+                                synthDbRows > 0 ? "date_created" : null;
+                            timestampState.SynthDbKey = synthDbKey;
                             timestampState.LastTimestampCheckUtc = checkedAtUtc;
                             timestampState.State = !canWriteFilesystem
-                                ? TimestampStates.SynthDbOnly
+                                ? (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Tracked)
                                 : !fileTimestampApplied
-                                    ? TimestampStates.Failed
+                                    ? (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Failed)
                                     : filesystemMatches
                                         ? TimestampStates.Applied
-                                        : TimestampStates.SynthDbOnly;
+                                        : (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Applied);
                             map.Timestamp = timestampState;
                             timestampStateChanged = true;
 
@@ -1499,9 +1531,16 @@ namespace SRTimestampLib
                             }
 
                             SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
+                            int? unindexedMapId = apiMap?.id;
+                            if (!unindexedMapId.HasValue)
+                            {
+                                int filenameId = GetMapIdFromFileName(Path.GetFileName(filePath));
+                                unindexedMapId = filenameId > 0 ? filenameId : null;
+                            }
                             ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
                                 archiveInfo,
-                                timestampState.SiteUploadedAtUtc);
+                                timestampState.SiteUploadedAtUtc,
+                                removedFromSite: IsRemovedFromSite(unindexedMapId));
                             DateTime? timestamp = TimestampSelector.Select(
                                 timestampState,
                                 localMappingUtc: null,
@@ -1633,6 +1672,7 @@ namespace SRTimestampLib
             }
 
             int updated = 0;
+            var applied = new List<(ContentFileRecord File, string Key, DateTime Desired, bool Changed)>();
             try
             {
                 using var conn = OpenSynthDbForWrite();
@@ -1684,15 +1724,7 @@ namespace SRTimestampLib
                         command.Bind("@date_created", unixSeconds);
                         command.Bind("@id", row.Id);
                         int affected = command.ExecuteNonQuery();
-                        file.Timestamp.SynthDbTable = "StagesCache";
-                        file.Timestamp.SynthDbColumn = "date_created";
-                        file.Timestamp.SynthDbKey = row.FileName;
-                        if (affected > 0 || row.DateCreated != unixSeconds)
-                        {
-                            file.Timestamp.SynthDbTimestampUtc = desired;
-                            file.Timestamp.SynthDbTimestampAppliedAtUtc = DateTime.UtcNow;
-                            updated++;
-                        }
+                        applied.Add((file, row.FileName, desired, affected > 0 || row.DateCreated != unixSeconds));
                     }
 
                     if (!SynthRidersProcessGuard.EnsureNotRunning(
@@ -1711,6 +1743,20 @@ namespace SRTimestampLib
             catch (Exception e)
             {
                 logger.ErrorLog($"Failed to update SynthDB content timestamps: {e.Message}");
+                return 0;
+            }
+
+            foreach (var entry in applied)
+            {
+                entry.File.Timestamp!.SynthDbTable = "StagesCache";
+                entry.File.Timestamp.SynthDbColumn = "date_created";
+                entry.File.Timestamp.SynthDbKey = entry.Key;
+                entry.File.Timestamp.SynthDbTimestampUtc = entry.Desired;
+                entry.File.Timestamp.SynthDbTimestampAppliedAtUtc = DateTime.UtcNow;
+                if (entry.Changed)
+                {
+                    updated++;
+                }
             }
 
             return updated;
@@ -2526,6 +2572,14 @@ namespace SRTimestampLib
             var match = MapIdFromFileNameRegex.Match(Path.GetFileName(fileName));
             return match.Success && int.TryParse(match.Groups["id"].Value, out int id) ? id : -1;
         }
+
+        private bool IsRemovedFromSite(MapZMetadata? map) =>
+            map != null && IsRemovedFromSite(map.id);
+
+        private bool IsRemovedFromSite(int? mapId) =>
+            mapId is > 0 &&
+            (db.IsContentRemoved(ContentType.Map, mapId.Value) ||
+             db.IsApiMapConfirmedMissing(mapId.Value));
 
         private static bool IsDraftMapFileName(string fileName) =>
             fileName.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase);

@@ -69,3 +69,33 @@ avatars, and playlists expose `published_at`, `created_at`, and `updated_at`.
 - `playlists/collection.json`, `playlists/item.json`
 - `mappers/collection.json`
 - `torrent/collection.json`
+
+## CDN object listing
+
+The CDN is a separate S3-compatible bucket. The mirror mode (`srm cdn --output`) reads it
+directly and does not call the API:
+
+```text
+GET https://cdn.synthriderz.com/synthriderz/?list-type=2&prefix=beatmaps/&max-keys=1000
+GET https://cdn.synthriderz.com/synthriderz/?list-type=2&prefix=beatmaps/&continuation-token=<token>
+```
+
+The response is a standard `ListBucketResult` with `Contents/Key`, `LastModified`, `ETag`,
+and `Size`. Keys use `beatmaps/{id}/{filename}`. The listing includes every stored version,
+so it is not limited to the current API record. Treat the listing as an external contract:
+it may be disabled or change without notice.
+
+The install mode (`srm cdn --install`) joins the listing with the beatmap item endpoint:
+
+```text
+GET https://synthriderz.com/api/beatmaps/{id}
+```
+
+- `200` with `is_draft: true` -> draft map, even when `published` is also true.
+- `200` with `published: true` -> published map.
+- `200` with `published: false` -> unpublished map.
+- `404` or `410` -> removed map.
+- A transport error leaves the map unresolved, so the run does not move its files.
+
+The API `filename` identifies the current CDN version. Every other CDN object for the same
+map ID is treated as an older version. This API call is only made in install mode.

@@ -94,9 +94,22 @@ namespace SRTimestampLib
                 info.MetadataEncrypted = true;
             }
 
+            (DateTime? newestOtherTimestamp, string? newestOtherEntry, string? newestOtherField) =
+                FindNewestOtherTimestamp(info.Entries);
+            info.NewestOtherTimestampUtc = newestOtherTimestamp;
+            info.NewestOtherTimestampEntry = newestOtherEntry;
+            info.NewestOtherTimestampField = newestOtherField;
+
             if (!info.MetadataPresent)
             {
-                if (info.BeatmapMetadata?.ModifiedTimeUtc is DateTime beatmapModified)
+                if (info.NewestOtherTimestampUtc.HasValue)
+                {
+                    info.FallbackTimestampUtc = info.NewestOtherTimestampUtc;
+                    info.FallbackSource = TimestampSources.ArchiveFallbackLatest;
+                    info.FallbackEntry = info.NewestOtherTimestampEntry;
+                    info.FallbackField = info.NewestOtherTimestampField;
+                }
+                else if (info.BeatmapMetadata?.ModifiedTimeUtc is DateTime beatmapModified)
                 {
                     info.FallbackTimestampUtc = beatmapModified;
                     info.FallbackSource = TimestampSources.ArchiveFallbackLatest;
@@ -123,15 +136,45 @@ namespace SRTimestampLib
             return info;
         }
 
+        private static (DateTime? TimestampUtc, string? Entry, string? Field) FindNewestOtherTimestamp(
+            IEnumerable<SynthArchiveEntryInfo> entries)
+        {
+            List<SynthArchiveEntryInfo> candidates = entries
+                .Where(entry => IsJsonEntry(entry.Name) && !IsSynthriderzMetadata(entry.Name))
+                .ToList();
+            SynthArchiveEntryInfo? newest = candidates
+                .Where(entry => entry.JsonDateUtc.HasValue)
+                .OrderByDescending(entry => entry.JsonDateUtc)
+                .FirstOrDefault();
+            if (newest != null)
+            {
+                return (newest.JsonDateUtc, newest.Name, newest.JsonDateField);
+            }
+
+            newest = candidates
+                .Where(entry => entry.EntryTimestampUtc.HasValue)
+                .OrderByDescending(entry => entry.EntryTimestampUtc)
+                .FirstOrDefault();
+            return newest == null
+                ? (null, null, null)
+                : (newest.EntryTimestampUtc, newest.Name, "entry_mtime");
+        }
+
         public static ArchiveTimestampInfo SelectTimestamp(
             SynthArchiveInfo archive,
             DateTime? apiUploadedAtUtc,
-            TimeSpan? tolerance = null)
+            TimeSpan? tolerance = null,
+            bool removedFromSite = false,
+            TimeSpan? removedMetadataTolerance = null)
         {
             var result = new ArchiveTimestampInfo
             {
                 MetadataPresent = archive.MetadataPresent,
                 MetadataEncrypted = archive.MetadataEncrypted,
+                MetadataTimestampUtc = archive.MetadataTimestampUtc,
+                OtherTimestampUtc = archive.NewestOtherTimestampUtc,
+                OtherTimestampEntry = archive.NewestOtherTimestampEntry,
+                OtherTimestampField = archive.NewestOtherTimestampField,
                 ComputedAtUtc = archive.ComputedAtUtc,
             };
 
@@ -150,6 +193,24 @@ namespace SRTimestampLib
                     {
                         result.TimestampUtc = null;
                         result.Source = TimestampSources.None;
+                    }
+                    return result;
+                }
+
+                if (removedFromSite && archive.NewestOtherTimestampUtc.HasValue)
+                {
+                    double delta =
+                        (archive.MetadataTimestampUtc.Value - archive.NewestOtherTimestampUtc.Value)
+                        .TotalSeconds;
+                    result.DeltaSeconds = delta;
+                    TimeSpan allowed = removedMetadataTolerance ?? TimeSpan.FromDays(1);
+                    if (Math.Abs(delta) > allowed.TotalSeconds)
+                    {
+                        result.MetadataRejected = true;
+                        result.TimestampUtc = archive.NewestOtherTimestampUtc;
+                        result.Source = TimestampSources.ArchiveFallbackLatest;
+                        result.Field = archive.NewestOtherTimestampField;
+                        result.Entry = archive.NewestOtherTimestampEntry;
                     }
                 }
                 return result;

@@ -123,6 +123,37 @@ namespace SRTimestampLib.Tests
 
 
         [Fact]
+        public async Task Srm_CdnHelpAndArgumentValidationAreHandled()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "cdn", "--help" }));
+            Assert.Contains("srm cdn", capture.Out);
+            Assert.Contains("--latest-only", capture.Out);
+            Assert.Contains("--install", capture.Out);
+            Assert.Contains("beatmaps/<id>/<filename>", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "cdn" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "cdn", "--output", _directory, "--end-id", "2", "--start-id", "3" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "cdn", "--install", "--output", _directory }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "cdn", "--install", "--library", Path.Combine(_directory, "missing"),
+            }));
+            Assert.Contains("Invalid arguments", capture.Error);
+        }
+
+        [Fact]
         public async Task Srm_ContentRecheckClearsARemovedTombstone()
         {
             var database = new LocalDatabase(new TestLogger());

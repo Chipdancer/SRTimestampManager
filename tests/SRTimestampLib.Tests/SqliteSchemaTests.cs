@@ -278,6 +278,105 @@ namespace SRTimestampLib.Tests
                     "SELECT value FROM settings WHERE key = 'last_fetch_timestamp_sec'"));
         }
 
+        [Fact]
+        public async Task LibraryDatabase_MigratesVersion3SchemaInPlace()
+        {
+            using (var connection = new SQLiteConnection(_libraryPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE schema_info (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)");
+                connection.Execute("INSERT INTO schema_info (id, version) VALUES (1, 3)");
+                connection.Execute(
+                    "CREATE TABLE content_roots (" +
+                    "root_id INTEGER PRIMARY KEY CHECK (root_id = 1), " +
+                    "root_path TEXT NOT NULL, " +
+                    "layout TEXT NOT NULL, " +
+                    "volume_id TEXT, " +
+                    "filesystem_type TEXT, " +
+                    "timestamp_capability TEXT NOT NULL, " +
+                    "timestamp_probe_at_utc TEXT, " +
+                    "timestamp_probe_result TEXT, " +
+                    "sqlite_journal_mode TEXT NOT NULL, " +
+                    "atomic_rename_supported INTEGER NOT NULL, " +
+                    "atomic_rename_probe_at_utc TEXT)");
+                connection.Execute(
+                    "CREATE TABLE maps (" +
+                    "file_path TEXT PRIMARY KEY COLLATE NOCASE, " +
+                    "content_key TEXT NOT NULL, " +
+                    "site_id INTEGER NOT NULL, " +
+                    "hash TEXT NOT NULL, " +
+                    "has_api_status INTEGER NOT NULL DEFAULT 0, " +
+                    "published INTEGER NOT NULL DEFAULT 0, " +
+                    "was_ever_published INTEGER NOT NULL DEFAULT 0, " +
+                    "is_draft INTEGER NOT NULL DEFAULT 0, " +
+                    "beat_saber_convert INTEGER NOT NULL DEFAULT 0, " +
+                    "automapper INTEGER NOT NULL DEFAULT 0, " +
+                    "archive_timestamp_file_length INTEGER NOT NULL DEFAULT 0, " +
+                    "archive_timestamp_last_write_utc_ticks INTEGER NOT NULL DEFAULT 0, " +
+                    "archive_timestamp_utc_ticks INTEGER NOT NULL DEFAULT 0, " +
+                    "has_cached_archive_timestamp INTEGER NOT NULL DEFAULT 0, " +
+                    "timestamp_json TEXT, " +
+                    "timestamp_state TEXT, " +
+                    "desired_timestamp_utc TEXT, " +
+                    "filesystem_timestamp_utc TEXT, " +
+                    "filesystem_timestamp_set_at_utc TEXT, " +
+                    "synthdb_timestamp_utc TEXT, " +
+                    "synthdb_timestamp_applied_at_utc TEXT, " +
+                    "last_timestamp_check_utc TEXT)");
+                connection.Execute(
+                    "CREATE TABLE content_files (" +
+                    "content_key TEXT NOT NULL, " +
+                    "vote_identity_id TEXT NOT NULL DEFAULT '', " +
+                    "file_role TEXT NOT NULL DEFAULT '', " +
+                    "content_type TEXT NOT NULL, " +
+                    "content_id INTEGER NOT NULL, " +
+                    "file_path TEXT NOT NULL COLLATE NOCASE, " +
+                    "sha256 TEXT NOT NULL DEFAULT '', " +
+                    "length INTEGER NOT NULL DEFAULT 0, " +
+                    "status TEXT NOT NULL DEFAULT 'installed', " +
+                    "is_primary INTEGER NOT NULL DEFAULT 0, " +
+                    "first_seen_at_utc TEXT NOT NULL, " +
+                    "last_seen_at_utc TEXT NOT NULL, " +
+                    "PRIMARY KEY(content_key, file_path))");
+                connection.Execute(
+                    "INSERT INTO maps (file_path, content_key, site_id, hash, published, was_ever_published, " +
+                    "timestamp_json, timestamp_state, desired_timestamp_utc) " +
+                    "VALUES (?, ?, ?, ?, 1, 1, ?, 'applied', ?)",
+                    Path.Combine(_contentRoot, "CustomSongs", "77-song.synth"),
+                    "map:77",
+                    77,
+                    "hash-77",
+                    "{\"DesiredTimestampUtc\":\"2025-01-02T03:04:05Z\"," +
+                    "\"DesiredTimestampSource\":\"site_published_at\"}",
+                    "2025-01-02T03:04:05Z");
+            }
+
+            var database = new LocalDatabase(_logger, _libraryPath, _cachePath);
+            Assert.True(await database.LoadExisting(loadApiCache: false));
+            Assert.Equal(StateSchema.CurrentVersion, database.SchemaVersion);
+            MapZMetadata map = Assert.Single(database.GetLocalMapsByIdCopy(77));
+            Assert.Equal(77, map.id);
+            Assert.Equal(TimestampSources.SitePublishedAt, map.Timestamp!.DesiredTimestampSource);
+            Assert.True(map.Published);
+            Assert.True(map.WasEverPublished);
+
+            Assert.True(await database.Save(force: true), string.Join("; ", _logger.ErrorMessages));
+            using var verification = new SQLiteConnection(_libraryPath);
+            Assert.Equal(
+                StateSchema.CurrentVersion,
+                verification.ExecuteScalar<int>("SELECT version FROM schema_info WHERE id = 1"));
+            HashSet<string> mapColumns = ReadColumnNames(verification, "maps");
+            Assert.Contains("version_number", mapColumns);
+            Assert.Contains("archive_folder", mapColumns);
+            Assert.Contains("is_archived", mapColumns);
+            Assert.Contains("is_z_distributed", mapColumns);
+            Assert.Contains("publication_status_unknown", mapColumns);
+            Assert.Contains("timestamp_json", mapColumns);
+            Assert.Contains("timestamp_json", ReadColumnNames(verification, "content_files"));
+            Assert.Equal(1, verification.ExecuteScalar<int>("SELECT COUNT(*) FROM maps WHERE site_id = 77"));
+            Assert.True(File.Exists(_libraryPath + ".bak"));
+        }
+
         private static HashSet<string> ReadNames(SQLiteConnection connection, string type) =>
             connection.Query<NameRow>(
                     "SELECT name FROM sqlite_master WHERE type = ?",

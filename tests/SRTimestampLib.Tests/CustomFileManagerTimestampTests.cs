@@ -440,6 +440,88 @@ namespace SRTimestampLib.Tests
             Assert.Contains(_logger.DebugMessages, message => message.Contains("cancelled"));
         }
 
+        [Fact]
+        public async Task UpdateSynthDBTimestamps_FallsBackToFileNameWhenHashIsMissing()
+        {
+            var (synthRoot, mapPath) = CreateSynthMap();
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (leaderboard_hash, file_name, date_created) VALUES (?, ?, NULL)",
+                    "old-hash",
+                    "song.synth");
+            }
+
+            MapZMetadata? mapMetadata = null;
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                mapMetadata = new MapZMetadata(42, "missing-hash", mapPath);
+                manager.db.TryAddMap(mapMetadata, _logger);
+
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    scanUnindexed: false,
+                    filePathsToUpdate: new[] { mapPath });
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.NotNull(mapMetadata!.Timestamp);
+            Assert.Equal("song.synth", mapMetadata.Timestamp!.SynthDbKey);
+            Assert.Equal("TracksCache", mapMetadata.Timestamp.SynthDbTable);
+            using var verification = new SQLiteConnection(databasePath);
+            Assert.Equal(
+                (int)(mapMetadata.Timestamp.SynthDbTimestampUtc!.Value - DateTime.UnixEpoch).TotalSeconds,
+                verification.ExecuteScalar<int>(
+                    "SELECT date_created FROM TracksCache WHERE file_name = 'song.synth'"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBTimestamps_LeavesSynthDbStateEmptyWhenNoRowMatches()
+        {
+            var (synthRoot, mapPath) = CreateSynthMap();
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+            }
+
+            MapZMetadata? mapMetadata = null;
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                mapMetadata = new MapZMetadata(42, "missing-hash", mapPath);
+                manager.db.TryAddMap(mapMetadata, _logger);
+
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    scanUnindexed: false,
+                    filePathsToUpdate: new[] { mapPath });
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.NotNull(mapMetadata!.Timestamp);
+            Assert.Null(mapMetadata.Timestamp!.SynthDbTimestampUtc);
+            Assert.Null(mapMetadata.Timestamp.SynthDbTable);
+            Assert.Null(mapMetadata.Timestamp.SynthDbColumn);
+            Assert.Null(mapMetadata.Timestamp.SynthDbKey);
+        }
+
+
         private (string SynthRoot, string MapPath) CreateSynthMap()
         {
             string synthRoot = Path.Combine(_directory, "SynthRidersUC");

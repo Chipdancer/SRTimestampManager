@@ -253,7 +253,8 @@ internal static class ReportCommand
             $"metadata={FormatTimestamp(timestamp.ArchiveMetadataTimestampUtc)} " +
             $"source={timestamp.ArchiveMetadataSource ?? "-"} " +
             $"api-match={FormatMatch(timestamp.ArchiveMetadataMatchesApiUploadedAt)} " +
-            $"delta={FormatDelta(timestamp.ArchiveMetadataDeltaSeconds)}");
+            $"delta={FormatDelta(timestamp.ArchiveMetadataDeltaSeconds)} " +
+            $"field={timestamp.ArchiveMetadataField ?? "-"}");
         Console.WriteLine(
             $"  fallback:     {FormatTimestamp(timestamp.ArchiveFallbackTimestampUtc)} " +
             $"source={timestamp.ArchiveFallbackSource ?? "-"} " +
@@ -344,7 +345,7 @@ internal static class ReportCommand
                 Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
-            FileUtils.OverrideSynthCustomContentDir = Path.GetFullPath(synthDir);
+            FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
         }
 
         var logger = new SRLogHandler

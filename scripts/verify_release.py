@@ -154,7 +154,7 @@ def smoke_test_linux(directory: Path, version: str, failures: list[str]) -> None
         except (OSError, subprocess.SubprocessError) as error:
             failures.append(f"linux-x64: srm --help failed: {error}")
             return
-        for command in ("download", "fix", "gen", "fake-times"):
+        for command in ("download", "cdn", "fix", "gen", "fake-times", "policy", "content", "report"):
             if command not in help_text:
                 failures.append(f"linux-x64: help is missing {command}")
         for alias in PROJECTS[:-1]:
