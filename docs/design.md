@@ -866,7 +866,10 @@ listed `.synth` object, including superseded versions. Files preserve the bucket
 
 `--ids <start>[-<end>]` restricts the range. `--dry-run` reports map, file, and byte totals
 without writing. `--include-drafts` and `--include-unpublished` widen the API selection in
-both modes.
+both modes. Published and removed maps are included by default. `CdnMapStatusProvider`
+checks each distinct map ID in batches of 10; a transport error is `Unknown`, so that map
+is skipped and the run reports failure. The mirror never deletes files that disappear from
+the listing or prunes older versions.
 
 Downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
 match the downloaded length before the file moves into place. `--verify-etag` also checks
@@ -875,7 +878,8 @@ interrupted run resumes without a separate database. `--overwrite` forces a new 
 
 This command writes only the archive tree. It does not add files to `CustomSongs`, change
 SynthDB, or update `library.sqlite`; the normal `srm download` path remains responsible for
-installed content.
+installed content. It reads only the `beatmaps/` prefix and does not mirror stages, avatars,
+or playlists.
 
 ### D65 — CDN install into the live library
 

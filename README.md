@@ -265,16 +265,46 @@ Existing files are found in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBL
 downloaded. Only a file missing from every folder is fetched from the CDN. The install
 updates `library.sqlite` and applies timestamps.
 
-`srm cdn mirror <directory>` reads the S3-compatible bucket listing, keeps the highest
-published version per map by default, and writes only the archive tree. It does not write
-to `CustomSongs`, SynthDB, or `library.sqlite`. Use `--all-versions` to keep every stored
-version. Both subcommands use the Synthriderz API for publication filters; mirror mode
-still never installs files into the live library.
+`srm cdn mirror <directory>` builds a bucket-shaped archive of the public Synthriderz
+CDN. It is for backups, offline archives, and replicating the CDN; it is not an installer.
+It never writes to `CustomSongs`, SynthDB, or `library.sqlite`, and it never extracts or
+changes `.synth` files. Both subcommands use the Synthriderz API for publication filters,
+but only `install` places files in the live library.
 
 ```text
 srm cdn install [directory] [options]
 srm cdn mirror <directory> [options]
 ```
+
+### How mirror works
+
+1. **List the bucket.** The command reads the S3-compatible listing at
+   `https://cdn.synthriderz.com/synthriderz/` with `list-type=2`, `prefix=beatmaps/`, and
+   `max-keys=1000`. It follows `NextContinuationToken` until the listing is complete.
+2. **Parse only safe map objects.** A key must be exactly
+   `beatmaps/<map-id>/<filename>`, the ID must be a positive integer, and the filename must
+   end in `.synth`. Path separators, control characters, invalid filename characters, and
+   names ending in a space or dot are skipped. Other bucket prefixes are ignored.
+3. **Apply the ID range.** `--ids` filters on the numeric map ID before classification:
+   `--ids 6463` is one ID, `--ids 5000-6000` is inclusive, `--ids 5000-` runs to the highest
+   listed ID, and `--ids -500` starts at 1.
+4. **Classify each map.** The distinct IDs in the remaining listing are checked against the
+   Synthriderz API in batches of 10. A map is `Published`, `Removed` (HTTP 404/410), `Draft`
+   (`is_draft: true`), `Unpublished` (`published: false`), or `Unknown` (transport error).
+   Published and removed maps are included by default. Drafts need `--include-drafts`;
+   unpublished maps need `--include-unpublished`. Unknown maps are skipped and make the
+   run incomplete.
+5. **Select versions.** By default one file is kept per map ID: the highest version parsed
+   from the filename by `MapVersionHelper.GetVersionNumber`, with the listing's
+   `LastModified` time and then the filename as tie-breakers. `--all-versions` keeps every
+   listed `.synth` object for the selected maps, including superseded versions.
+6. **Download.** Each selected object is written to
+   `<directory>/beatmaps/<map-id>/<filename>`. Downloads run in parallel, up to
+   `--max-concurrent`, with a per-request timeout.
+7. **Verify and report.** A downloaded file must match the listing `Size`. With
+   `--verify-etag`, a single-part MD5 ETag is also checked. The result tracks maps found,
+   files selected, bytes planned, downloaded, skipped, and failed counts; the CLI prints
+   the selection totals for a dry run and the download totals for a real run.
 
 The mirror keeps the bucket layout:
 
@@ -295,10 +325,59 @@ The mirror keeps the bucket layout:
 | `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
 | `--verbose` | Show listing pages and skipped files. |
 
-The listing is paginated with continuation tokens. An interrupted run resumes by skipping
-existing files whose size matches the listing. A download is written to a partial file and
-moved into place only after its size matches; `--verify-etag` adds an integrity check. The
-command does not need a filename in advance.
+### Selection rules
+
+| API state | Included by default | Required flag |
+| --- | --- | --- |
+| Published | Yes | — |
+| Removed | Yes | — |
+| Draft | No | `--include-drafts` |
+| Unpublished | No | `--include-unpublished` |
+| Unknown | No | — (reported as a failure) |
+
+Removed maps stay eligible because the CDN can retain archives after the site listing is
+gone. This is what makes mirror useful as an archive. A map whose status cannot be read is
+not guessed: it is skipped, an error is logged, and the command exits with status 1 even if
+every other file downloaded successfully.
+
+### Downloads, resume, and integrity
+
+The command does not need a filename in advance. It discovers files from the listing and
+creates the destination directories as needed.
+
+- If the final file already exists and `--overwrite` is not set, it is skipped when its size
+  matches the listing. With `--verify-etag`, the existing file's MD5 must also match. This
+  is the resume path for an interrupted run.
+- If the existing file has the wrong size or ETag, it is replaced.
+- `--overwrite` downloads the file again even when the existing size matches.
+- A download goes to a temporary `.srm-cdn-<guid>.partial` file in the destination map
+  folder. The final file is replaced only after the download succeeds, the size matches,
+  and the optional ETag check passes. A failed or cancelled download deletes its partial
+  file and leaves the previous final file untouched.
+- The destination path must stay inside `<directory>`; unsafe paths are rejected.
+- The mirror does not delete files that are no longer in the listing, does not prune old
+  versions, and does not compare archive contents beyond size and the optional ETag.
+
+### Mirror versus install
+
+| Behavior | `srm cdn mirror` | `srm cdn install` |
+| --- | --- | --- |
+| Destination | `<directory>/beatmaps/<id>/<filename>` | `CustomSongs`, `OLD_VERSIONS`, `OLD_DRAFTS`, `UNPUBLISHED`, `REMOVED` |
+| Writes `library.sqlite` | No | Yes |
+| Writes SynthDB timestamps | No | Yes |
+| Moves or reuses library files | No | Yes |
+| Applies download policy blocks | No | No |
+| Includes removed maps | Yes | Yes |
+| Default version selection | Highest filename version per ID | Highest filename version per ID |
+| Best use | Backup, offline archive, CDN replica | Populate or repair a live library |
+
+Both modes perform API classification and therefore need network access even with
+`--dry-run`. `--dry-run` still lists the bucket and checks map status, but it writes no
+files and downloads no archives. On a large bucket, the API classification and listing are
+usually the slow parts; `--ids` limits both.
+
+The command does not mirror stages, avatars, or playlists. It only reads the `beatmaps/`
+prefix and only accepts `.synth` objects.
 
 Install mode always uses the API timestamp first. If a map has been removed from the site,
 the timestamp inside `synthriderz.meta.json` is compared with the newest date in the other
