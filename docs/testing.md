@@ -47,8 +47,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
 | `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, overrides, reasons, schema migration, round trip and corrupt-file fallback |
-| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`, `ReleaseEngineeringTests`; compact mapping, hash fallback, metadata-gated archive fallback, nested-subdirectory scanning, cached API timestamps, CDN/archive comparison, provenance, unsupported-root SynthDB-only behavior |
-| `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, API-first precedence, CDN-first old-version selection, and archive fallback |
+| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`, `ReleaseEngineeringTests`; compact mapping, hash fallback, metadata-gated archive fallback, nested-subdirectory scanning, cached API timestamps, CDN/archive comparison, stale API state cleared for archived/draft files, provenance, unsupported-root SynthDB-only behavior |
+| `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, API-first precedence, `track.data.json` old-version selection, CDN fallback, and archive fallback |
 | `MapVersionHelper` | ✅ | ➖ | ➖ | ➖ | `ReleaseEngineeringTests`; unversioned files are version 1, `vN` parsing, versioned filename construction |
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
 | `ContentRootResolver` | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `ContentRootResolverTests`; modern parent, `SynthRidersUC`, classic root, `CustomSongs`, game-root rebasing, and trailing-quote normalization |
@@ -66,7 +66,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, per-type prefixes and extensions, safe key validation, non-map rejection |
 | `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, stage platform variants, publication filtering, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 and stage 174 |
 | `CdnStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal for maps and non-map item endpoints |
-| `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, CDN `LastModified` timestamps for old versions, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
+| `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, `track.data.json` timestamps for old versions, CDN `LastModified` fallback, highest-version fallback without the API timestamp, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
 | `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, content-file records with cached MD5, timestamp application |
 | `ApiContentArchiver` | ✅ | ✅ | ✅ | ➖ | `CdnArchiveTests`; avatar and playlist API collection reads, download routing, archive layout, response-name fallback |
 | `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse and legacy JSON migration, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
@@ -171,11 +171,13 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.14.9:
+Manual gates to run for 1.14.10:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
-  versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own CDN `LastModified`
-  time, not one shared timestamp.
+  versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
+  timestamp, and that the CDN `LastModified` time is used only when track data is absent.
+- For a map whose API filename is missing from the CDN listing, verify the highest-version
+  fallback uses its own archive timestamp, not the current API `published_at` value.
 - `srm download --reconcile` with a newer draft and a published version in `CustomSongs`:
   verify both stay active, older drafts move to `OLD_DRAFTS`, and older published versions
   move to `OLD_VERSIONS`.

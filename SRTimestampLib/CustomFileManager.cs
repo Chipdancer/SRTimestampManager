@@ -1571,6 +1571,15 @@ namespace SRTimestampLib
                             {
                                 numFromApi++;
                             }
+                            else if (IsArchivedOrDraft(map))
+                            {
+                                // A stored site timestamp belongs to the current version, not an
+                                // archived version or draft. Use that file's own archive/CDN time.
+                                timestampState.SitePublishedAtUtc = null;
+                                timestampState.SiteUpdatedAtUtc = null;
+                                timestampState.SiteCreatedAtUtc = null;
+                                timestampState.SiteUploadedAtUtc = null;
+                            }
 
                             SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(map.FilePath);
                             ArchiveTimestampInfo archiveTimestamp = SynthArchiveReader.SelectTimestamp(
@@ -2780,6 +2789,14 @@ namespace SRTimestampLib
             mapId is > 0 &&
             (db.IsContentRemoved(ContentType.Map, mapId.Value) ||
              db.IsApiMapConfirmedMissing(mapId.Value));
+
+        private static bool IsArchivedOrDraft(MapZMetadata map) =>
+            !string.Equals(
+                MapVersionHelper.GetArchiveFolder(map.FilePath),
+                ArchiveFolders.Active,
+                StringComparison.OrdinalIgnoreCase) ||
+            map.IsDraft ||
+            IsDraftMapFileName(Path.GetFileName(map.FilePath));
 
         private static bool IsDraftMapFileName(string fileName) =>
             fileName.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase);

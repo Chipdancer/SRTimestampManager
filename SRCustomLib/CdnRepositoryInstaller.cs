@@ -220,6 +220,7 @@ namespace SRCustomLib
                     string folder = GetTargetFolder(status, file, current, latestDraft, keepDraftActive);
                     string targetPath = GetTargetPath(root, folder, file.FileName);
                     bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
+                    bool isApiCurrent = IsApiCurrentFile(status.Map, file);
                     string? existingPath = await FindExistingCopyAsync(
                         root,
                         file,
@@ -239,7 +240,8 @@ namespace SRCustomLib
                         targetPath,
                         existingPath,
                         needsUnpublishedCopy,
-                        IsCurrent: isCurrent));
+                        IsCurrent: isCurrent,
+                        IsApiCurrent: isApiCurrent));
                 }
             }
 
@@ -520,6 +522,13 @@ namespace SRCustomLib
         private bool IsDraftFile(int mapId, string fileName) =>
             fileName.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase) ||
             _files.db.GetLocalMapsByIdCopy(mapId).Any(map => map.IsDraft);
+
+        private static bool IsApiCurrentFile(MapItem? map, CdnContentFile file) =>
+            !string.IsNullOrWhiteSpace(map?.filename) &&
+            string.Equals(
+                Path.GetFileName(map!.filename),
+                file.FileName,
+                StringComparison.OrdinalIgnoreCase);
 
         private static string GetTargetPath(string root, string folder, string fileName) =>
             string.Equals(folder, ArchiveFolders.Active, StringComparison.OrdinalIgnoreCase)
@@ -846,7 +855,7 @@ namespace SRCustomLib
 
             if (existing == null && _files.db.GetFromPath(path) == null)
             {
-                MapItem? mapForMetadata = action.IsCurrent ? action.Status.Map : null;
+                MapItem? mapForMetadata = action.IsApiCurrent ? action.Status.Map : null;
                 string? metadataHash = mapForMetadata?.hash;
                 if (string.IsNullOrWhiteSpace(metadataHash))
                 {
@@ -896,7 +905,7 @@ namespace SRCustomLib
             source ??= await CustomFileManager.ParseLocalMap(
                 copyPath,
                 _logger,
-                action.IsCurrent ? action.Status.Map : null);
+                action.IsApiCurrent ? action.Status.Map : null);
             if (source == null)
             {
                 _logger.ErrorLog($"Failed to parse copied CDN file {copyPath}");
@@ -966,7 +975,7 @@ namespace SRCustomLib
 
         private void ApplyTimestamp(string path, InstallAction action)
         {
-            MapItem? timestampMap = action.IsCurrent ? action.Status.Map : null;
+            MapItem? timestampMap = action.IsApiCurrent ? action.Status.Map : null;
             TimestampState state = timestampMap != null
                 ? TimestampSelector.FromContentItem(timestampMap, DateTime.UtcNow)
                 : new TimestampState();
@@ -1099,6 +1108,7 @@ namespace SRCustomLib
             string TargetPath,
             string? ExistingPath,
             bool NeedsUnpublishedCopy,
-            bool IsCurrent);
+            bool IsCurrent,
+            bool IsApiCurrent);
     }
 }

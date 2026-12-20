@@ -99,6 +99,10 @@ namespace SRTimestampLib
             info.NewestOtherTimestampUtc = newestOtherTimestamp;
             info.NewestOtherTimestampEntry = newestOtherEntry;
             info.NewestOtherTimestampField = newestOtherField;
+            (DateTime? trackDataTimestamp, string? trackDataEntry) =
+                FindNewestTrackDataTimestamp(info.Entries);
+            info.TrackDataTimestampUtc = trackDataTimestamp;
+            info.TrackDataEntry = trackDataEntry;
 
             if (!info.MetadataPresent)
             {
@@ -134,6 +138,22 @@ namespace SRTimestampLib
             }
 
             return info;
+        }
+
+        private static (DateTime? TimestampUtc, string? Entry) FindNewestTrackDataTimestamp(
+            IEnumerable<SynthArchiveEntryInfo> entries)
+        {
+            SynthArchiveEntryInfo? newest = entries
+                .Where(entry => string.Equals(
+                    Path.GetFileName(entry.Name),
+                    "track.data.json",
+                    StringComparison.OrdinalIgnoreCase))
+                .Where(entry => entry.EntryTimestampUtc.HasValue)
+                .OrderByDescending(entry => entry.EntryTimestampUtc)
+                .FirstOrDefault();
+            return newest == null
+                ? (null, null)
+                : (newest.EntryTimestampUtc, newest.Name);
         }
 
         private static (DateTime? TimestampUtc, string? Entry, string? Field) FindNewestOtherTimestamp(
@@ -175,6 +195,8 @@ namespace SRTimestampLib
                 OtherTimestampUtc = archive.NewestOtherTimestampUtc,
                 OtherTimestampEntry = archive.NewestOtherTimestampEntry,
                 OtherTimestampField = archive.NewestOtherTimestampField,
+                TrackDataTimestampUtc = archive.TrackDataTimestampUtc,
+                TrackDataEntry = archive.TrackDataEntry,
                 ComputedAtUtc = archive.ComputedAtUtc,
             };
 

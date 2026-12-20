@@ -41,6 +41,8 @@ namespace SRTimestampLib
                 state.ArchiveMetadataDeltaSeconds = archive.DeltaSeconds;
                 state.ArchiveMetadataSource = archive.Source;
                 state.ArchiveMetadataField = archive.Field;
+                state.ArchiveTrackDataTimestampUtc = archive.TrackDataTimestampUtc;
+                state.ArchiveTrackDataEntry = archive.TrackDataEntry;
                 state.ArchiveMetadataTimestampUtc = archive.MetadataTimestampUtc ??
                     (string.Equals(
                         archive.Source,
@@ -78,6 +80,11 @@ namespace SRTimestampLib
             if (state.SiteUploadedAtUtc.HasValue)
             {
                 return Set(state, state.SiteUploadedAtUtc, TimestampSources.SiteUploadedAt);
+            }
+
+            if (archive?.TrackDataTimestampUtc is DateTime trackDataTimestamp)
+            {
+                return Set(state, trackDataTimestamp, TimestampSources.ArchiveTrackDataMtime);
             }
 
             if (preferCdnLastModified && state.CdnLastModifiedUtc.HasValue)

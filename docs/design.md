@@ -77,8 +77,9 @@ live in `docs/testing.md`.
 | D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
 | D64 | CDN archives use the bucket listing for maps and stages, and the API for avatars and playlists | Fixed |
 | D65 | CDN install routes maps into archive folders and non-map content into its live folders | Fixed |
-| D66 | API cache records CDN listing timestamps and old versions use the CDN value before archive metadata | Fixed |
+| D66 | API cache records CDN listing timestamps and old versions use track data before CDN and archive metadata | Fixed |
 | D67 | Newer drafts stay active with the latest published version, and old versions move only on an explicit flag or a newer download | Fixed |
+| D68 | Old-version timestamps prefer the newest `track.data.json` entry, and only an exact API filename match may use the current API timestamp | Fixed |
 
 ## Implementation status
 
@@ -159,8 +160,9 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
 | D64 | CDN archive mirror and content coverage | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `ApiContentArchiver`, `CdnStatusProvider`, `srm cdn`, `CdnArchiveTests` |
 | D65 | CDN live-library install | Implemented | `CdnRepositoryInstaller`, `CdnContentInstaller`, `ContentDownloadManager`, `srm cdn install`, installer tests |
-| D66 | CDN metadata in the API cache and CDN-first old-version timestamps | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
+| D66 | CDN metadata in the API cache and track-data-first old-version timestamps | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
 | D67 | Draft retention and explicit old-version moves | Implemented | `ArchiveSummary`, `DownloadManagerZ`, `CdnRepositoryInstaller`, `srm download --move-old-versions`, `ReleaseEngineeringTests`, `DownloadManagerMaintenanceTests`, `CdnRepositoryInstallerTests` |
+| D68 | Track-data timestamp preference and API-current filename matching | Implemented | `SynthArchiveReader`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests`, `CdnRepositoryInstallerTests` |
 
 ## 1. Product and CLI
 
@@ -992,11 +994,12 @@ filtering, so a later `srm fix` can correct a known beatmap without another API 
 `CdnLastModifiedUtc` is the oldest `LastModified` seen for the content key and
 `CdnNewestLastModifiedUtc` is the newest.
 
-Timestamp selection puts the Z API first. When the API has no timestamp, the selector uses
-the CDN `LastModified` value before archive metadata. The CDN value is the authoritative
-per-version time for old versions and drafts because the API only describes the current
-version. Archive metadata is the final fallback when neither the API nor the CDN provides a
-usable value. A rejected archive fallback follows the same order.
+Timestamp selection puts the Z API first, but only for the file whose name exactly matches
+the current API filename. Old versions and drafts use the newest `track.data.json` entry
+inside their own archive before the CDN `LastModified` value. The CDN value correlates with
+the publication upload, so it is mainly useful for the current version. Archive metadata is
+the final fallback when neither the API, the track data, nor the CDN provides a usable value.
+A rejected archive fallback follows the same order.
 
 `ApplyLocalMappings` resolves a mapping by hash first, then by filename across every
 `CustomSongs` subdirectory. When the local metadata has no site ID, the archive metadata ID
@@ -1028,6 +1031,33 @@ older published versions  -> OLD_VERSIONS
 active version, so a user can copy an older version back into `CustomSongs` without the next
 scan removing it. Downloading a newer version archives the file it replaces. Draft files
 always use `OLD_DRAFTS`; they never move to `OLD_VERSIONS`.
+
+### D68 — Track-data timestamps and API-current filename matching
+
+A CDN object's `LastModified` value is effectively the publication upload time. For a
+multi-version map, every old version can share almost the same `LastModified`, so it does not
+distinguish when each version's content was made.
+
+For old versions and drafts, the best per-version timestamp is the ZIP entry time of the
+newest `track.data.json` in that archive. `SynthArchiveReader` records this as
+`TrackDataTimestampUtc`, and `TimestampSelector` prefers it after any API timestamp and before
+the CDN `LastModified` value.
+
+The API record describes only the current version. `CdnRepositoryInstaller` therefore keeps
+two flags:
+
+```text
+IsCurrent     -- selected as the current CDN file, possibly by highest-version fallback
+IsApiCurrent  -- filename exactly matches the API filename
+```
+
+`IsCurrent` controls routing. `IsApiCurrent` controls whether the API map record may supply
+the timestamp, metadata hash, and API status fields. A highest-version fallback is still
+placed as the active file, but it uses its own archive timestamp and computes its own hash.
+
+`UpdateSynthDBTimestamps` applies the same rule to stored state. When an archived version or
+draft has no matching API record, it clears any stored site timestamp fields before selection,
+so `srm fix` uses that file's `track.data.json` time instead of a stale current-version time.
 
 ### D33 — Storage capability belongs to the root
 

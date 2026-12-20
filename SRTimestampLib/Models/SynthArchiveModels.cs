@@ -69,6 +69,8 @@ namespace SRTimestampLib.Models
         public DateTime? NewestOtherTimestampUtc { get; set; }
         public string? NewestOtherTimestampEntry { get; set; }
         public string? NewestOtherTimestampField { get; set; }
+        public DateTime? TrackDataTimestampUtc { get; set; }
+        public string? TrackDataEntry { get; set; }
         public DateTime? FallbackTimestampUtc { get; set; }
         public string? FallbackSource { get; set; }
         public string? FallbackEntry { get; set; }
@@ -90,6 +92,8 @@ namespace SRTimestampLib.Models
         public DateTime? OtherTimestampUtc { get; set; }
         public string? OtherTimestampEntry { get; set; }
         public string? OtherTimestampField { get; set; }
+        public DateTime? TrackDataTimestampUtc { get; set; }
+        public string? TrackDataEntry { get; set; }
         public bool? MatchesApiUploadedAt { get; set; }
         public double? DeltaSeconds { get; set; }
         public DateTime ComputedAtUtc { get; set; }

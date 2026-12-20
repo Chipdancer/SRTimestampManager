@@ -28,6 +28,8 @@ namespace SRTimestampLib.Models
         public bool? ArchiveMetadataMatchesApiUploadedAt { get; set; }
         public double? ArchiveMetadataDeltaSeconds { get; set; }
         public bool ArchiveMetadataEncrypted { get; set; }
+        public DateTime? ArchiveTrackDataTimestampUtc { get; set; }
+        public string? ArchiveTrackDataEntry { get; set; }
         public DateTime? ArchiveFallbackTimestampUtc { get; set; }
         public string? ArchiveFallbackSource { get; set; }
         public string? ArchiveFallbackEntry { get; set; }
@@ -62,6 +64,7 @@ namespace SRTimestampLib.Models
         public const string SiteCreatedAt = "site_created_at";
         public const string SiteUploadedAt = "site_uploaded_at";
         public const string SynthriderzMetaUploadedAt = "synthriderz_meta_uploaded_at";
+        public const string ArchiveTrackDataMtime = "archive_track_data_mtime";
         public const string LocalMapping = "local_mapping";
         public const string CdnLastModified = "cdn_last_modified";
         public const string SynthDbDateCreated = "synthdb_date_created";

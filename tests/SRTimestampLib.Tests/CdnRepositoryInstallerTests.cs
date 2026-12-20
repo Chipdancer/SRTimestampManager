@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -366,6 +367,97 @@ namespace SRTimestampLib.Tests
                 File.GetLastWriteTimeUtc(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
             Assert.Equal(
                 new DateTime(2022, 4, 1, 0, 0, 0, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(Path.Combine(
+                    _customSongs,
+                    ArchiveFolders.OldVersions,
+                    Path.GetFileName(v1Key))));
+        }
+
+        [Fact]
+        public async Task InstallAsync_FallbackCurrentDraftDoesNotUseApiTimestamp()
+        {
+            string v1Key = "beatmaps/42/DRAFT-42-v1-song.synth";
+            string v2Key = "beatmaps/42/DRAFT-42-v2-song.synth";
+            byte[] v1 = CreateArchive(
+                42,
+                "hash-42-v1",
+                trackDataModified: "2022-01-01T00:00:00Z");
+            byte[] v2 = CreateArchive(
+                42,
+                "hash-42-v2",
+                trackDataModified: "2022-02-01T00:00:00Z");
+            MapItem map = CreateMap(42, "beatmaps/42/DRAFT-42-v3-song.synth", published: true, isDraft: false);
+            map.published_at = "2024-06-01T12:00:00Z";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXmlWithTimes(
+                (v2Key, v2, "2024-07-01T00:00:00Z"),
+                (v1Key, v1, "2024-06-30T00:00:00Z")));
+            server.Enqueue(200, v1);
+            server.Enqueue(200, v2);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
+                },
+                latestVersionOnly: false);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            string v1Path = Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldDrafts,
+                Path.GetFileName(v1Key));
+            string v2Path = Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldDrafts,
+                Path.GetFileName(v2Key));
+            Assert.True(File.Exists(v1Path), string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(v2Path), string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(
+                new DateTime(2022, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(v2Path));
+            Assert.Equal(
+                new DateTime(2022, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(v1Path));
+        }
+
+        [Fact]
+        public async Task InstallAsync_OldVersionsUseNewestTrackDataTimestamp()
+        {
+            string v1Key = "beatmaps/42/42-v1-song.synth";
+            string v2Key = "beatmaps/42/42-v2-song.synth";
+            byte[] v1 = CreateArchive(
+                42,
+                "hash-42-v1",
+                trackDataModified: "2022-03-01T00:00:00Z");
+            byte[] v2 = CreateArchive(
+                42,
+                "hash-42-v2",
+                trackDataModified: "2024-05-01T00:00:00Z");
+            MapItem map = CreateMap(42, v2Key, published: true, isDraft: false);
+            map.published_at = "2024-06-01T12:00:00Z";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXmlWithTimes(
+                (v2Key, v2, "2024-07-01T00:00:00Z"),
+                (v1Key, v1, "2024-07-02T00:00:00Z")));
+            server.Enqueue(200, v1);
+            server.Enqueue(200, v2);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [42] = new CdnContentStatus(42, CdnPublication.Published, map),
+                },
+                latestVersionOnly: false);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(
+                new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
+            Assert.Equal(
+                new DateTime(2022, 3, 1, 0, 0, 0, DateTimeKind.Utc),
                 File.GetLastWriteTimeUtc(Path.Combine(
                     _customSongs,
                     ArchiveFolders.OldVersions,
@@ -858,7 +950,8 @@ namespace SRTimestampLib.Tests
             int id,
             string hash,
             string? uploadedAt = null,
-            string? beatmapModified = null)
+            string? beatmapModified = null,
+            string? trackDataModified = null)
         {
             using var stream = new MemoryStream();
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -877,6 +970,17 @@ namespace SRTimestampLib.Tests
                     ZipArchiveEntry beatmap = archive.CreateEntry("beatmap.meta.json");
                     using var writer = new StreamWriter(beatmap.Open());
                     writer.Write($"{{\"ModifiedTime\":\"{beatmapModified}\"}}");
+                }
+
+                if (trackDataModified != null)
+                {
+                    ZipArchiveEntry track = archive.CreateEntry("track.data.json");
+                    track.LastWriteTime = DateTimeOffset.Parse(
+                        trackDataModified,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal);
+                    using var writer = new StreamWriter(track.Open());
+                    writer.Write("{}");
                 }
             }
 

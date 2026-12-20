@@ -202,13 +202,15 @@ A normal download run leaves old active versions in place so an older version ca
 back manually. `--move-old-versions` archives them explicitly. Downloading a newer version
 always archives the version it replaces.
 
-Timestamps use the Z API first. The current version uses the API's published, updated,
-created, or uploaded time. Older versions and drafts have no separate current API record,
-so they use the CDN listing's `LastModified` time. If the CDN has no usable timestamp, srm
-falls back to the newest valid non-metadata entry timestamp in the `.synth` archive. For a
-map removed from the site, a `synthriderz.meta.json` timestamp more than one day away from
-the newest other JSON/BIN timestamp is rejected in favor of the newer archive timestamp.
-Existing timestamps are changed only when their value differs.
+Timestamps use the Z API first, but only when the installed filename exactly matches the
+current API filename. The current version uses the API's published, updated, created, or
+uploaded time. Older versions and drafts have no separate current API record, so they use
+the newest `track.data.json` entry timestamp inside their own `.synth` archive. If that is
+absent, srm falls back to the CDN listing's `LastModified` time, then to the newest valid
+non-metadata archive entry. For a map removed from the site, a `synthriderz.meta.json`
+timestamp more than one day away from the newest other JSON/BIN timestamp is rejected in
+favor of the newer archive timestamp. Existing timestamps are changed only when their value
+differs.
 
 On non-dry-run `--scan-all`/`--ids` and `--reconcile` runs, song-name markers are checked
 for every installed map tracked by SynthDB. Regular incremental downloads check only maps
@@ -467,6 +469,19 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.10
+
+- Old versions and drafts now take their timestamp from the newest
+  `track.data.json` entry inside their own `.synth` archive. The CDN listing
+  `LastModified` value is the next fallback, then archive metadata.
+- The Z API timestamp is used only when the installed filename exactly matches the
+  current API filename. A highest-version fallback is still routed as the current
+  file, but it no longer receives the current API timestamp, hash, or metadata.
+- `srm fix` clears stale stored API timestamps for archived versions and drafts before
+  reselecting, so those files use their own `track.data.json` time.
+- Added tests for `track.data.json` selection, fallback-current drafts, and stale API
+  state on archived drafts.
 
 ## Version 1.14.9
 

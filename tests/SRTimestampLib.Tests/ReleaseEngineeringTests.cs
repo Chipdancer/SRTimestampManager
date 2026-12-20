@@ -336,6 +336,56 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void TimestampSelector_PrefersTrackDataMtimeOverCdn()
+        {
+            var state = new TimestampState
+            {
+                CdnLastModifiedUtc = new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+            };
+            var archive = new ArchiveTimestampInfo
+            {
+                TimestampUtc = new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+                Source = TimestampSources.CdnLastModified,
+                TrackDataTimestampUtc = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                TrackDataEntry = "track.data.json",
+            };
+
+            DateTime? selected = TimestampSelector.Select(
+                state,
+                archive: archive,
+                contentId: 42,
+                preferCdnLastModified: true);
+
+            Assert.Equal(archive.TrackDataTimestampUtc, selected);
+            Assert.Equal(TimestampSources.ArchiveTrackDataMtime, state.DesiredTimestampSource);
+            Assert.Equal(archive.TrackDataTimestampUtc, state.ArchiveTrackDataTimestampUtc);
+        }
+
+        [Fact]
+        public void SynthArchiveReader_UsesNewestTrackDataEntryTimestamp()
+        {
+            string path = Path.Combine(_directory, "newest-track-data.synth");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
+            {
+                AddDatedEntry(
+                    archive,
+                    "old/track.data.json",
+                    new DateTimeOffset(2023, 1, 1, 0, 0, 0, TimeSpan.Zero));
+                AddDatedEntry(
+                    archive,
+                    "new/track.data.json",
+                    new DateTimeOffset(2024, 2, 3, 4, 5, 6, TimeSpan.Zero));
+            }
+
+            SynthArchiveInfo info = SynthArchiveReader.Read(path);
+
+            Assert.Equal(
+                new DateTime(2024, 2, 3, 4, 5, 6, DateTimeKind.Utc),
+                info.TrackDataTimestampUtc);
+            Assert.Equal("new/track.data.json", info.TrackDataEntry);
+        }
+
+        [Fact]
         public async Task CdnMetadata_IsPersistedInTheApiCache()
         {
             var logger = new TestLogger();
@@ -381,6 +431,9 @@ namespace SRTimestampLib.Tests
                 entry => entry.Name == "track.data.json");
             Assert.True(trackEntry.Readable);
             Assert.True(trackEntry.JsonDateUtc == null);
+            DateTime trackDataTimestamp = new(2023, 7, 7, 0, 0, 0, DateTimeKind.Utc);
+            Assert.Equal(trackDataTimestamp, info.TrackDataTimestampUtc);
+            Assert.Equal("track.data.json", info.TrackDataEntry);
 
             Assert.False(info.MetadataPresent);
             ArchiveTimestampInfo selected = SynthArchiveReader.SelectTimestamp(info, null);
@@ -390,8 +443,8 @@ namespace SRTimestampLib.Tests
             Assert.Equal("beatmap.meta.bin", selected.Entry);
 
             var state = new TimestampState();
-            Assert.Equal(expected, TimestampSelector.Select(state, archive: selected));
-            Assert.Equal(TimestampSources.ArchiveFallbackLatest, state.DesiredTimestampSource);
+            Assert.Equal(trackDataTimestamp, TimestampSelector.Select(state, archive: selected));
+            Assert.Equal(TimestampSources.ArchiveTrackDataMtime, state.DesiredTimestampSource);
 
             string withMetadataPath = Path.Combine(_directory, "beatmap-bin-metadata.synth");
             CreateBeatmapBinArchive(withMetadataPath, includeSynthriderzMetadata: true);
@@ -419,6 +472,7 @@ namespace SRTimestampLib.Tests
             }
 
             ZipArchiveEntry track = archive.CreateEntry("track.data.json");
+            track.LastWriteTime = new DateTimeOffset(2023, 7, 7, 0, 0, 0, TimeSpan.Zero);
             using var stream = track.Open();
             byte[] preamble = Encoding.Unicode.GetPreamble();
             byte[] payload = Encoding.Unicode.GetBytes("{\"name\":\"Ding Dong\"}");

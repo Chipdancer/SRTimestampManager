@@ -360,6 +360,76 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBTimestamps_ArchivedDraftIgnoresStaleApiState()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string draftsDirectory = Path.Combine(synthRoot, "CustomSongs", ArchiveFolders.OldDrafts);
+            Directory.CreateDirectory(draftsDirectory);
+
+            string mapPath = Path.Combine(draftsDirectory, "DRAFT-42-v1-song.synth");
+            var trackDataTime = new DateTimeOffset(2023, 1, 2, 3, 4, 6, TimeSpan.Zero);
+            using (var archive = ZipFile.Open(mapPath, ZipArchiveMode.Create))
+            {
+                var metadataEntry = archive.CreateEntry("synthriderz.meta.json");
+                using (var writer = new StreamWriter(metadataEntry.Open()))
+                {
+                    writer.Write("{\"id\":42,\"hash\":\"hash-42-v1\"}");
+                }
+
+                var trackEntry = archive.CreateEntry("track.data.json");
+                trackEntry.LastWriteTime = trackDataTime;
+                using var trackWriter = new StreamWriter(trackEntry.Open());
+                trackWriter.Write("{}");
+            }
+
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (leaderboard_hash, file_name, date_created) VALUES (?, ?, NULL)",
+                    "hash-42-v1",
+                    "DRAFT-42-v1-song.synth");
+            }
+
+            MapZMetadata? mapMetadata = null;
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                mapMetadata = new MapZMetadata(42, "hash-42-v1", mapPath)
+                {
+                    Timestamp = new TimestampState
+                    {
+                        SitePublishedAtUtc = new DateTime(2026, 6, 19, 9, 36, 16, DateTimeKind.Utc),
+                        DesiredTimestampUtc = new DateTime(2026, 6, 19, 9, 36, 16, DateTimeKind.Utc),
+                        DesiredTimestampSource = TimestampSources.SitePublishedAt,
+                    },
+                };
+                manager.db.TryAddMap(mapMetadata, _logger);
+
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    scanUnindexed: true,
+                    filePathsToUpdate: new[] { mapPath });
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Equal(trackDataTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+            Assert.Equal(
+                trackDataTime.UtcDateTime,
+                mapMetadata.Timestamp!.DesiredTimestampUtc);
+            Assert.Equal(
+                TimestampSources.ArchiveTrackDataMtime,
+                mapMetadata.Timestamp.DesiredTimestampSource);
+        }
+
+        [Fact]
         public async Task UpdateSynthDBTimestamps_SkipsFilesystemWhenTheRootDoesNotSupportIt()
         {
             string synthRoot = Path.Combine(_directory, "SynthRidersUC");
