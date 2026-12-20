@@ -220,6 +220,93 @@ namespace SRTimestampLib.Tests
             Assert.Equal(2, server.RequestCount);
         }
 
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_SkipsDraftsByDefault()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, CreatePayload(24, "hash-24"));
+            server.Enqueue(200, """
+                {"id":24,"published":true,"is_draft":true,"hash":"hash-24","filename":"DRAFT-24-song.synth"}
+                """);
+            var manager = CreateManager(server.BaseUrl + "beatmaps", server.BaseUrl + "download");
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                24,
+                24,
+                24,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal(0, result.NewMapsDownloaded);
+            Assert.False(File.Exists(Path.Combine(_synthRoot, "CustomSongs", "DRAFT-24-song.synth")));
+        }
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_IncludesDraftsWhenRequested()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, CreatePayload(25, "hash-25"));
+            server.Enqueue(200, """
+                {"id":25,"published":true,"is_draft":true,"hash":"hash-25","filename":"DRAFT-25-song.synth"}
+                """);
+            var manager = CreateManager(server.BaseUrl + "beatmaps", server.BaseUrl + "download");
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                25,
+                25,
+                25,
+                CancellationToken.None,
+                includeDrafts: true);
+
+            Assert.True(result.Success);
+            Assert.Equal(1, result.NewMapsDownloaded);
+            Assert.True(File.Exists(Path.Combine(_synthRoot, "CustomSongs", "DRAFT-25-song.synth")));
+        }
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_SkipsUnpublishedByDefault()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, CreatePayload(26, "hash-26"));
+            server.Enqueue(200, """
+                {"id":26,"published":false,"is_draft":false,"hash":"hash-26","filename":"26-song.synth"}
+                """);
+            var manager = CreateManager(server.BaseUrl + "beatmaps", server.BaseUrl + "download");
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                26,
+                26,
+                26,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal(0, result.NewMapsDownloaded);
+            Assert.False(File.Exists(Path.Combine(_synthRoot, "CustomSongs", "26-song.synth")));
+        }
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_IncludesUnpublishedWhenRequested()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, CreatePayload(27, "hash-27"));
+            server.Enqueue(200, """
+                {"id":27,"published":false,"is_draft":false,"hash":"hash-27","filename":"27-song.synth"}
+                """);
+            var manager = CreateManager(server.BaseUrl + "beatmaps", server.BaseUrl + "download");
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                27,
+                27,
+                27,
+                CancellationToken.None,
+                includeUnpublished: true);
+
+            Assert.True(result.Success);
+            Assert.Equal(1, result.NewMapsDownloaded);
+            Assert.True(File.Exists(Path.Combine(_synthRoot, "CustomSongs", "27-song.synth")));
+        }
+
         [Fact]
         public async Task DownloadMap_ReturnsFalseWhenTheEndpointIsPermanentlyUnavailable()
         {

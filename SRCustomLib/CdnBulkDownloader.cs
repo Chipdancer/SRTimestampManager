@@ -22,11 +22,16 @@ namespace SRCustomLib
     {
         private readonly CdnCatalog _catalog;
         private readonly ISRLogHandler _logger;
+        private readonly ICdnMapStatusProvider? _statusProvider;
 
-        public CdnBulkDownloader(CdnCatalog catalog, ISRLogHandler logger)
+        public CdnBulkDownloader(
+            CdnCatalog catalog,
+            ISRLogHandler logger,
+            ICdnMapStatusProvider? statusProvider = null)
         {
             _catalog = catalog;
             _logger = logger;
+            _statusProvider = statusProvider;
         }
 
         public async Task<CdnDownloadResult> DownloadAsync(
@@ -43,6 +48,34 @@ namespace SRCustomLib
                 .Where(file => !options.StartId.HasValue || file.MapId >= options.StartId.Value)
                 .Where(file => !options.EndId.HasValue || file.MapId <= options.EndId.Value)
                 .ToList();
+            bool statusFailure = false;
+            if (_statusProvider != null)
+            {
+                int[] mapIds = filtered
+                    .Select(file => file.MapId)
+                    .Distinct()
+                    .OrderBy(id => id)
+                    .ToArray();
+                IReadOnlyDictionary<int, CdnMapStatus> statuses =
+                    await _statusProvider.GetStatusesAsync(mapIds, cancellationToken);
+                int unknown = mapIds.Count(id =>
+                    !statuses.TryGetValue(id, out CdnMapStatus? status) ||
+                    status.Publication == CdnMapPublication.Unknown);
+                if (unknown > 0)
+                {
+                    statusFailure = true;
+                    _logger.ErrorLog(
+                        $"{unknown:N0} CDN map(s) could not be classified; they were skipped.");
+                }
+                filtered = filtered
+                    .Where(file => statuses.TryGetValue(file.MapId, out CdnMapStatus? status) &&
+                        status.Publication != CdnMapPublication.Unknown &&
+                        CdnPublicationFilter.ShouldInclude(
+                            status,
+                            options.IncludeDrafts,
+                            options.IncludeUnpublished))
+                    .ToList();
+            }
             List<CdnBeatmapFile> selected = SelectFiles(filtered, options.LatestVersionOnly);
             int mapsFound = filtered.Select(file => file.MapId).Distinct().Count();
             int mapsSelected = selected.Select(file => file.MapId).Distinct().Count();
@@ -53,7 +86,7 @@ namespace SRCustomLib
                     $"CDN dry run: {mapsSelected:N0} map(s), {selected.Count:N0} file(s), " +
                     $"{FormatBytes(selected.Sum(file => file.Size))}.");
                 return new CdnDownloadResult(
-                    true,
+                    !statusFailure,
                     mapsFound,
                     filtered.Count,
                     mapsSelected,
@@ -165,7 +198,7 @@ namespace SRCustomLib
 
             int failedCount = Volatile.Read(ref failed);
             return new CdnDownloadResult(
-                failedCount == 0,
+                failedCount == 0 && !statusFailure,
                 mapsFound,
                 filtered.Count,
                 mapsSelected,

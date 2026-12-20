@@ -760,7 +760,9 @@ namespace SRCustomLib
             CancellationToken cancellationToken = default,
             bool ignoreDrafts = false,
             bool forceProbe = false,
-            bool recheckRemoved = false)
+            bool recheckRemoved = false,
+            bool includeDrafts = false,
+            bool includeUnpublished = false)
         {
             if (firstId > lastId)
             {
@@ -902,7 +904,8 @@ namespace SRCustomLib
                     id,
                     tempScope.Path,
                     cancellationToken,
-                    ignoreDrafts,
+                    includeDrafts && !ignoreDrafts,
+                    includeUnpublished,
                     supersededMaps?.Select(map => map.FilePath).ToList()));
                 while (downloadTasks.Count >= PARALLEL_DOWNLOAD_LIMIT)
                 {
@@ -1107,7 +1110,8 @@ namespace SRCustomLib
             int id,
             string tempDir,
             CancellationToken cancellationToken,
-            bool ignoreDrafts,
+            bool includeDrafts,
+            bool includeUnpublished,
             List<string>? supersededMapPaths)
         {
             var requestUri = new Uri(GetDownloadUrl(id));
@@ -1140,7 +1144,11 @@ namespace SRCustomLib
                     var dryRunMap = await GetMapById(id, cancellationToken);
                     bool dryRunIsDraft = dryRunMap?.is_draft == true ||
                         IsDraftFileName(dryRunMap?.filename ?? dryRunFileName);
-                    if ((ignoreDrafts && dryRunIsDraft) ||
+                    bool dryRunIsUnpublished = dryRunMap != null &&
+                        !dryRunMap.is_draft &&
+                        !dryRunMap.published;
+                    if ((!includeDrafts && dryRunIsDraft) ||
+                        (!includeUnpublished && dryRunIsUnpublished) ||
                         (dryRunMap != null && customFileManager.ShouldSkipMap(dryRunMap)))
                     {
                         return new IdDownloadResult(IdDownloadStatus.Filtered);
@@ -1198,7 +1206,9 @@ namespace SRCustomLib
                 var map = await GetMapById(id, cancellationToken);
                 string fileName = GetSafeDownloadFileName(download.FileName ?? map?.filename, id);
                 bool isDraft = map?.is_draft == true || IsDraftFileName(map?.filename ?? fileName);
-                if ((ignoreDrafts && isDraft) ||
+                bool isUnpublished = map != null && !map.is_draft && !map.published;
+                if ((!includeDrafts && isDraft) ||
+                    (!includeUnpublished && isUnpublished) ||
                     (map != null && customFileManager.ShouldSkipMap(map)))
                 {
                     return new IdDownloadResult(IdDownloadStatus.Filtered);

@@ -78,6 +78,57 @@ namespace SRTimestampLib.Tests
             Assert.False(loaded.IsContentRemoved(ContentType.Map, 42));
         }
 
+
+        [Fact]
+        public async Task InstallAsync_DefaultSkipsDraftsUnpublishedAndOlderVersions()
+        {
+            string publishedV1 = "beatmaps/42/42-v1-song.synth";
+            string publishedV2 = "beatmaps/42/42-v2-song.synth";
+            string draftV2 = "beatmaps/77/DRAFT-77-v2-song.synth";
+            string unpublishedV2 = "beatmaps/88/88-v2-song.synth";
+            byte[] publishedV1Payload = CreateArchive(42, "hash-42-v1");
+            byte[] publishedV2Payload = CreateArchive(42, "hash-42-v2");
+            byte[] draftPayload = CreateArchive(77, "hash-77-v2");
+            byte[] unpublishedPayload = CreateArchive(88, "hash-88-v2");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                (publishedV1, publishedV1Payload),
+                (publishedV2, publishedV2Payload),
+                (draftV2, draftPayload),
+                (unpublishedV2, unpublishedPayload)));
+            server.Enqueue(200, publishedV2Payload);
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(
+                        42,
+                        CdnMapPublication.Published,
+                        CreateMap(42, publishedV2, published: true, isDraft: false)),
+                    [77] = new CdnMapStatus(
+                        77,
+                        CdnMapPublication.Draft,
+                        CreateMap(77, draftV2, published: true, isDraft: true)),
+                    [88] = new CdnMapStatus(
+                        88,
+                        CdnMapPublication.Unpublished,
+                        CreateMap(88, unpublishedV2, published: false, isDraft: false)),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.FilesFound);
+            Assert.Equal(1, result.FilesMissing);
+            Assert.Equal(1, result.MapsPublished);
+            Assert.Equal(1, result.MapsDraft);
+            Assert.Equal(1, result.MapsUnpublished);
+            Assert.Equal(2, server.RequestCount);
+            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(publishedV2))));
+            Assert.False(File.Exists(Path.Combine(_customSongs, Path.GetFileName(publishedV1))));
+            Assert.False(File.Exists(Path.Combine(_customSongs, Path.GetFileName(draftV2))));
+            Assert.False(File.Exists(Path.Combine(_customSongs, Path.GetFileName(unpublishedV2))));
+        }
+
         [Fact]
         public async Task InstallAsync_PublishedMapRoutesCurrentAndOldVersions()
         {
@@ -97,7 +148,8 @@ namespace SRTimestampLib.Tests
                 new Dictionary<int, CdnMapStatus>
                 {
                     [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
-                });
+                },
+                latestVersionOnly: false);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
@@ -135,7 +187,9 @@ namespace SRTimestampLib.Tests
                 new Dictionary<int, CdnMapStatus>
                 {
                     [77] = new CdnMapStatus(77, CdnMapPublication.Draft, map),
-                });
+                },
+                latestVersionOnly: false,
+                includeDrafts: true);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
@@ -164,7 +218,9 @@ namespace SRTimestampLib.Tests
                 new Dictionary<int, CdnMapStatus>
                 {
                     [88] = new CdnMapStatus(88, CdnMapPublication.Unpublished, map),
-                });
+                },
+                latestVersionOnly: false,
+                includeUnpublished: true);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(v2Key))));
@@ -204,7 +260,8 @@ namespace SRTimestampLib.Tests
                 new Dictionary<int, CdnMapStatus>
                 {
                     [99] = new CdnMapStatus(99, CdnMapPublication.Removed, null),
-                });
+                },
+                latestVersionOnly: false);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             string removedV1 = Path.Combine(
@@ -243,7 +300,8 @@ namespace SRTimestampLib.Tests
                 new Dictionary<int, CdnMapStatus>
                 {
                     [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
-                });
+                },
+                latestVersionOnly: false);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, server.RequestCount);
@@ -278,7 +336,8 @@ namespace SRTimestampLib.Tests
                 new Dictionary<int, CdnMapStatus>
                 {
                     [42] = new CdnMapStatus(42, CdnMapPublication.Published, map),
-                });
+                },
+                latestVersionOnly: false);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, server.RequestCount);
@@ -353,7 +412,10 @@ namespace SRTimestampLib.Tests
 
         private async Task<CdnRepositoryResult> InstallAsync(
             TestHttpServer server,
-            IReadOnlyDictionary<int, CdnMapStatus> statuses)
+            IReadOnlyDictionary<int, CdnMapStatus> statuses,
+            bool latestVersionOnly = true,
+            bool includeDrafts = false,
+            bool includeUnpublished = false)
         {
             var files = new CustomFileManager(_logger);
             var installer = new CdnRepositoryInstaller(
@@ -363,6 +425,9 @@ namespace SRTimestampLib.Tests
                 _logger);
             return await installer.InstallAsync(new CdnRepositoryOptions(
                 _customSongs,
+                LatestVersionOnly: latestVersionOnly,
+                IncludeDrafts: includeDrafts,
+                IncludeUnpublished: includeUnpublished,
                 MaxConcurrentDownloads: 1));
         }
 

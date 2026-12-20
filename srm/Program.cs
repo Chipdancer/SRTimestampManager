@@ -199,8 +199,8 @@ internal static class Program
         Console.WriteLine("Commands");
         Console.WriteLine("  Download");
         Console.WriteLine("    download [options] [directory]     Download maps, or stages/avatars/playlists with --type.");
-        Console.WriteLine("    cdn --install                      Install missing CDN archives into CustomSongs and archives.");
-        Console.WriteLine("    cdn --output <directory>           Mirror every beatmap version from the CDN listing.");
+        Console.WriteLine("    cdn --install                      Install published CDN archives into CustomSongs and archives.");
+        Console.WriteLine("    cdn --output <directory>           Mirror CDN archives (latest version by default).");
         Console.WriteLine("    content recheck --type <type> --content-id <id>");
         Console.WriteLine("                                       Clear a removed tombstone and check one item again.");
         Console.WriteLine();
@@ -234,6 +234,7 @@ internal static class Program
         Console.WriteLine("  srm download --type avatar --all");
         Console.WriteLine("  srm download --all-beatmaps --recheck-removed");
         Console.WriteLine("  srm cdn --install --dry-run");
+        Console.WriteLine("  srm cdn --install --include-drafts --include-unpublished --all-versions");
         Console.WriteLine("  srm cdn --output D:\\SynthRiderzCDN --dry-run");
         Console.WriteLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
         Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");

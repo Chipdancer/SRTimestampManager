@@ -81,7 +81,10 @@ namespace SRTimestampLib.Tests
             string output = Path.Combine(_directory, "cdn");
             var downloader = new CdnBulkDownloader(new CdnCatalog(server.BaseUrl), _logger);
             CdnDownloadResult first = await downloader.DownloadAsync(
-                new CdnDownloadOptions(output, MaxConcurrentDownloads: 1));
+                new CdnDownloadOptions(
+                    output,
+                    LatestVersionOnly: false,
+                    MaxConcurrentDownloads: 1));
 
             Assert.True(first.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(2, first.Downloaded);
@@ -105,12 +108,85 @@ namespace SRTimestampLib.Tests
                 (v1Key, Encoding.UTF8.GetByteCount(v1), null),
                 (v2Key, Encoding.UTF8.GetByteCount(v2), null)));
             CdnDownloadResult second = await downloader.DownloadAsync(
-                new CdnDownloadOptions(output, MaxConcurrentDownloads: 1));
+                new CdnDownloadOptions(
+                    output,
+                    LatestVersionOnly: false,
+                    MaxConcurrentDownloads: 1));
 
             Assert.True(second.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(2, second.Skipped);
             Assert.Equal(0, second.Downloaded);
             Assert.Equal(requestsAfterFirstRun + 1, server.RequestCount);
+        }
+
+
+
+        [Fact]
+        public async Task DownloadAsync_FailsWhenMapStatusIsUnknown()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                null,
+                ("beatmaps/42/42-v2-song.synth", 1, null)));
+            var downloader = new CdnBulkDownloader(
+                new CdnCatalog(server.BaseUrl),
+                _logger,
+                new FakeStatusProvider(new Dictionary<int, CdnMapStatus>
+                {
+                    [42] = new CdnMapStatus(42, CdnMapPublication.Unknown, null),
+                }));
+
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    Path.Combine(_directory, "unknown"),
+                    DryRun: true));
+
+            Assert.False(result.Success);
+            Assert.Contains(
+                _logger.ErrorMessages,
+                message => message.Contains("could not be classified", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_FiltersDraftsAndUnpublishedByDefault()
+        {
+            using var server = new TestHttpServer();
+            string listing = ListingXml(
+                null,
+                ("beatmaps/42/42-v2-song.synth", 1, null),
+                ("beatmaps/77/DRAFT-77-v2-song.synth", 1, null),
+                ("beatmaps/88/88-v2-song.synth", 1, null),
+                ("beatmaps/99/99-v2-song.synth", 1, null));
+            server.Enqueue(200, listing);
+            server.Enqueue(200, listing);
+            var statuses = new Dictionary<int, CdnMapStatus>
+            {
+                [42] = new CdnMapStatus(42, CdnMapPublication.Published, null),
+                [77] = new CdnMapStatus(77, CdnMapPublication.Draft, null),
+                [88] = new CdnMapStatus(88, CdnMapPublication.Unpublished, null),
+                [99] = new CdnMapStatus(99, CdnMapPublication.Removed, null),
+            };
+            var downloader = new CdnBulkDownloader(
+                new CdnCatalog(server.BaseUrl),
+                _logger,
+                new FakeStatusProvider(statuses));
+            string output = Path.Combine(_directory, "filtered");
+
+            CdnDownloadResult defaults = await downloader.DownloadAsync(
+                new CdnDownloadOptions(output, DryRun: true));
+            CdnDownloadResult widened = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    DryRun: true,
+                    IncludeDrafts: true,
+                    IncludeUnpublished: true));
+
+            Assert.True(defaults.Success);
+            Assert.Equal(2, defaults.MapsSelected);
+            Assert.Equal(2, defaults.FilesSelected);
+            Assert.True(widened.Success);
+            Assert.Equal(4, widened.MapsSelected);
+            Assert.Equal(4, widened.FilesSelected);
         }
 
         [Fact]
@@ -212,6 +288,7 @@ namespace SRTimestampLib.Tests
             CdnDownloadResult result = await downloader.DownloadAsync(
                 new CdnDownloadOptions(
                     output,
+                    LatestVersionOnly: false,
                     MaxConcurrentDownloads: 1,
                     VerifyEtag: true));
 
@@ -308,6 +385,21 @@ namespace SRTimestampLib.Tests
 
             builder.Append("</ListBucketResult>");
             return builder.ToString();
+        }
+
+        private sealed class FakeStatusProvider : ICdnMapStatusProvider
+        {
+            private readonly IReadOnlyDictionary<int, CdnMapStatus> _statuses;
+
+            public FakeStatusProvider(IReadOnlyDictionary<int, CdnMapStatus> statuses)
+            {
+                _statuses = statuses;
+            }
+
+            public Task<IReadOnlyDictionary<int, CdnMapStatus>> GetStatusesAsync(
+                IReadOnlyCollection<int> mapIds,
+                CancellationToken cancellationToken = default) =>
+                Task.FromResult(_statuses);
         }
     }
 }

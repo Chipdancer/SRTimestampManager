@@ -64,7 +64,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`, `ZApiFixtureTests`; every endpoint, paged/bare-array rules, individual item routes, captured fixture parsing with no unmapped top-level fields, mapper paging validation, malformed/empty responses, query construction |
 | `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording, installed-content timestamp refresh, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
 | `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, safe key validation, non-`.synth` rejection |
-| `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; every-version selection, `--latest-only`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn --dry-run` for map 6463 |
+| `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, publication filtering, `--all-versions`, `--latest-only`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn --dry-run` for map 6463 |
 | `CdnMapStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal |
 | `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version folders, missing-only reuse, moves, `UNPUBLISHED` copies, removed-map timestamp repair, unknown-status skip |
 | `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with confirmed-missing cache reuse, removed-item tombstones, downloads, superseded-version archiving, identical-archive cleanup, duplicate conflicts, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
@@ -83,14 +83,14 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument normalization and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, directory-first order, leading library root with modern `SynthRidersUC` detection |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, mirror mode, `--install`, API routing, `--latest-only`, resume, size/ETag checks, partial cleanup |
+| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, mirror mode, `--install`, API routing in both modes, `--include-drafts`, `--include-unpublished`, `--all-versions`, resume, size/ETag checks, partial cleanup |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
 | `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; removed Z maps, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, help |
 | `SRDownloadAll` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, invalid combinations, missing directory |
 | `SRDownloadAll` summary flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library summary, removed and unconfirmed categories, cached type-marker fallback, and a real local map through `ArchiveSummary.Print` |
-| `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests` |
+| `SRDownloadAll` download flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; published-only default, `--include-drafts`, `--include-unpublished`, and `--all-versions` CDN reuse |
 | `SRTimestampFixer` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests` |
 | `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, argument rejection, and generating a mapping from a real local map |
 | `SRTimestampFixerFakeTimes` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`; help, invalid arguments, empty library |
@@ -150,9 +150,9 @@ Manual gates performed locally:
   map and reported `Current beatmaps: 1`.
 - `SRTimestampFileGen` against a real `.synth` file: wrote
   `sr_timestamp_mapping.json` with the map hash.
-- `srm cdn` against the live CDN for map 6463: listed two stored versions and downloaded
-  both, then skipped both on a second run by size. The live listing is an external service,
-  so the automated tests use `TestHttpServer`.
+- `srm cdn --output ... --all-versions` against the live CDN for map 6463: listed two
+  stored versions and downloaded both, then skipped both on a second run by size. The live
+  listing is an external service, so the automated tests use `TestHttpServer`.
 - `srm cdn --install --dry-run` against a live library: classified CDN IDs through the API
   and reported routing without writing files. The API and listing are external services, so
   automated tests use `TestHttpServer` plus a deterministic status provider.

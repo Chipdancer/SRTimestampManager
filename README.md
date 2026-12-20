@@ -7,7 +7,7 @@ The primary entry point is `srm`:
 ```text
 srm download [options]     # download beatmaps, stages, avatars, or playlists
 srm cdn --install          # install missing CDN versions into the live library
-srm cdn --output <dir>     # mirror every beatmap version from the CDN listing
+srm cdn --output <dir>     # mirror CDN archives (latest version by default)
 srm fix [directory]        # apply saved timestamp corrections
 srm gen                    # generate sr_timestamp_mapping.json
 srm fake-times [directory] # assign ordered timestamps from beatmap IDs
@@ -139,11 +139,14 @@ Normal output reports progress for installed beatmap and SynthDB marker scans, t
 | Option | Behavior |
 | --- | --- |
 | `--last-week`, `--last-month`, `--last-3months`, `--last-year`, `--all-time` | Download published maps within the selected period. Choose one; these cannot be combined with `--all-beatmaps`. |
-| `--all-beatmaps` | Probe beatmap IDs from `1` (or `--start-id`) through `--end-id`, or 100 past the latest published ID when no end is given. When the start ID is at or beyond the latest published ID, the default end is 100 past the start. |
+| `--all-beatmaps` | Probe beatmap IDs from `1` (or `--start-id`) through `--end-id`, or 100 past the latest published ID when no end is given. By default only published, non-draft maps and the current version are selected. When the start ID is at or beyond the latest published ID, the default end is 100 past the start. |
 | `--start-id <id>` | Set the first ID for `--all-beatmaps`; the default is `1`. |
 | `--end-id <id>` | Set the last ID for `--all-beatmaps`; the default is 100 past the latest published ID, or 100 past the start ID when the start is at or beyond the latest. |
+| `--include-drafts` | Include `DRAFT-` and `is_draft` maps in an all-beatmaps scan. |
+| `--include-unpublished` | Include visible unpublished maps in an all-beatmaps scan. |
+| `--all-versions` | Also install older CDN versions for the scanned map IDs. Requires `--all-beatmaps`. |
 | `--force-probe` | Retry IDs previously cached as missing during an all-beatmaps scan. |
-| `--ignore-drafts` | Skip downloaded filenames beginning with `DRAFT-` during an all-beatmaps scan. |
+| `--ignore-drafts` | Legacy alias for the default draft exclusion. It cannot be combined with `--include-drafts`. |
 | `--skip-converts` | Exclude Beat Saber conversions. |
 | `--skip-automapper` | Exclude Automapper maps. |
 | `--allow-uploader <id>` | Allow one blocked uploader for this run. |
@@ -193,7 +196,8 @@ Examples:
 ```powershell
 srm download 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm download --last-3months
-srm download --all-beatmaps --start-id 5000 --end-id 6000 --ignore-drafts
+srm download --all-beatmaps --start-id 5000 --end-id 6000
+srm download --all-beatmaps --start-id 5000 --end-id 6000 --include-drafts --include-unpublished --all-versions
 srm download --summary --dry-run --verbose
 srm download --type stage --dry-run
 srm download --type playlist --all
@@ -207,9 +211,11 @@ srm download --override-policy --reason "manual review"
 The CDN command has two modes.
 
 `srm cdn --install` integrates the public Synthriderz CDN with the live library. It uses the
-Synthriderz API to classify each map, then places every stored version in the correct folder:
+Synthriderz API to classify each map. By default it selects published maps only and keeps
+only the highest version per map. Add `--include-drafts`, `--include-unpublished`, and
+`--all-versions` to widen the selection. The destination table is:
 
-| API state | Current version | Older versions |
+| API state | Current version | Older versions with `--all-versions` |
 | --- | --- | --- |
 | Published | `CustomSongs` | `OLD_VERSIONS` |
 | Draft | `CustomSongs` | `OLD_DRAFTS` |
@@ -221,9 +227,11 @@ Existing files are found in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBL
 Only a file missing from every folder is fetched from the CDN. The install updates
 `library.sqlite` and applies timestamps.
 
-`srm cdn --output <directory>` is the mirror mode. It reads the S3-compatible bucket listing
-directly and does not call the Synthriderz API or write to `CustomSongs`, SynthDB, or
-`library.sqlite`.
+`srm cdn --output <directory>` is the mirror mode. It reads the S3-compatible bucket
+listing, keeps the highest published version per map by default, and writes only the
+archive tree. It does not write to `CustomSongs`, SynthDB, or `library.sqlite`. Use
+`--all-versions` to keep every stored version. Both modes use the Synthriderz API for
+publication filters; mirror mode still never installs files into the live library.
 
 ```text
 srm cdn --install [options]
@@ -245,7 +253,10 @@ The mirror keeps the bucket layout:
 | `--library <directory>` | Local SynthRidersUC root for `--install`. A leading directory also works. |
 | `--output <directory>` | Mirror destination root. Required unless `--install`. |
 | `--dry-run` | List maps, files, routing, and total size without writing. |
-| `--latest-only` | Keep only the highest `vN` version for each map ID. |
+| `--all-versions` | Keep every stored version for each map ID. |
+| `--latest-only` | Keep only the highest `vN` version. This is the default; the flag is a compatibility alias. |
+| `--include-drafts` | Include draft maps. |
+| `--include-unpublished` | Include unpublished maps. |
 | `--start-id <id>`, `--end-id <id>` | Restrict the map ID range. |
 | `--overwrite` | Download even when a file with the same size already exists. |
 | `--verify-etag` | Verify single-part MD5 ETags after download. |
@@ -270,7 +281,7 @@ free space.
 srm cdn --install --dry-run
 srm "C:\...\SynthRidersUC" cdn --install
 srm cdn --output D:\SynthRiderzCDN --dry-run
-srm cdn --output D:\SynthRiderzCDN --latest-only
+srm cdn --output D:\SynthRiderzCDN --all-versions
 srm cdn --output D:\SynthRiderzCDN --start-id 6463 --end-id 6463
 ```
 
@@ -306,6 +317,13 @@ Legacy workaround that assigns ordered timestamps based on beatmap IDs and updat
 srm fake-times [SynthRidersUC-directory]
 SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
 ```
+
+## Unreleased
+
+- `srm cdn` now keeps only the highest published version per map by default in both mirror and install modes. `--all-versions` restores every stored version, and `--latest-only` remains a compatibility alias.
+- Added `--include-drafts` and `--include-unpublished` to `srm cdn` and `srm download --all-beatmaps`. Drafts and unpublished maps are excluded by default.
+- Added `--all-versions` to `srm download --all-beatmaps`, which reuses the CDN installer to add older versions for the scanned map IDs.
+- `srm cdn --output` now classifies maps through the Synthriderz API for publication filters while still writing only the archive tree.
 
 ## Version 1.12.2
 

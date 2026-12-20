@@ -20,12 +20,30 @@ namespace SRCustomLib
         string OutputDirectory,
         bool DryRun = false,
         bool Overwrite = false,
-        bool LatestVersionOnly = false,
+        bool LatestVersionOnly = true,
+        bool IncludeDrafts = false,
+        bool IncludeUnpublished = false,
         int? StartId = null,
         int? EndId = null,
         int MaxConcurrentDownloads = 4,
         int TimeoutSeconds = 120,
         bool VerifyEtag = false);
+
+    public static class CdnPublicationFilter
+    {
+        public static bool ShouldInclude(
+            CdnMapStatus status,
+            bool includeDrafts,
+            bool includeUnpublished) =>
+            status.Publication switch
+            {
+                CdnMapPublication.Published => true,
+                CdnMapPublication.Removed => true,
+                CdnMapPublication.Draft => includeDrafts,
+                CdnMapPublication.Unpublished => includeUnpublished,
+                _ => false,
+            };
+    }
 
     public readonly record struct CdnDownloadResult(
         bool Success,

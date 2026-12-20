@@ -18,7 +18,11 @@ internal static class CdnCommand
         bool install = false;
         bool dryRun = false;
         bool overwrite = false;
-        bool latestVersionOnly = false;
+        bool latestVersionOnly = true;
+        bool versionSelectionSpecified = false;
+        bool allVersions = false;
+        bool includeDrafts = false;
+        bool includeUnpublished = false;
         bool verifyEtag = false;
         bool verbose = false;
         int? startId = null;
@@ -67,7 +71,31 @@ internal static class CdnCommand
             }
             else if (arg.Equals("--latest-only", StringComparison.OrdinalIgnoreCase))
             {
+                if (versionSelectionSpecified && allVersions)
+                {
+                    return InvalidArguments();
+                }
+                versionSelectionSpecified = true;
+                allVersions = false;
                 latestVersionOnly = true;
+            }
+            else if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
+            {
+                if (versionSelectionSpecified && !allVersions)
+                {
+                    return InvalidArguments();
+                }
+                versionSelectionSpecified = true;
+                allVersions = true;
+                latestVersionOnly = false;
+            }
+            else if (arg.Equals("--include-drafts", StringComparison.OrdinalIgnoreCase))
+            {
+                includeDrafts = true;
+            }
+            else if (arg.Equals("--include-unpublished", StringComparison.OrdinalIgnoreCase))
+            {
+                includeUnpublished = true;
             }
             else if (arg.Equals("--verify-etag", StringComparison.OrdinalIgnoreCase))
             {
@@ -143,6 +171,8 @@ internal static class CdnCommand
                 dryRun,
                 overwrite,
                 latestVersionOnly,
+                includeDrafts,
+                includeUnpublished,
                 verifyEtag,
                 verbose,
                 startId,
@@ -175,8 +205,13 @@ internal static class CdnCommand
 
         var logger = new SRLogHandler { Verbose = verbose };
         using var cancellation = ConsoleCancellationScope.Create();
+        var files = new CustomFileManager(logger) { DryRun = dryRun };
+        var downloadManager = new DownloadManagerZ(logger, files);
         var catalog = new CdnCatalog();
-        var downloader = new CdnBulkDownloader(catalog, logger);
+        var downloader = new CdnBulkDownloader(
+            catalog,
+            logger,
+            new CdnMapStatusProvider(downloadManager));
         try
         {
             ConsoleOutput.WriteLine("Listing CDN beatmap inventory...", ConsoleColor.Cyan);
@@ -186,6 +221,8 @@ internal static class CdnCommand
                     DryRun: dryRun,
                     Overwrite: overwrite,
                     LatestVersionOnly: latestVersionOnly,
+                    IncludeDrafts: includeDrafts,
+                    IncludeUnpublished: includeUnpublished,
                     StartId: startId,
                     EndId: endId,
                     MaxConcurrentDownloads: maxConcurrentDownloads,
@@ -232,6 +269,8 @@ internal static class CdnCommand
         bool dryRun,
         bool overwrite,
         bool latestVersionOnly,
+        bool includeDrafts,
+        bool includeUnpublished,
         bool verifyEtag,
         bool verbose,
         int? startId,
@@ -273,6 +312,8 @@ internal static class CdnCommand
                     DryRun: dryRun,
                     Overwrite: overwrite,
                     LatestVersionOnly: latestVersionOnly,
+                    IncludeDrafts: includeDrafts,
+                    IncludeUnpublished: includeUnpublished,
                     StartId: startId,
                     EndId: endId,
                     MaxConcurrentDownloads: maxConcurrentDownloads,
@@ -355,21 +396,25 @@ internal static class CdnCommand
         Console.WriteLine("  srm cdn --help | -h | /?");
         Console.WriteLine();
         Console.WriteLine("--install uses the live Synthriderz API to place files:");
-        Console.WriteLine("  published and draft maps: CustomSongs");
-        Console.WriteLine("  older draft versions:     OLD_DRAFTS");
-        Console.WriteLine("  older published versions: OLD_VERSIONS");
-        Console.WriteLine("  unpublished maps:         CustomSongs plus an UNPUBLISHED copy");
-        Console.WriteLine("  removed maps:             REMOVED (or OLD_DRAFTS for drafts)");
+        Console.WriteLine("  default:                  published maps, highest version only");
+        Console.WriteLine("  --include-drafts:         drafts in CustomSongs, older drafts in OLD_DRAFTS");
+        Console.WriteLine("  --include-unpublished:    unpublished in CustomSongs plus UNPUBLISHED copy");
+        Console.WriteLine("  --all-versions:           older published versions in OLD_VERSIONS");
+        Console.WriteLine("  removed maps:             REMOVED (or OLD_DRAFTS for known drafts)");
         Console.WriteLine("Existing files in any library folder are moved or copied, not downloaded.");
         Console.WriteLine();
         Console.WriteLine("--output mirrors the bucket layout instead: <directory>/beatmaps/<id>/<filename>.");
+        Console.WriteLine("Both modes use the API to select published maps by default.");
         Console.WriteLine();
         ConsoleOutput.WriteLine("Options", ConsoleColor.Yellow);
         Console.WriteLine("  --install                  Install into the local CustomSongs library.");
         Console.WriteLine("  --library <directory>      Local SynthRidersUC root for --install.");
         Console.WriteLine("  --output <directory>       Mirror root. Required unless --install.");
         Console.WriteLine("  --dry-run                  Report the plan without writing files.");
-        Console.WriteLine("  --latest-only              Keep only the highest version for each map ID.");
+        Console.WriteLine("  --all-versions             Keep every stored version for each map ID.");
+        Console.WriteLine("  --latest-only              Keep only the highest version (default; compatibility alias).");
+        Console.WriteLine("  --include-drafts           Include draft maps.");
+        Console.WriteLine("  --include-unpublished      Include unpublished maps.");
         Console.WriteLine("  --start-id <id>            Include map IDs at or above this value.");
         Console.WriteLine("  --end-id <id>              Include map IDs at or below this value.");
         Console.WriteLine("  --overwrite                Download files even when a matching file exists.");

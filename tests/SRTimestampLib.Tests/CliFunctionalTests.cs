@@ -67,6 +67,9 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "download" }));
             Assert.Contains("srm download", capture.Out);
             Assert.Contains("Download selection", capture.Out);
+            Assert.Contains("--include-drafts", capture.Out);
+            Assert.Contains("--include-unpublished", capture.Out);
+            Assert.Contains("--all-versions", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "report", "summary" }));
@@ -130,6 +133,9 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "cdn", "--help" }));
             Assert.Contains("srm cdn", capture.Out);
             Assert.Contains("--latest-only", capture.Out);
+            Assert.Contains("--all-versions", capture.Out);
+            Assert.Contains("--include-drafts", capture.Out);
+            Assert.Contains("--include-unpublished", capture.Out);
             Assert.Contains("--install", capture.Out);
             Assert.Contains("beatmaps/<id>/<filename>", capture.Out);
 
@@ -149,6 +155,33 @@ namespace SRTimestampLib.Tests
             Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "cdn", "--install", "--library", Path.Combine(_directory, "missing"),
+            }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "cdn", "--output", _directory, "--latest-only", "--all-versions",
+            }));
+            Assert.Contains("Invalid arguments", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_DownloadRejectsOptInFlagsWithoutAllBeatmaps()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--all-versions" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--include-drafts" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "download", "--all-beatmaps", "--include-drafts", "--ignore-drafts",
             }));
             Assert.Contains("Invalid arguments", capture.Error);
         }

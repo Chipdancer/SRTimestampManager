@@ -17,7 +17,9 @@ namespace SRCustomLib
         string CustomSongsRoot,
         bool DryRun = false,
         bool Overwrite = false,
-        bool LatestVersionOnly = false,
+        bool LatestVersionOnly = true,
+        bool IncludeDrafts = false,
+        bool IncludeUnpublished = false,
         int? StartId = null,
         int? EndId = null,
         int MaxConcurrentDownloads = 4,
@@ -111,24 +113,37 @@ namespace SRCustomLib
                     continue;
                 }
 
+                bool included = ShouldInclude(status, options);
                 switch (status.Publication)
                 {
                     case CdnMapPublication.Published:
                         mapsPublished++;
-                        MarkAvailable(mapId);
+                        if (included)
+                        {
+                            MarkAvailable(mapId);
+                        }
                         break;
                     case CdnMapPublication.Draft:
                         mapsDraft++;
-                        MarkAvailable(mapId);
+                        if (included)
+                        {
+                            MarkAvailable(mapId);
+                        }
                         break;
                     case CdnMapPublication.Unpublished:
                         mapsUnpublished++;
-                        MarkAvailable(mapId);
+                        if (included)
+                        {
+                            MarkAvailable(mapId);
+                        }
                         break;
                     case CdnMapPublication.Removed:
                         mapsRemoved++;
-                        _files.db.SetApiMapAvailability(mapId, isAvailable: false);
-                        _files.db.MarkContentRemoved(ContentType.Map, mapId, DateTime.UtcNow);
+                        if (included)
+                        {
+                            _files.db.SetApiMapAvailability(mapId, isAvailable: false);
+                            _files.db.MarkContentRemoved(ContentType.Map, mapId, DateTime.UtcNow);
+                        }
                         break;
                     default:
                         mapsUnknown++;
@@ -143,7 +158,8 @@ namespace SRCustomLib
                          .OrderBy(group => group.Key))
             {
                 if (!statuses.TryGetValue(group.Key, out CdnMapStatus? status) ||
-                    status.Publication == CdnMapPublication.Unknown)
+                    status.Publication == CdnMapPublication.Unknown ||
+                    !ShouldInclude(status, options))
                 {
                     continue;
                 }
@@ -355,6 +371,14 @@ namespace SRCustomLib
                 bytesPlanned,
                 bytesDownloaded);
         }
+
+        private static bool ShouldInclude(
+            CdnMapStatus status,
+            CdnRepositoryOptions options) =>
+            CdnPublicationFilter.ShouldInclude(
+                status,
+                options.IncludeDrafts,
+                options.IncludeUnpublished);
 
         private void MarkAvailable(int mapId)
         {

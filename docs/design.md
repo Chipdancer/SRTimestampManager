@@ -846,20 +846,22 @@ refreshes installed content files and then writes the stage rows.
 
 `srm cdn` is a backup path, separate from the normal install path. It reads the public
 S3-compatible listing at `https://cdn.synthriderz.com/synthriderz/` with
-`list-type=2&prefix=beatmaps/` and continuation tokens. It does not call the Synthriderz
-API and does not require a filename first.
+`list-type=2&prefix=beatmaps/` and continuation tokens. It does not require a filename
+first. Both mirror and install modes use the Synthriderz API to apply the default
+published-map filter; mirror mode still writes only the archive tree.
 
-Every listed `.synth` object is kept, including superseded versions. Files preserve the
-bucket layout:
+The command keeps the highest `MapVersionHelper.GetVersionNumber` per map ID by default,
+with the listing's `LastModified` and filename as tie-breakers. `--all-versions` keeps every
+listed `.synth` object, including superseded versions; `--latest-only` remains a
+compatibility alias for the default. Files preserve the bucket layout:
 
 ```text
 <output>/beatmaps/<map-id>/<filename>
 ```
 
-The command defaults to every version. `--latest-only` keeps the highest
-`MapVersionHelper.GetVersionNumber` per map ID, with the listing's `LastModified` and
-filename as tie-breakers. `--start-id` and `--end-id` restrict the range. `--dry-run`
-reports map, file, and byte totals without writing.
+`--start-id` and `--end-id` restrict the range. `--dry-run` reports map, file, and byte
+totals without writing. `--include-drafts` and `--include-unpublished` widen the API
+selection in both modes.
 
 Downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
 match the downloaded length before the file moves into place. `--verify-etag` also checks
@@ -872,8 +874,11 @@ installed content.
 
 ### D65 — CDN install into the live library
 
-`srm cdn --install` connects the CDN listing to the live library. `CdnMapStatusProvider`
-resolves every CDN map ID against the API:
+`srm cdn --install` connects the CDN listing to the live library. By default it selects
+published maps only and keeps the highest version per map. `--include-drafts` and
+`--include-unpublished` widen the API selection; `--all-versions` keeps every stored
+version. Removed maps remain eligible so stale library entries can be cleaned up.
+`CdnMapStatusProvider` resolves every CDN map ID against the API:
 
 - HTTP 200 with `is_draft: true` is **Draft**, even when `published` is also true.
 - HTTP 200 with `published: true` and `is_draft: false` is **Published**.
@@ -883,7 +888,7 @@ resolves every CDN map ID against the API:
 
 `CdnRepositoryInstaller` chooses one folder per CDN file:
 
-| API state | Current version | Older versions |
+| API state | Current version | Older versions with `--all-versions` |
 | --- | --- | --- |
 | Published | `CustomSongs` | `OLD_VERSIONS` |
 | Draft | `CustomSongs` | `OLD_DRAFTS` |
@@ -891,7 +896,12 @@ resolves every CDN map ID against the API:
 | Removed | `REMOVED` | `REMOVED` or `OLD_DRAFTS` for a known draft |
 
 The current version is the API `filename` when it matches a CDN object; otherwise the
-highest `vN` version, with `LastModified` and filename as tie-breakers.
+highest `vN` version, with `LastModified` and filename as tie-breakers. With the default
+latest-version selection, only that current file is considered for each included map.
+
+`download --all-beatmaps` uses the same publication defaults. `--include-drafts` and
+`--include-unpublished` widen the ID walk, and `--all-versions` reuses this installer for
+the scanned ID range to add older CDN versions.
 
 Before downloading, the installer checks the same filename in `CustomSongs`, `OLD_DRAFTS`,
 `OLD_VERSIONS`, `UNPUBLISHED`, `REMOVED`, and `PRIVATE`. A matching file is moved to a

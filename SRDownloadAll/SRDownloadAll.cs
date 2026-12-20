@@ -33,6 +33,9 @@ public class SRDownloadAll
 
         bool downloadAllBeatmaps = false;
         bool ignoreDrafts = false;
+        bool includeDrafts = false;
+        bool includeUnpublished = false;
+        bool allVersions = false;
         bool archiveDuplicateDrafts = true;
         bool archiveOptionSpecified = false;
         bool forceProbe = false;
@@ -63,6 +66,18 @@ public class SRDownloadAll
             else if (arg.Equals("--ignore-drafts", StringComparison.OrdinalIgnoreCase))
             {
                 ignoreDrafts = true;
+            }
+            else if (arg.Equals("--include-drafts", StringComparison.OrdinalIgnoreCase))
+            {
+                includeDrafts = true;
+            }
+            else if (arg.Equals("--include-unpublished", StringComparison.OrdinalIgnoreCase))
+            {
+                includeUnpublished = true;
+            }
+            else if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
+            {
+                allVersions = true;
             }
             else if (arg.Equals("--archive-duplicate-drafts", StringComparison.OrdinalIgnoreCase))
             {
@@ -158,16 +173,19 @@ public class SRDownloadAll
         }
 
         if (invalidArguments ||
-            ((hasStartId || hasEndId || ignoreDrafts || archiveOptionSpecified || forceProbe ||
-              recheckRemoved) && !downloadAllBeatmaps) ||
+            ((hasStartId || hasEndId || ignoreDrafts || includeDrafts || includeUnpublished ||
+              allVersions || archiveOptionSpecified || forceProbe || recheckRemoved) &&
+             !downloadAllBeatmaps) ||
+            (includeDrafts && ignoreDrafts) ||
             (hasStartId && hasEndId && endId < startId) ||
             (forceSummaryRefresh && !summary) ||
             (publishedMapPeriod != null && downloadAllBeatmaps) ||
             !DownloadPolicyArguments.IsValid(policyOptions) ||
             (summary && policyOptions.HasOverrides) ||
-            (summary && (downloadAllBeatmaps || ignoreDrafts || archiveOptionSpecified || forceProbe ||
-                         skipBeatSaberConvert || skipAutomapper || hasStartId || hasEndId ||
-                         recheckRemoved || publishedMapPeriod != null || updateExistingTimestamps)) ||
+            (summary && (downloadAllBeatmaps || ignoreDrafts || includeDrafts || includeUnpublished ||
+                         allVersions || archiveOptionSpecified || forceProbe || skipBeatSaberConvert ||
+                         skipAutomapper || hasStartId || hasEndId || recheckRemoved ||
+                         publishedMapPeriod != null || updateExistingTimestamps)) ||
             (args.Contains("--archive-duplicate-drafts", StringComparer.OrdinalIgnoreCase) &&
              args.Contains("--delete-duplicate-drafts", StringComparer.OrdinalIgnoreCase)))
         {
@@ -280,6 +298,7 @@ public class SRDownloadAll
 
         var zRepo = new DownloadManagerZ(logger, customFileManager);
         DownloadResult result;
+        int? cdnEndId = null;
 
         if (downloadAllBeatmaps)
         {
@@ -310,6 +329,7 @@ public class SRDownloadAll
                     {
                         logger.DebugLog($"Probing beatmap download IDs {startId}-{lastCandidateId}");
                     }
+                    cdnEndId = lastCandidateId;
                     result = await zRepo.DownloadBeatmapsByIdWalk(
                         startId,
                         lastCandidateId,
@@ -317,7 +337,9 @@ public class SRDownloadAll
                         cancellationToken,
                         ignoreDrafts,
                         forceProbe,
-                        recheckRemoved);
+                        recheckRemoved,
+                        includeDrafts,
+                        includeUnpublished);
                 }
             }
             else
@@ -412,6 +434,53 @@ public class SRDownloadAll
             confirmedMissingApiMapIds: confirmedMissingApiMapIds,
             cancellationToken: cancellationToken);
 
+        if (allVersions && cdnEndId.HasValue && result.Success)
+        {
+            if (!dryRun)
+            {
+                await customFileManager.db.Save(true);
+            }
+            var installer = new CdnRepositoryInstaller(
+                new CdnCatalog(),
+                new CdnMapStatusProvider(zRepo),
+                customFileManager,
+                logger);
+            CdnRepositoryResult cdnResult = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    FileUtils.CustomSongsPath,
+                    DryRun: dryRun,
+                    LatestVersionOnly: false,
+                    IncludeDrafts: includeDrafts,
+                    IncludeUnpublished: includeUnpublished,
+                    StartId: hasStartId ? startId : null,
+                    EndId: cdnEndId,
+                    MaxConcurrentDownloads: 4,
+                    TimeoutSeconds: 120),
+                cancellationToken);
+            if (!cdnResult.Success)
+            {
+                result = new DownloadResult(
+                    false,
+                    result.NewMapsFound,
+                    result.NewMapsDownloaded,
+                    result.NewMapsFailed + cdnResult.Failed);
+            }
+            string cdnMessage = dryRun
+                ? $"CDN versions: {cdnResult.FilesMissing:N0} file(s) would be downloaded " +
+                  $"({CdnBulkDownloader.FormatBytes(cdnResult.BytesPlanned)}); no files written."
+                : $"CDN versions: {cdnResult.Downloaded:N0} downloaded, " +
+                  $"{cdnResult.FilesReused:N0} reused, {cdnResult.FilesMoved:N0} moved, " +
+                  $"{cdnResult.FilesCopied:N0} copied.";
+            if (verbose)
+            {
+                logger.DebugLog(cdnMessage);
+            }
+            else
+            {
+                WriteInfo(cdnMessage);
+            }
+        }
+
         if (verbose && !dryRun)
         {
             string failedSummary = result.NewMapsFailed > 0
@@ -501,10 +570,13 @@ public class SRDownloadAll
         ConsoleOutput.WriteLine("Download selection", ConsoleColor.Cyan);
         WriteHelpLine("--last-week | --last-month | --last-3months | --last-year | --all-time");
         WriteHelpLine("  Download published maps from a time period (choose one). Default: since the last successful run.");
-        WriteHelpLine("--all-beatmaps [--start-id <id>] [--end-id <id>] [--ignore-drafts] [--force-probe] [--recheck-removed]");
+        WriteHelpLine("--all-beatmaps [--start-id <id>] [--end-id <id>] [--include-drafts] [--include-unpublished] [--all-versions] [--force-probe] [--recheck-removed]");
         WriteHelpLine("  Probe beatmap IDs from <start> (default 1) through <end>, or 100 past the latest published ID.");
-        WriteHelpLine("  A <start> at or beyond the latest published ID scans 100 past <start> when <end> is omitted.");
-        WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts skips DRAFT- files.");
+        WriteHelpLine("  Default: published, non-draft maps only, current version.");
+        WriteHelpLine("  --include-drafts includes DRAFT- and is_draft maps.");
+        WriteHelpLine("  --include-unpublished includes visible unpublished maps.");
+        WriteHelpLine("  --all-versions also installs older CDN versions for the scanned IDs.");
+        WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts is the legacy default.");
         WriteHelpLine("  --recheck-removed checks IDs that were previously confirmed removed.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
