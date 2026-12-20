@@ -991,6 +991,30 @@ namespace SRTimestampLib
             int numArchiveFallbacks = 0;
             int totalMappings = mappings.MapTimestamps.Count;
             var mappedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var localMapsByFileName = db.GetLocalMapsCopy()
+                .Where(map => !string.IsNullOrEmpty(map.FilePath))
+                .GroupBy(map => Path.GetFileName(map.FilePath), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var cachedMetadataByHash = db.GetContentMetadataCopy()
+                .Where(snapshot => !string.IsNullOrWhiteSpace(snapshot.SiteHash))
+                .GroupBy(snapshot => snapshot.SiteHash!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            ContentMetadataSnapshot? GetCachedMetadata(int mapId, string? hash)
+            {
+                if (mapId > 0)
+                {
+                    ContentMetadataSnapshot? byId = db.GetContentMetadata(
+                        DownloadPolicy.FormatContentKey(ContentType.Map, mapId));
+                    if (byId != null)
+                    {
+                        return byId;
+                    }
+                }
+                return !string.IsNullOrWhiteSpace(hash) &&
+                    cachedMetadataByHash.TryGetValue(hash, out ContentMetadataSnapshot? byHash)
+                    ? byHash
+                    : null;
+            }
             var progressLogger = logger as ISRProgressLogHandler;
             bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
             var progressTimer = Stopwatch.StartNew();
@@ -1037,17 +1061,25 @@ namespace SRTimestampLib
                     var localMap = db.GetFromHash(mapping.hash);
                     if (localMap == null && !string.IsNullOrEmpty(mapping.filename))
                     {
-                        string mappedPath = Path.GetFullPath(
-                            Path.Combine(FileUtils.CustomSongsPath, Path.GetFileName(mapping.filename)));
-                        localMap = db.GetFromPath(mappedPath);
+                        string mappedFileName = Path.GetFileName(mapping.filename);
+                        if (localMapsByFileName.TryGetValue(mappedFileName, out MapZMetadata? byName))
+                        {
+                            localMap = byName;
+                        }
+                        else
+                        {
+                            string mappedPath = Path.GetFullPath(
+                                Path.Combine(FileUtils.CustomSongsPath, mappedFileName));
+                            localMap = db.GetFromPath(mappedPath);
+                        }
                     }
 
                     if (localMap != null)
                     {
-                        ContentMetadataSnapshot? cachedMetadata = localMap.id > 0
-                            ? db.GetContentMetadata(
-                                DownloadPolicy.FormatContentKey(ContentType.Map, localMap.id))
-                            : null;
+                        int localMapId = localMap.id > 0
+                            ? localMap.id
+                            : GetMapIdFromFileName(localMap.FilePath);
+                        ContentMetadataSnapshot? cachedMetadata = GetCachedMetadata(localMapId, localMap.hash);
                         var timestampState = new TimestampState
                         {
                             SitePublishedAtUtc = cachedMetadata?.PublishedAtUtc,
@@ -1080,7 +1112,7 @@ namespace SRTimestampLib
                             ? TimestampSelector.Select(
                                 timestampState,
                                 localMappingUtc: mappingTimestamp,
-                                contentId: localMap.id)
+                                contentId: localMapId)
                             : null;
                         if (!selectedTimestamp.HasValue)
                         {
@@ -1093,7 +1125,7 @@ namespace SRTimestampLib
                                 timestampState,
                                 localMappingUtc: mappingTimestamp,
                                 archive: archiveTimestamp,
-                                contentId: localMap.id);
+                                contentId: localMapId);
                         }
                         if (!selectedTimestamp.HasValue)
                         {
@@ -1154,10 +1186,14 @@ namespace SRTimestampLib
 
                     SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(mapPath);
                     MapZMetadata? localMap = db.GetFromPath(mapPath);
-                    int mapId = localMap?.id ?? archiveInfo.SynthriderzMetadata?.Id ?? -1;
-                    ContentMetadataSnapshot? cachedMetadata = mapId > 0
-                        ? db.GetContentMetadata(DownloadPolicy.FormatContentKey(ContentType.Map, mapId))
-                        : null;
+                    int mapId = localMap?.id is > 0
+                        ? localMap.id
+                        : archiveInfo.SynthriderzMetadata?.Id is > 0
+                            ? archiveInfo.SynthriderzMetadata.Id
+                            : GetMapIdFromFileName(mapPath);
+                    ContentMetadataSnapshot? cachedMetadata = GetCachedMetadata(
+                        mapId,
+                        localMap?.hash ?? archiveInfo.SynthriderzMetadata?.Hash);
                     var timestampState = new TimestampState
                     {
                         SitePublishedAtUtc = cachedMetadata?.PublishedAtUtc,
@@ -1208,16 +1244,17 @@ namespace SRTimestampLib
                 }
 
                 ReportProgress(force: true);
-                if (useLiveProgress && progressLogger != null)
-                {
-                    progressLogger.ProgressLog(
-                        $"Finished applying local timestamp mappings: updated {numUpdated} " +
-                        $"({numArchiveFallbacks} from archives)",
-                        0);
-                }
-                logger.DebugLog(
+                string summary =
                     $"Finished applying local timestamp mappings: updated {numUpdated} " +
-                    $"({numArchiveFallbacks} from archives)");
+                    $"({numArchiveFallbacks} from archives)";
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog(summary, 0);
+                }
+                else
+                {
+                    logger.DebugLog(summary);
+                }
             }
             finally
             {

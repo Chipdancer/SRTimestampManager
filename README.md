@@ -459,6 +459,19 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.14.6
+
+- Synplicity and torrent are opt-in fallbacks. `srm download` uses Z only unless
+  `--synplicity` is passed; `--torrent` adds the torrent source after the enabled listing
+  sources fail. A Z failure no longer starts a long Synplicity or torrent pass by default.
+- Superseded map archiving accepts files already inside a `CustomSongs` archive folder and
+  skips a file already in its destination folder. This fixes the
+  `Refusing to archive file outside CustomSongs` error for an old `OLD_VERSIONS` copy.
+- `srm fix` resolves timestamp mappings by hash first, then by filename across nested
+  `CustomSongs` folders. When a local map has no metadata ID, it uses the archive metadata
+  ID or the leading filename ID to find cached API metadata.
+- `srm fix` prints its final timestamp summary once instead of twice.
+
 ## Version 1.14.5
 
 - `srm fix` now scans every subdirectory under `CustomSongs`, not only the top level.

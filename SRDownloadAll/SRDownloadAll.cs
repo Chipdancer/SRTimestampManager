@@ -46,6 +46,8 @@ public class SRDownloadAll
         bool idsSpecified = false;
         bool dryRun = false;
         bool refreshTimestamps = false;
+        bool useSynplicity = false;
+        bool useTorrent = false;
         bool verbose = false;
         PublishedMapPeriod since = PublishedMapPeriod.Incremental;
         bool sinceSpecified = false;
@@ -140,6 +142,14 @@ public class SRDownloadAll
             {
                 refreshTimestamps = true;
             }
+            else if (arg.Equals("--synplicity", StringComparison.OrdinalIgnoreCase))
+            {
+                useSynplicity = true;
+            }
+            else if (arg.Equals("--torrent", StringComparison.OrdinalIgnoreCase))
+            {
+                useTorrent = true;
+            }
             else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
             {
                 verbose = true;
@@ -184,7 +194,7 @@ public class SRDownloadAll
             (reconcile && (scanAll || sinceSpecified || includeDrafts || includeUnpublished ||
                            allVersions || duplicateDraftsSpecified || retryMissing ||
                            skipBeatSaberConvert || skipAutomapper || recheckRemoved ||
-                           refreshTimestamps)))
+                           refreshTimestamps || useSynplicity || useTorrent)))
         {
             WriteError("Invalid arguments.");
             PrintHelp();
@@ -274,7 +284,12 @@ public class SRDownloadAll
             return;
         }
 
-        var mapRepo = new MapRepo(logger, useZ: true, useSyn: true, useTorrent: true, customFileManager);
+        var mapRepo = new MapRepo(
+            logger,
+            useZ: true,
+            useSyn: useSynplicity,
+            useTorrent: useTorrent,
+            customFileManager);
 
         if (dryRun)
         {
@@ -606,6 +621,10 @@ public class SRDownloadAll
         WriteHelpLine("  With --scan-all or --ids, archive duplicate drafts (default) or delete them.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
+        WriteHelpLine("--synplicity");
+        WriteHelpLine("  Allow the Synplicity fallback when the Z download fails.");
+        WriteHelpLine("--torrent");
+        WriteHelpLine("  Allow the torrent fallback when the enabled listing sources fail.");
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Policy", ConsoleColor.Cyan);

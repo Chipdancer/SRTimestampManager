@@ -252,6 +252,31 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ArchiveSupersededInstalledVersions_IgnoresAlreadyArchivedCopies()
+        {
+            string currentPath = CreateMap("1-v2-song.synth", 1, "new-hash");
+            string archivedSource = CreateMap("1-v1-song.synth", 1, "old-hash");
+            string archiveDirectory = Path.Combine(_songsDirectory, "OLD_VERSIONS");
+            Directory.CreateDirectory(archiveDirectory);
+            string archivedPath = Path.Combine(archiveDirectory, "1-v1-song.synth");
+            File.Move(archivedSource, archivedPath);
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "old-hash", archivedPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "new-hash", currentPath), _logger);
+
+            await manager.ArchiveSupersededInstalledVersions(new[]
+            {
+                new MapItem { id = 1, hash = "new-hash", filename = "1-v2-song.synth", published = true },
+            });
+
+            Assert.True(File.Exists(archivedPath));
+            Assert.True(File.Exists(currentPath));
+            Assert.DoesNotContain(
+                _logger.ErrorMessages,
+                message => message.Contains("Refusing to archive", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
         public async Task RemoveIdenticalArchivedVersions_DeletesOnlyByteIdenticalCopies()
         {
             string activePath = CreateMap("42-song.synth", 42, "hash-42");

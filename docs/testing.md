@@ -73,8 +73,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
-| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`; merge rules, empty-difficulty normalization, and Z-to-Syn fallback |
-| `MapRepo` torrent fallback | ⚠️ | ⚠️ | ➖ | ➖ | Path sanitization is unit-tested. Live tracker/torrent transfer remains a manual network gate. |
+| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`, `CliFunctionalTests`; merge rules, empty-difficulty normalization, Z-only default, and opt-in `--synplicity`/`--torrent` |
+| `MapRepo` torrent fallback | ⚠️ | ⚠️ | ➖ | ➖ | Opt-in via `--torrent`; path sanitization is unit-tested. Live tracker/torrent transfer remains a manual network gate. |
 | `CustomMapRepoTorrent` | ✅ | ⚠️ | ➖ | ➖ | `TorrentPathTests`, `TorrentCleanupTests`; destination sanitization, SHA-256 verification helper, empty-file cleanup. Live tracker/torrent transfer remains a manual network gate. |
 | `DownloadResult`, `DownloadRange` | ✅ | ➖ | ➖ | ➖ | `DownloadRangeTests`, `MapRepoResultTests` |
 | Content models | ✅ | ➖ | ➖ | ➖ | `ContentApiSourceTests`, `CoverageGapTests` |

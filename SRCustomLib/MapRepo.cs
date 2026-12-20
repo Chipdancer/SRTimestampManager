@@ -25,8 +25,8 @@ namespace SRCustomLib
         public MapRepo(
             ISRLogHandler logger,
             bool useZ = true,
-            bool useSyn = true,
-            bool useTorrent = true,
+            bool useSyn = false,
+            bool useTorrent = false,
             CustomFileManager? customFileManager = null,
             ContentApiSource? zApiSource = null,
             ContentApiSource? synApiSource = null)

@@ -51,7 +51,7 @@ live in `docs/testing.md`.
 | D37 | Desktop remains single-writer and crash-safe | Fixed |
 | D38 | API cache and installed-map state are separate on desktop | Fixed |
 | D39 | Content API shapes are per type, not assumed uniform | Fixed |
-| D40 | Map downloads fall back Z -> Synplicity -> torrent | Fixed |
+| D40 | Map downloads use Z, with Synplicity and torrent as opt-in fallbacks | Fixed |
 | D41 | Duplicate-hash handling is conservative | Fixed |
 | D42 | Network access uses shared retries, timeouts, and caps | Fixed |
 | D43 | Downloads are path-contained, streamed, and cleaned up | Fixed |
@@ -132,7 +132,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SQLite transactions, SynthDB guard |
 | D38 | Desktop API cache and library DB are separate | Implemented | `ApiCache`, per-library `LocalDatabase` |
 | D39 | Content API shapes are per type | Implemented | `ContentApiSource`, paged and bare-array tests |
-| D40 | Map fallback Z -> Synplicity -> torrent | Implemented | `MapRepo`, fallback tests, D57 |
+| D40 | Map fallback Z with opt-in Synplicity and torrent | Implemented | `MapRepo`, `--synplicity`, `--torrent`, fallback tests, D57 |
 | D41 | Conservative duplicate-hash handling | Implemented | `ResolveDuplicateHashConflicts` tests |
 | D42 | Shared retries, timeouts, and caps | Implemented | `HttpUtils`, retry and size-cap tests, D58 |
 | D43 | Path-contained, streamed, cleaned-up downloads | Implemented | `HttpUtils`, `FileUtils`, security tests |
@@ -993,6 +993,11 @@ rejected archive fallback and the archive fallback path are compared the same wa
 keeps corrected file timestamps close to the original publication date even when the API
 cache has no record for a map.
 
+`ApplyLocalMappings` resolves a mapping by hash first, then by filename across every
+`CustomSongs` subdirectory. When the local metadata has no site ID, the archive metadata ID
+or the leading filename ID is used to look up cached API metadata. This keeps nested and
+renamed files on the same timestamp path as top-level files.
+
 `CdnContentInstaller` handles stage installs from the CDN listing. It writes selected
 platform variants directly to `CustomStages`, reuses existing files by size and optional
 ETag, records `ContentFileRecord` rows in `library.sqlite`, applies `TimestampSelector`
@@ -1328,8 +1333,11 @@ envelope.
 
 ### D40 — Map fallback chain
 
-`MapRepo` tries Synthriderz first, then Synplicity, then torrent. A fallback is used when
-the primary fails or reports failed downloads.
+`MapRepo` uses Synthriderz first. Synplicity is a fallback only when
+`srm download --synplicity` is passed. Torrent is a further fallback only when
+`srm download --torrent` is passed. A fallback is used when the primary fails or reports
+failed downloads. Synplicity and torrent discovery can take time, so neither is part of the
+default download path.
 
 `CombineResults` takes the largest found count, adds successful downloads, and derives
 failures from the difference. An empty successful fallback may clear a listing failure but
@@ -1337,8 +1345,9 @@ must not hide primary download failures.
 
 ### D57 — Empty filters and short API pages
 
-An empty difficulty selection means "no difficulty filter", not "match nothing". The
-torrent fallback normalizes null and empty selections before filtering.
+An empty difficulty selection means "no difficulty filter", not "match nothing". When the
+opt-in Synplicity or torrent fallback is used, it normalizes null and empty selections
+before filtering.
 
 Paged API reads must not stop only because a page is shorter than the requested page size.
 Use the server's total or page count when it is present, and stop only on an empty page or

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -59,6 +60,47 @@ namespace SRTimestampLib.Tests
             Assert.NotNull(difficulties);
             Assert.Contains("Expert", difficulties);
             Assert.Contains("Hard", difficulties);
+        }
+
+        [Fact]
+        public void MapRepo_TorrentIsDisabledByDefault()
+        {
+            var repo = new MapRepo(
+                _logger,
+                useZ: false,
+                useSyn: false,
+                customFileManager: new CustomFileManager(_logger));
+
+            FieldInfo? torrent = typeof(MapRepo).GetField(
+                "_repoTorrent",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+
+            Assert.NotNull(torrent);
+            Assert.Null(torrent!.GetValue(repo));
+        }
+
+        [Fact]
+        public async Task TryDownloadWithFallbacks_DoesNotUseSynByDefault()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            var zSource = new ContentApiSource(server.BaseUrl + "z/");
+            var synSource = new ContentApiSource(server.BaseUrl + "syn/");
+            var customFileManager = new CustomFileManager(_logger);
+            var repo = new MapRepo(
+                _logger,
+                useZ: true,
+                customFileManager: customFileManager,
+                zApiSource: zSource,
+                synApiSource: synSource);
+
+            DownloadResult result = await repo.TryDownloadWithFallbacks(
+                DateTime.UtcNow.AddDays(-1),
+                null,
+                CancellationToken.None);
+
+            Assert.False(result.Success);
+            Assert.Equal(1, server.RequestCount);
         }
 
         [Fact]

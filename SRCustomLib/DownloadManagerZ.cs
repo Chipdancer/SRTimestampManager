@@ -754,6 +754,7 @@ namespace SRCustomLib
                 logger.DebugLog($"Ignoring {Pluralize.Count(futureMissingIdsRemoved, "cached missing ID", "cached missing IDs")} beyond latest published ID {latestPublishedId}");
             }
             var existingMapsById = customFileManager.db.GetLocalMapsCopy()
+                .Where(map => !map.IsArchived && !MapVersionHelper.IsArchivePath(map.FilePath))
                 .GroupBy(map => map.id)
                 .ToDictionary(group => group.Key, group => group.ToList());
             await PrefetchMapMetadataAsync(
@@ -923,7 +924,8 @@ namespace SRCustomLib
             return new DownloadResult(
                 failedCount == 0,
                 customFileManager.DryRun ? plannedCount : downloadedCount,
-                customFileManager.DryRun ? 0 : downloadedCount);
+                customFileManager.DryRun ? 0 : downloadedCount,
+                failedCount);
 
             bool ShouldReportWalkStatus(int id) =>
                 id == firstId || id == lastId || (id - firstId + 1) % 25 == 0;
@@ -1387,7 +1389,11 @@ namespace SRCustomLib
             bool databaseChanged = false;
             foreach (var map in apiMaps.Where(map => map.id > 0))
             {
-                var installedMaps = customFileManager.db.GetLocalMapsByIdCopy(map.id);
+                var installedMaps = customFileManager.db.GetLocalMapsByIdCopy(map.id)
+                    .Where(existingMap =>
+                        !existingMap.IsArchived &&
+                        !MapVersionHelper.IsArchivePath(existingMap.FilePath))
+                    .ToList();
                 if (!installedMaps.Any(existingMap => !IsMapUpdated(existingMap, map)))
                 {
                     continue;
@@ -1953,15 +1959,22 @@ namespace SRCustomLib
             {
                 string customSongsRoot = Path.GetFullPath(FileUtils.CustomSongsPath);
                 string fullSourcePath = Path.GetFullPath(sourcePath);
-                if (!string.Equals(Path.GetDirectoryName(fullSourcePath), customSongsRoot, StringComparison.OrdinalIgnoreCase))
+                if (!IsPathInside(customSongsRoot, fullSourcePath))
                 {
                     logger.ErrorLog($"Refusing to archive file outside CustomSongs: {sourcePath}");
                     return false;
                 }
 
                 string archiveDirectory = Path.Combine(customSongsRoot, folderName);
-                Directory.CreateDirectory(archiveDirectory);
                 string destinationPath = Path.Combine(archiveDirectory, Path.GetFileName(fullSourcePath));
+                if (string.Equals(fullSourcePath, destinationPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    logger.DebugLog(
+                        $"Skipping {PathDisplay.Relative(fullSourcePath)}; it is already in {folderName}.");
+                    return true;
+                }
+
+                Directory.CreateDirectory(archiveDirectory);
                 bool copyOnly = ArchiveFolders.IsCopyOnly(folderName);
                 if (File.Exists(destinationPath) && !copyOnly)
                 {
