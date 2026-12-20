@@ -28,8 +28,7 @@ internal static class ReportCommand
             return await RunMapperReportAsync(args.Skip(1).ToArray(), mapperSource);
         }
 
-        if (args[0].Equals("summary", StringComparison.OrdinalIgnoreCase) ||
-            args[0].Equals("availability", StringComparison.OrdinalIgnoreCase))
+        if (args[0].Equals("summary", StringComparison.OrdinalIgnoreCase))
         {
             return await RunSummaryReportAsync(args.Skip(1).ToArray());
         }
@@ -40,12 +39,10 @@ internal static class ReportCommand
             return 0;
         }
 
-        string rawKey = args.Length >= 2 && !args[0].Contains(':')
-            ? $"{args[0]}:{args[1]}"
-            : args[0];
-        if (!DownloadPolicy.TryParseContentKey(rawKey, out ContentType type, out int id))
+        if (args.Length != 1 ||
+            !DownloadPolicy.TryParseContentKey(args[0], out ContentType type, out int id))
         {
-            Console.Error.WriteLine("Report needs a content key such as map:342.");
+            Console.Error.WriteLine("Report needs one content key such as map:342.");
             return 2;
         }
 
@@ -293,14 +290,12 @@ internal static class ReportCommand
         for (int index = 0; index < args.Length; index++)
         {
             string arg = args[index];
-            if (arg.Equals("--force", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
+            if (arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
             {
                 refresh = true;
                 continue;
             }
             if (TryReadCategoryOption(arg, args, ref index, "--only", out string? onlyValue) ||
-                TryReadCategoryOption(arg, args, ref index, "--hide", out onlyValue) ||
                 TryReadCategoryOption(arg, args, ref index, "--exclude", out onlyValue))
             {
                 bool isOnly = arg.StartsWith("--only", StringComparison.OrdinalIgnoreCase);
@@ -609,10 +604,26 @@ internal static class ReportCommand
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
 
-        bool refresh = args.Any(arg =>
-            arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase));
-        string? selector = args.FirstOrDefault(arg =>
-            !arg.StartsWith("-", StringComparison.Ordinal));
+        bool refresh = false;
+        string? selector = null;
+        for (int index = 0; index < args.Length; index++)
+        {
+            string arg = args[index];
+            if (arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
+            {
+                refresh = true;
+            }
+            else if (arg.StartsWith("-", StringComparison.Ordinal) || selector != null)
+            {
+                Console.Error.WriteLine("Invalid arguments.");
+                PrintMapperHelp();
+                return 2;
+            }
+            else
+            {
+                selector = arg;
+            }
+        }
         if (refresh)
         {
             int refreshed = await MapperCacheSync.RefreshAsync(
@@ -734,13 +745,11 @@ internal static class ReportCommand
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
     private static void PrintHelp()
     {
-        Console.WriteLine("Usage: srm report <content-key>");
-        Console.WriteLine("       srm report <type> <id>");
+        Console.WriteLine("Usage: srm report <type>:<id>");
         Console.WriteLine();
         Console.WriteLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
         Console.WriteLine("and retained map-version history.");
@@ -748,30 +757,22 @@ internal static class ReportCommand
         Console.WriteLine("Encrypted .synth metadata is read only when a runtime password is supplied:");
         Console.WriteLine("  --synth-password <value> | --synth-password-file <path>");
         Console.WriteLine();
-        Console.WriteLine("Vote history is recorded when content metadata is fetched. Map files are");
-        Console.WriteLine("read from the local database for the selected content directory.");
+        Console.WriteLine("Subcommands");
+        Console.WriteLine("  srm report <type>:<id>");
+        Console.WriteLine("  srm report mapper [username|user-id] [--refresh]");
+        Console.WriteLine("  srm report summary [--refresh] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
-        Console.WriteLine("Examples:");
+        Console.WriteLine("Examples");
         Console.WriteLine("  srm report map:342");
         Console.WriteLine("  srm report stage:17");
-        Console.WriteLine("  srm report summary");
         Console.WriteLine("  srm report mapper --refresh");
-        Console.WriteLine();
-        Console.WriteLine("Summary reports:");
-        Console.WriteLine("  srm report summary [--force] [--only|--hide categories] [directory]");
-        Console.WriteLine("  srm report availability [--force] [--only|--hide categories] [directory]");
-        Console.WriteLine();
-        Console.WriteLine("Mapper reports:");
-        Console.WriteLine("  srm report mapper [--refresh]");
-        Console.WriteLine("  srm report mapper <username|user-id>");
+        Console.WriteLine("  srm report summary --only removed,unpublished");
     }
 
     private static void PrintSummaryHelp()
     {
         Console.WriteLine(
-            "Usage: srm report summary [--force] [--only|--hide categories] [SynthRidersUC-directory]");
-        Console.WriteLine(
-            "       srm report availability [--force] [--only|--hide categories] [SynthRidersUC-directory]");
+            "Usage: srm report summary [--refresh] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
         Console.WriteLine("  - maps no longer available on the site");
@@ -785,13 +786,11 @@ internal static class ReportCommand
         Console.WriteLine();
         Console.WriteLine("Categories: removed, unpublished, unconfirmed, unchecked,");
         Console.WriteLine("  unpublished-drafts, drafts-with-published, private-drafts, never-on-site.");
-        Console.WriteLine("--only selects categories; --hide (or --exclude) suppresses them. Both");
-        Console.WriteLine("accept comma-separated names and may be repeated. 'all' selects every category.");
-        Console.WriteLine("Filters affect the report only; --force still rechecks every current map ID.");
+        Console.WriteLine("--only selects categories; --exclude suppresses them. Both accept comma-separated");
+        Console.WriteLine("names and may be repeated. 'all' selects every category.");
         Console.WriteLine();
-        Console.WriteLine("Without --force, uses cached availability and removed tombstones and does not");
-        Console.WriteLine("make network requests. --force rechecks every current map ID and updates the cache.");
-        Console.WriteLine("The database is read from the selected content directory.");
+        Console.WriteLine("Without --refresh, uses cached availability and removed tombstones and makes no");
+        Console.WriteLine("network requests. --refresh rechecks every current map ID and updates the cache.");
     }
 
     private static void PrintMapperHelp()

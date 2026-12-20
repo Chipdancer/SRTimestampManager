@@ -15,8 +15,7 @@ namespace SRTimestampFileGenerator
         {
             if (args.Any(arg =>
                 arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("/?", StringComparison.OrdinalIgnoreCase)))
+                arg.Equals("-h", StringComparison.OrdinalIgnoreCase)))
             {
                 PrintHelp();
                 return;
@@ -48,8 +47,7 @@ namespace SRTimestampFileGenerator
             Console.WriteLine("srm gen - generate sr_timestamp_mapping.json from local custom songs.");
             Console.WriteLine();
             Console.WriteLine("Usage: srm gen");
-            Console.WriteLine("       SRTimestampFileGen   # legacy alias");
-            Console.WriteLine("       srm gen --help | -h | /?");
+            Console.WriteLine("       srm gen --help | -h");
             Console.WriteLine();
             Console.WriteLine("Reads timestamps from the default Synth Riders custom content directory.");
             Console.WriteLine("Writes sr_timestamp_mapping.json to the current working directory.");

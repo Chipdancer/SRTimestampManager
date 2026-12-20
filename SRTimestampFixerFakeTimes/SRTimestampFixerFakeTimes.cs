@@ -60,16 +60,14 @@ namespace SRTimestampFixerFakeTimes
 
         private static bool IsHelpOption(string arg) =>
             arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+            arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
         private static void PrintHelp()
         {
             Console.WriteLine("srm fake-times - set ordered fake timestamps from beatmap IDs.");
             Console.WriteLine();
             Console.WriteLine("Usage: srm fake-times [SynthRidersUC-directory]");
-            Console.WriteLine("       SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias");
-            Console.WriteLine("       srm fake-times --help | -h | /?");
+            Console.WriteLine("       srm fake-times --help | -h");
             Console.WriteLine();
             Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
             Console.WriteLine("This legacy workaround skips songs whose filename starts with DRAFT.");

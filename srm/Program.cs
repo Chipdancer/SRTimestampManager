@@ -11,7 +11,6 @@ internal static class Program
 
     internal static async Task<int> RunAsync(string[] args)
     {
-        args = ApplyLeadingLibraryRoot(args);
         if (args.Length == 0)
         {
             PrintHelp();
@@ -35,8 +34,6 @@ internal static class Program
             return 0;
         }
 
-        args = NormalizeArguments(args);
-
         if (!IsCommand(args[0]) && args.Any(IsHelp))
         {
             PrintHelp();
@@ -54,7 +51,6 @@ internal static class Program
         switch (command)
         {
             case "download":
-            case "download-all":
                 if (ContentCommand.IsContentRequest(commandArgs))
                 {
                     return await ContentCommand.RunAsync(commandArgs);
@@ -62,15 +58,12 @@ internal static class Program
                 await SRDownloadAll.SRDownloadAll.RunAsync(commandArgs);
                 return 0;
             case "fix":
-            case "timestamps":
                 await SRTimestampFixer.SRTimestampFixer.RunAsync(commandArgs);
                 return 0;
             case "gen":
-            case "generate":
                 await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(commandArgs);
                 return 0;
             case "fake-times":
-            case "fake":
                 await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(commandArgs);
                 return 0;
             case "policy":
@@ -78,75 +71,24 @@ internal static class Program
             case "content":
                 return await ContentCommand.RunAsync(commandArgs);
             case "cdn":
-            case "cdn-download":
-            case "download-cdn":
                 return await CdnCommand.RunAsync(commandArgs);
             case "report":
                 return await ReportCommand.RunAsync(commandArgs);
             default:
                 Console.Error.WriteLine($"Unknown command: {args[0]}");
-                if (Directory.Exists(args[0]))
-                {
-                    Console.Error.WriteLine(
-                        $"If '{args[0]}' is the content directory, put a command first: " +
-                        $"srm download \"{args[0]}\" ...");
-                }
                 Console.Error.WriteLine("Run 'srm --help' for the command list.");
                 return 2;
         }
     }
 
-    /// <summary>
-    /// Treats a leading directory as the local library root. The directory may be a
-    /// SynthRidersUC folder, a parent containing one, or CustomSongs itself.
-    /// </summary>
-    internal static string[] ApplyLeadingLibraryRoot(string[] args)
-    {
-        if (args.Length == 0 ||
-            args[0].StartsWith("-", StringComparison.Ordinal) ||
-            IsCommand(args[0]) ||
-            !Directory.Exists(args[0]))
-        {
-            return args;
-        }
-
-        FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(args[0]);
-        return args.Skip(1).ToArray();
-    }
-
-    /// <summary>
-    /// Accepts the legacy argument order, where the content directory comes before the
-    /// command, as well as the documented "srm <command> [directory]" order.
-    /// </summary>
-    internal static string[] NormalizeArguments(string[] args)
-    {
-        if (args.Length >= 2 &&
-            !args[0].StartsWith("-", StringComparison.Ordinal) &&
-            !IsCommand(args[0]) &&
-            IsCommand(args[1]))
-        {
-            return new[] { args[1], args[0] }
-                .Concat(args.Skip(2))
-                .ToArray();
-        }
-
-        return args;
-    }
-
     private static bool IsCommand(string arg) =>
         arg.Equals("download", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("download-all", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("fix", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("timestamps", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("gen", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("generate", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("fake-times", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("fake", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("policy", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("content", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("cdn", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("cdn-download", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("download-cdn", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("report", StringComparison.OrdinalIgnoreCase);
 
     private static async Task<int> RunHelpAsync(string[] args)
@@ -169,14 +111,11 @@ internal static class Program
 
     private static bool IsHelp(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("/?", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("help", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsVersion(string arg) =>
         arg.Equals("--version", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-V", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("version", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-V", StringComparison.OrdinalIgnoreCase);
 
     private static string GetVersion()
     {
@@ -190,19 +129,16 @@ internal static class Program
         Console.WriteLine();
         Console.WriteLine("Usage");
         Console.WriteLine("  srm <command> [options]");
-        Console.WriteLine("  srm <SynthRidersUC-directory> <command> [options]");
-        Console.WriteLine("  srm <SynthRidersUC-directory>          Use the directory as the local library root.");
-        Console.WriteLine("  srm help [command [subcommand]]");
-        Console.WriteLine("  srm --help | -h | /?");
-        Console.WriteLine("  srm --version");
+        Console.WriteLine("  srm help [command]");
+        Console.WriteLine("  srm --help | -h");
+        Console.WriteLine("  srm --version | -V");
         Console.WriteLine();
         Console.WriteLine("Commands");
         Console.WriteLine("  Download");
-        Console.WriteLine("    download [options] [directory]     Download maps, or stages/avatars/playlists with --type.");
-        Console.WriteLine("    cdn --install                      Install published CDN archives into CustomSongs and archives.");
-        Console.WriteLine("    cdn --output <directory>           Mirror CDN archives (latest version by default).");
-        Console.WriteLine("    content recheck --type <type> --content-id <id>");
-        Console.WriteLine("                                       Clear a removed tombstone and check one item again.");
+        Console.WriteLine("    download [directory] [options]     Download maps, or stages/avatars/playlists with --type.");
+        Console.WriteLine("    cdn install [directory] [options]  Install published CDN archives into a library.");
+        Console.WriteLine("    cdn mirror <directory> [options]   Mirror the CDN archive tree.");
+        Console.WriteLine("    content recheck <type>:<id>        Clear a removed tombstone and check one item again.");
         Console.WriteLine();
         Console.WriteLine("  Timestamps");
         Console.WriteLine("    fix [directory]                    Apply saved timestamp corrections.");
@@ -220,28 +156,29 @@ internal static class Program
         Console.WriteLine("  Reports");
         Console.WriteLine("    report <type>:<id>                 Show site version, votes, and local files.");
         Console.WriteLine("    report mapper [selector]           Show cached mapper history or refresh it.");
-        Console.WriteLine("    report summary [directory]         List removed Z maps and maps never on the site.");
+        Console.WriteLine("    report summary [directory]         List removed maps and maps never on the site.");
         Console.WriteLine();
         Console.WriteLine("Common options");
-        Console.WriteLine("  --help, -h, /?    Show help. Use after a command for command-specific options.");
-        Console.WriteLine("  --verbose         Show detailed processing and request logs where supported.");
-        Console.WriteLine("  --dry-run         Preview changes where supported.");
-        Console.WriteLine("  --version, -V     Show the program version.");
+        Console.WriteLine("  --help, -h    Show help. Use after a command for command-specific options.");
+        Console.WriteLine("  --verbose     Show detailed processing and request logs where supported.");
+        Console.WriteLine("  --dry-run     Preview changes where supported.");
+        Console.WriteLine("  --version, -V Show the program version.");
         Console.WriteLine();
         Console.WriteLine("Examples");
         Console.WriteLine("  srm download");
-        Console.WriteLine("  srm download --last-week --skip-converts");
+        Console.WriteLine("  srm download --since week --skip-converts");
         Console.WriteLine("  srm download --type avatar --all");
-        Console.WriteLine("  srm download --all-beatmaps --recheck-removed");
-        Console.WriteLine("  srm cdn --install --dry-run");
-        Console.WriteLine("  srm cdn --install --include-drafts --include-unpublished --all-versions");
-        Console.WriteLine("  srm cdn --output D:\\SynthRiderzCDN --dry-run");
+        Console.WriteLine("  srm download --scan-all --recheck-removed");
+        Console.WriteLine("  srm download --ids 5000-6000 --all-versions");
+        Console.WriteLine("  srm cdn install --dry-run");
+        Console.WriteLine("  srm cdn install --include-drafts --include-unpublished --all-versions");
+        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzCDN --dry-run");
         Console.WriteLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
         Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         Console.WriteLine("  srm report map:342");
         Console.WriteLine("  srm report summary");
         Console.WriteLine("  srm help download");
-        Console.WriteLine("  srm help report summary");
+        Console.WriteLine("  srm help report");
         Console.WriteLine();
         Console.WriteLine("Content directory");
         Console.WriteLine("  Order: directory argument, SYNTHRIDERS_UC, then platform Steam locations.");
@@ -254,6 +191,5 @@ internal static class Program
         Console.WriteLine("  0 success, 1 runtime/download failure, 2 invalid arguments.");
         Console.WriteLine();
         Console.WriteLine("Run 'srm <command> --help' for command-specific options.");
-        Console.WriteLine("The legacy executables remain available with their original names and arguments.");
     }
 }

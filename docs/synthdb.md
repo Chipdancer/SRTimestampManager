@@ -78,5 +78,5 @@ No other timestamp column is written without explicit approval.
 content root (for example `CustomStages/Test.stage`) or its basename. A missing table or
 row leaves the content-file timestamp tracked locally and does not create a row. Writes
 run in a transaction, create `SynthDB.srm.bak` first, and are refused while SynthRiders is
-running. `--update-existing-timestamps` refreshes installed content files before writing
+running. `--refresh-timestamps` refreshes installed content files before writing
 the stage rows.

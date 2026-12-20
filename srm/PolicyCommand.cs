@@ -100,17 +100,20 @@ internal static class PolicyCommand
         for (int i = 3; i < args.Length; i++)
         {
             string arg = args[i];
-            if (arg.Equals("--username", StringComparison.OrdinalIgnoreCase) &&
-                i + 1 < args.Length)
+            if (kind == "uploader" &&
+                arg.Equals("--username", StringComparison.OrdinalIgnoreCase) &&
+                block && i + 1 < args.Length)
             {
                 username = args[++i];
             }
-            else if (arg.Equals("--reason", StringComparison.OrdinalIgnoreCase) &&
+            else if (block &&
+                     arg.Equals("--reason", StringComparison.OrdinalIgnoreCase) &&
                      i + 1 < args.Length)
             {
                 reason = args[++i];
             }
-            else if (arg.Equals("--types", StringComparison.OrdinalIgnoreCase) &&
+            else if (kind == "uploader" &&
+                     arg.Equals("--types", StringComparison.OrdinalIgnoreCase) &&
                      i + 1 < args.Length)
             {
                 if (!TryParseTypes(args[++i], out types))
@@ -213,19 +216,21 @@ internal static class PolicyCommand
             }
             else if (arg.Equals("--require-star-mapper", StringComparison.OrdinalIgnoreCase))
             {
-                changed |= !store.Settings.RequireStarMapper;
-                store.Settings.RequireStarMapper = true;
+                if (!TryReadBool(args, ref i, out bool value))
+                {
+                    return Invalid("--require-star-mapper needs true or false.");
+                }
+                changed |= store.Settings.RequireStarMapper != value;
+                store.Settings.RequireStarMapper = value;
             }
             else if (arg.Equals("--require-hot-mapper", StringComparison.OrdinalIgnoreCase))
             {
-                changed |= !store.Settings.RequireHotMapper;
-                store.Settings.RequireHotMapper = true;
-            }
-            else if (arg.Equals("--clear-mapper-requirements", StringComparison.OrdinalIgnoreCase))
-            {
-                changed |= store.Settings.RequireStarMapper || store.Settings.RequireHotMapper;
-                store.Settings.RequireStarMapper = false;
-                store.Settings.RequireHotMapper = false;
+                if (!TryReadBool(args, ref i, out bool value))
+                {
+                    return Invalid("--require-hot-mapper needs true or false.");
+                }
+                changed |= store.Settings.RequireHotMapper != value;
+                store.Settings.RequireHotMapper = value;
             }
             else if (arg.Equals("--max-downvote-ratio", StringComparison.OrdinalIgnoreCase))
             {
@@ -273,6 +278,33 @@ internal static class PolicyCommand
             }
         }
         return types.Count > 0;
+    }
+
+    private static bool TryReadBool(string[] args, ref int index, out bool value)
+    {
+        value = false;
+        if (index + 1 >= args.Length)
+        {
+            return false;
+        }
+        string text = args[++index];
+        if (bool.TryParse(text, out value))
+        {
+            return true;
+        }
+        if (text.Equals("yes", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("on", StringComparison.OrdinalIgnoreCase))
+        {
+            value = true;
+            return true;
+        }
+        if (text.Equals("no", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            value = false;
+            return true;
+        }
+        return false;
     }
 
     private static bool TryReadNullableInt(string[] args, ref int index, out int? value)
@@ -348,9 +380,7 @@ internal static class PolicyCommand
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("/?", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("help", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
     private static void PrintHelp()
     {
@@ -364,7 +394,7 @@ internal static class PolicyCommand
         Console.WriteLine("  srm policy unblock content <type>:<id>");
         Console.WriteLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
         Console.WriteLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
-        Console.WriteLine("                [--require-star-mapper] [--require-hot-mapper]");
+        Console.WriteLine("                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]");
         Console.WriteLine();
         Console.WriteLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
         Console.WriteLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
@@ -375,6 +405,6 @@ internal static class PolicyCommand
         Console.WriteLine("  srm policy show");
         Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         Console.WriteLine("  srm policy block content map:342 --reason \"removed\"");
-        Console.WriteLine("  srm policy set --min-upvotes 10 --require-star-mapper");
+        Console.WriteLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
     }
 }

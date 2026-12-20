@@ -1,7 +1,7 @@
 using System;
 using System.IO;
+using SRCustomLib;
 using SRTimestampLib;
-using SynthRiderzManager;
 using Xunit;
 
 namespace SRTimestampLib.Tests
@@ -9,33 +9,28 @@ namespace SRTimestampLib.Tests
     [Collection("FileUtils")]
     public sealed class CliArgumentTests
     {
-        [Fact]
-        public void NormalizeArguments_MovesLeadingDirectoryAfterCommand()
+        [Theory]
+        [InlineData("42", 42, 42)]
+        [InlineData("100-500", 100, 500)]
+        [InlineData("100-", 100, null)]
+        [InlineData("-500", 1, 500)]
+        public void IdRange_ParsesSingleRangesAndOpenEnds(string text, int start, int? end)
         {
-            string[] result = Program.NormalizeArguments(
-                new[] { @"C:\SynthRidersUC", "download", "--last-month" });
-
-            Assert.Equal(
-                new[] { "download", @"C:\SynthRidersUC", "--last-month" },
-                result);
+            Assert.True(IdRange.TryParse(text, out int parsedStart, out int? parsedEnd));
+            Assert.Equal(start, parsedStart);
+            Assert.Equal(end, parsedEnd);
         }
 
-        [Fact]
-        public void NormalizeArguments_LeavesDocumentedOrderUnchanged()
+        [Theory]
+        [InlineData("")]
+        [InlineData("0")]
+        [InlineData("500-100")]
+        [InlineData("abc")]
+        [InlineData("1-abc")]
+        public void IdRange_RejectsInvalidRanges(string text)
         {
-            string[] arguments = { "download", @"C:\SynthRidersUC", "--last-month" };
-
-            Assert.Same(arguments, Program.NormalizeArguments(arguments));
+            Assert.False(IdRange.TryParse(text, out _, out _));
         }
-
-        [Fact]
-        public void NormalizeArguments_LeavesUnknownSingleArgumentUnchanged()
-        {
-            string[] arguments = { "not-a-command" };
-
-            Assert.Same(arguments, Program.NormalizeArguments(arguments));
-        }
-
 
         [Fact]
         public void ContentRootResolver_FindsModernRootsAndAcceptsCustomSongs()
@@ -61,38 +56,6 @@ namespace SRTimestampLib.Tests
             {
                 Directory.Delete(parent, recursive: true);
             }
-        }
-
-        [Fact]
-        public void ApplyLeadingLibraryRoot_RemovesADirectoryAndSelectsTheModernRoot()
-        {
-            string parent = Path.Combine(
-                Path.GetTempPath(),
-                "srtimestamp-cli-" + Guid.NewGuid().ToString("N"));
-            string contentRoot = Path.Combine(parent, "SynthRidersUC");
-            Directory.CreateDirectory(Path.Combine(contentRoot, "CustomSongs"));
-            string original = FileUtils.OverrideSynthCustomContentDir;
-            try
-            {
-                string[] result = Program.ApplyLeadingLibraryRoot(
-                    new[] { parent, "cdn", "--install" });
-
-                Assert.Equal(new[] { "cdn", "--install" }, result);
-                Assert.Equal(contentRoot, FileUtils.OverrideSynthCustomContentDir);
-            }
-            finally
-            {
-                FileUtils.OverrideSynthCustomContentDir = original;
-                Directory.Delete(parent, recursive: true);
-            }
-        }
-
-        [Fact]
-        public void ApplyLeadingLibraryRoot_LeavesANonDirectoryUnchanged()
-        {
-            string[] arguments = { "not-a-directory", "cdn", "--install" };
-
-            Assert.Same(arguments, Program.ApplyLeadingLibraryRoot(arguments));
         }
     }
 }

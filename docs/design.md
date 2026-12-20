@@ -13,7 +13,7 @@ live in `docs/testing.md`.
 | ID | Decision | Status |
 | --- | --- | --- |
 | D01 | Product is SynthRiderzManager; primary executable is `srm` | Fixed |
-| D02 | Legacy executables remain supported aliases | Fixed |
+| D02 | No command or flag aliases | Fixed |
 | D03 | One shared core with thin platform adapters | Fixed |
 | D04 | Releases are self-contained for five runtime identifiers | Fixed |
 | D05 | Version lives only in `Directory.Build.props` | Fixed |
@@ -93,7 +93,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | Decision | Capability | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
 | D01 | Product name and `srm` CLI | Implemented | `srm/Program.cs`, `CliFunctionalTests` |
-| D02 | Legacy executable aliases | Implemented | Five packaged executables, `docs/release.md` |
+| D02 | No command or flag aliases | Implemented | `srm` help and `CliFunctionalTests`; standalone executables remain separate builds |
 | D03 | One shared core | Implemented desktop; Quest adapter deferred | `SRTimestampLib`, `SRCustomLib`, `srm`; Quest adapter not started |
 | D04 | Five self-contained archives | Implemented | `scripts/Publish-Release.ps1`, package CI |
 | D05 | Version only in `Directory.Build.props` | Implemented | Build and release scripts read it |
@@ -126,7 +126,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D32 | Manager databases use `.sqlite` with normalized tables | Implemented desktop; Quest adapter deferred | `library.sqlite` and `api-cache.sqlite` use typed tables, keys, and indexes; old JSON state rows migrate on load |
 | D33 | Timestamp capability belongs to the root | Implemented | `ContentRootProbe`, `ContentRootState`, D56 |
 | D34 | Per-file timestamp state | Implemented | `TimestampState`, timestamp tests |
-| D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `SRDownloadAll` updates only newly added files unless `--update-existing-timestamps` |
+| D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `SRDownloadAll` updates only newly added files unless `--refresh-timestamps` |
 | D36 | In-game content refresh is required | Implemented | Downloads print the required completion notice; the in-game refresh remains a documented manual player action |
 | D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SQLite transactions, SynthDB guard |
 | D38 | Desktop API cache and library DB are separate | Implemented | `ApiCache`, per-library `LocalDatabase` |
@@ -156,7 +156,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D62 | Timestamp provenance, metadata snapshots, and version history | Implemented | `TimestampState`, `ContentMetadataSnapshot`, `map_versions`, `srm report` |
 | D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
 | D64 | CDN archive mirror | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `srm cdn`, `CdnArchiveTests` |
-| D65 | CDN live-library install | Implemented | `CdnMapStatusProvider`, `CdnRepositoryInstaller`, `srm cdn --install`, `CdnRepositoryInstallerTests` |
+| D65 | CDN live-library install | Implemented | `CdnMapStatusProvider`, `CdnRepositoryInstaller`, `srm cdn install`, `CdnRepositoryInstallerTests` |
 
 ## 1. Product and CLI
 
@@ -165,21 +165,26 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 The product is **SynthRiderzManager**. The primary executable is **`srm`** with:
 
 ```text
-srm download [options]
-srm cdn --install [options]
-srm cdn --output <directory> [options]
+srm download [directory] [options]
+srm cdn install [directory] [options]
+srm cdn mirror <directory> [options]
+srm content recheck <type>:<id> [directory]
 srm fix [directory]
 srm gen
 srm fake-times [directory]
+srm policy [command]
+srm report <type>:<id>
+srm report mapper [selector]
+srm report summary [directory]
 srm --version
 srm --help
 ```
 
-### D02 — Legacy aliases
+### D02 — No command or flag aliases
 
-`SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileGen`, and
-`SRTimestampFixerFakeTimes` remain available with their original arguments. They are
-adapters over the same core, not separate implementations.
+The CLI has one name for each command and option. There are no legacy command aliases,
+no flag aliases, no directory-before-command order, and no `/?` help alias. Standalone
+executables remain separate builds, but `srm` is the supported interface.
 
 ### D03 — One shared core
 
@@ -189,7 +194,7 @@ The intended layering is:
   SynthDB access.
 - `SRCustomLib`: Synthriderz API and CDN listing access, download managers, metadata,
   magnet links, torrents, and map repositories.
-- `srm` and the legacy executables: entry-point adapters.
+- `srm` and the standalone timestamp executables: entry-point adapters.
 - `tests/SRTimestampLib.Tests`: the shared test project.
 
 Platform-specific code belongs behind interfaces. Avoid duplicating product logic in a
@@ -427,7 +432,7 @@ removed_at_utc = ...
 Never check it again automatically. Require an explicit override:
 
 ```text
-srm content recheck --type map --content-id 342
+srm content recheck map:342
 srm download --recheck-removed ...
 ```
 
@@ -474,14 +479,13 @@ instead of silently allowing or rejecting the map.
 Brute-force modes exist for every content type:
 
 ```text
---all-beatmaps
---all-stages
---all-avatars
---all-playlists
---all-content
+--scan-all
+--ids <start>[-<end>]
+--all
 ```
 
-`--all-beatmaps` includes published, unpublished, and draft maps. Brute force bypasses
+`--scan-all` and `--ids` scan map IDs. `--all` is the content-download brute-force mode.
+`--include-drafts` and `--include-unpublished` widen a map scan. Brute force bypasses
 download policy but still enforces integrity and safety:
 
 - valid archive/file;
@@ -497,7 +501,7 @@ Would have failed policy: map 999: uploader blocked (user 4958)
 Would have failed policy: map 123: below minimum rating
 ```
 
-This is implemented for `--all-beatmaps` and for the content `--all` modes. Normal map
+This is implemented for `--scan-all` and for the content `--all` modes. Normal map
 and content downloads apply the same evaluator and skip with `Skipped by policy: ...`
 reasons.
 
@@ -839,7 +843,7 @@ when `DryRun` is set, or while SynthRiders is running. A successful write record
 `SynthDbTable`, `SynthDbColumn`, and `SynthDbKey` on the content file's `TimestampState`.
 
 Avatars and playlists have no approved SynthDB table. Their timestamps stay in the local
-content-file record and are reported without a SynthDB target. `--update-existing-timestamps`
+content-file record and are reported without a SynthDB target. `--refresh-timestamps`
 refreshes installed content files and then writes the stage rows.
 
 ### D64 — CDN archive downloads
@@ -852,16 +856,15 @@ published-map filter; mirror mode still writes only the archive tree.
 
 The command keeps the highest `MapVersionHelper.GetVersionNumber` per map ID by default,
 with the listing's `LastModified` and filename as tie-breakers. `--all-versions` keeps every
-listed `.synth` object, including superseded versions; `--latest-only` remains a
-compatibility alias for the default. Files preserve the bucket layout:
+listed `.synth` object, including superseded versions. Files preserve the bucket layout:
 
 ```text
 <output>/beatmaps/<map-id>/<filename>
 ```
 
-`--start-id` and `--end-id` restrict the range. `--dry-run` reports map, file, and byte
-totals without writing. `--include-drafts` and `--include-unpublished` widen the API
-selection in both modes.
+`--ids <start>[-<end>]` restricts the range. `--dry-run` reports map, file, and byte totals
+without writing. `--include-drafts` and `--include-unpublished` widen the API selection in
+both modes.
 
 Downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
 match the downloaded length before the file moves into place. `--verify-etag` also checks
@@ -874,7 +877,7 @@ installed content.
 
 ### D65 — CDN install into the live library
 
-`srm cdn --install` connects the CDN listing to the live library. By default it selects
+`srm cdn install` connects the CDN listing to the live library. By default it selects
 published maps only and keeps the highest version per map. `--include-drafts` and
 `--include-unpublished` widen the API selection; `--all-versions` keeps every stored
 version. Removed maps remain eligible so stale library entries can be cleaned up.
@@ -899,7 +902,7 @@ The current version is the API `filename` when it matches a CDN object; otherwis
 highest `vN` version, with `LastModified` and filename as tie-breakers. With the default
 latest-version selection, only that current file is considered for each included map.
 
-`download --all-beatmaps` uses the same publication defaults. `--include-drafts` and
+`download --scan-all` uses the same publication defaults. `--include-drafts` and
 `--include-unpublished` widen the ID walk, and `--all-versions` reuses this installer for
 the scanned ID range to add older CDN versions.
 
@@ -1012,7 +1015,7 @@ Normal downloads must not bulk-rewrite all timestamps. Update SynthDB only when:
 Do not decide correctness from filenames. Use content identity, file identity, hashes, and
 recorded timestamps.
 
-`--update-existing-timestamps` is the explicit bulk operation for checking and correcting
+`--refresh-timestamps` is the explicit bulk operation for checking and correcting
 existing files. For stages, avatars, and playlists it refreshes installed
 `ContentFileRecord` timestamps and rewrites `StagesCache.date_created` when the row exists.
 
@@ -1413,7 +1416,7 @@ branch was removed during the 1.9.0 review.
 
 - One archive per runtime identifier:
   `SynthRiderzManager-<rid>_v<version with underscores>.zip`.
-- Each archive contains `srm`, all four legacy executables, and
+- Each archive contains `srm`, the four standalone timestamp executables, and
   `sr_timestamp_mapping.json`.
 - Executables are platform-named, for example `srm-linux-x64`.
 - `.pdb` files are excluded.
@@ -1502,8 +1505,7 @@ srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
 The type comes from `ContentApiSource`, so stages, avatars, and playlists use their
 bare-array endpoints. Maps stay on the paged map path and keep their policy rules.
 
-- Published items are downloaded by default. `--all`, `--all-stages`, `--all-avatars`,
-  and `--all-playlists` include unpublished items.
+- Published items are downloaded by default. `--all` includes unpublished items.
 - Files go to `CustomStages`, `CustomAvatars` (or legacy `Avatars`), and
   `CustomPlaylists`.
 - A response filename or item filename is reduced to a safe basename. Only known
@@ -1517,7 +1519,7 @@ bare-array endpoints. Maps stay on the paged map path and keep their policy rule
 - Stage timestamps are written to `StagesCache.date_created` by matching
   `file_name`. Avatars and playlists have no approved SynthDB table, so their timestamps
   remain in the local content-file record and report as tracked-only.
-- `--update-existing-timestamps` refreshes installed content files without downloading
+- `--refresh-timestamps` refreshes installed content files without downloading
   them again.
 - `download` is the single download verb. The `content` namespace is used for
   `srm content recheck`, not for downloads.
@@ -1537,7 +1539,7 @@ categories separately:
   was never published.
 - Unconfirmed beatmaps: a previously published map is cached as unpublished, but there is
   no confirmed-available or confirmed-missing entry. Rechecking availability, such as with
-  `download --summary --force` or `report availability --force`, resolves these to
+  `download --reconcile --refresh` or `report summary --refresh`, resolves these to
   unpublished or removed.
 - Availability not checked: a map has Z metadata or a site identifier but no cached
   publication status and no confirmed availability or removal. These maps are listed
@@ -1550,10 +1552,10 @@ categories separately:
 - Maps never available on the site: no Z metadata, cached site status, confirmed
   availability, or tombstone.
 
-Without `--force`, the report uses cached availability and tombstones and does not make
-network requests. `--force` rechecks every current map ID, including files that are not in
+Without `--refresh`, the report uses cached availability and tombstones and does not make
+network requests. `--refresh` rechecks every current map ID, including files that are not in
 the local database, and updates the availability cache before reporting. `--only` selects
-categories and `--hide`/`--exclude` suppresses them; both accept comma-separated names and
+categories and ``--exclude` suppresses them; both accept comma-separated names and
 may be repeated. The category keys are `removed`, `unpublished`, `unconfirmed`,
 `unchecked`, `unpublished-drafts`, `drafts-with-published`, `private-drafts`, and
 `never-on-site`; `all` selects every category. Archived folders are not scanned. A file

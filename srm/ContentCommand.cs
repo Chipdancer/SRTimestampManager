@@ -62,11 +62,7 @@ internal static class ContentCommand
                 }
                 typeText = arg["--type=".Length..];
             }
-            else if (arg.Equals("--all", StringComparison.OrdinalIgnoreCase) ||
-                     arg.Equals("--all-content", StringComparison.OrdinalIgnoreCase) ||
-                     arg.Equals("--all-stages", StringComparison.OrdinalIgnoreCase) ||
-                     arg.Equals("--all-avatars", StringComparison.OrdinalIgnoreCase) ||
-                     arg.Equals("--all-playlists", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--all", StringComparison.OrdinalIgnoreCase))
             {
                 includeUnpublished = true;
                 bypassPolicy = true;
@@ -88,7 +84,7 @@ internal static class ContentCommand
             {
                 recheckRemoved = true;
             }
-            else if (arg.Equals("--update-existing-timestamps", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--refresh-timestamps", StringComparison.OrdinalIgnoreCase))
             {
                 updateExistingTimestamps = true;
             }
@@ -199,31 +195,13 @@ internal static class ContentCommand
             return 0;
         }
 
-        string? typeText = null;
-        int contentId = 0;
+        string? contentKey = null;
         string? synthDir = null;
         bool verbose = false;
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
-            if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
-            {
-                if (typeText != null || i + 1 >= args.Length)
-                {
-                    return InvalidRecheckArguments();
-                }
-                typeText = args[++i];
-            }
-            else if (arg.Equals("--content-id", StringComparison.OrdinalIgnoreCase) ||
-                     arg.Equals("--id", StringComparison.OrdinalIgnoreCase))
-            {
-                if (contentId != 0 || i + 1 >= args.Length ||
-                    !int.TryParse(args[++i], out contentId) || contentId <= 0)
-                {
-                    return InvalidRecheckArguments();
-                }
-            }
-            else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
+            if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
             {
                 verbose = true;
             }
@@ -231,14 +209,18 @@ internal static class ContentCommand
             {
                 return InvalidRecheckArguments();
             }
+            else if (contentKey == null)
+            {
+                contentKey = arg;
+            }
             else
             {
                 synthDir = arg;
             }
         }
 
-        if (typeText == null || contentId <= 0 ||
-            !TryParseContentType(typeText, out ContentType contentType))
+        if (contentKey == null ||
+            !DownloadPolicy.TryParseContentKey(contentKey, out ContentType contentType, out int contentId))
         {
             return InvalidRecheckArguments();
         }
@@ -305,7 +287,7 @@ internal static class ContentCommand
 
     private static void PrintRecheckHelp()
     {
-        Console.WriteLine("Usage: srm content recheck --type <map|stage|avatar|playlist> --content-id <id> [directory]");
+        Console.WriteLine("Usage: srm content recheck <map|stage|avatar|playlist>:<id> [directory] [--verbose]");
         Console.WriteLine();
         Console.WriteLine("Clears a confirmed-removed tombstone and checks the item again.");
         Console.WriteLine("Maps are probed immediately; other content types are checked by the next download.");
@@ -314,10 +296,7 @@ internal static class ContentCommand
     internal static bool IsContentRequest(string[] args) =>
         args.Any(arg =>
             arg.Equals("--type", StringComparison.OrdinalIgnoreCase) ||
-            arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("--all-stages", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("--all-avatars", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("--all-playlists", StringComparison.OrdinalIgnoreCase));
+            arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase));
 
     private static bool TryParseContentType(string value, out ContentType contentType)
     {
@@ -343,9 +322,7 @@ internal static class ContentCommand
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("/?", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("help", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
     private static void PrintHelp()
     {
@@ -356,7 +333,7 @@ internal static class ContentCommand
         Console.WriteLine("  srm download --type <stage|avatar|playlist> --help");
         Console.WriteLine();
         Console.WriteLine("Options");
-        Console.WriteLine("  --all, --all-stages, --all-avatars, --all-playlists");
+        Console.WriteLine("  --all");
         Console.WriteLine("      Include unpublished items and bypass policy. The default downloads published items only.");
         Console.WriteLine("  --dry-run");
         Console.WriteLine("      List what would be downloaded without writing files.");
@@ -366,7 +343,7 @@ internal static class ContentCommand
         Console.WriteLine("      Bypass policy for this run and record why.");
         Console.WriteLine("  --recheck-removed");
         Console.WriteLine("      Check items that were previously confirmed removed.");
-        Console.WriteLine("  --update-existing-timestamps");
+        Console.WriteLine("  --refresh-timestamps");
         Console.WriteLine("      Refresh filesystem and SynthDB timestamps for installed content.");
         Console.WriteLine("  --verbose");
         Console.WriteLine("      Show request and file details.");
@@ -377,6 +354,6 @@ internal static class ContentCommand
         Console.WriteLine();
         Console.WriteLine("Content goes to CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
         Console.WriteLine("Downloads are staged in a partial file and moved into place only after they complete.");
-        Console.WriteLine("Use 'srm content recheck' to clear a tombstone without downloading.");
+        Console.WriteLine("Use 'srm content recheck <type>:<id>' to clear a tombstone without downloading.");
     }
 }

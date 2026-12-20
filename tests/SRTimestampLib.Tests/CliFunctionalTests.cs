@@ -66,7 +66,7 @@ namespace SRTimestampLib.Tests
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "download" }));
             Assert.Contains("srm download", capture.Out);
-            Assert.Contains("Download selection", capture.Out);
+            Assert.Contains("Map selection", capture.Out);
             Assert.Contains("--include-drafts", capture.Out);
             Assert.Contains("--include-unpublished", capture.Out);
             Assert.Contains("--all-versions", capture.Out);
@@ -92,37 +92,6 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Unknown command", capture.Error);
         }
 
-        [Fact]
-        public async Task Srm_NormalizesADirectoryBeforeTheCommand()
-        {
-            using var capture = new ConsoleCapture();
-
-            int exitCode = await Program.RunAsync(new[] { _contentRoot, "download", "--help" });
-
-            Assert.Equal(0, exitCode);
-            Assert.Contains("Download selection", capture.Out);
-        }
-
-        [Fact]
-        public async Task Srm_DirectoryBeforeGlobalOptionsShowsHelpOrVersion()
-        {
-            using var capture = new ConsoleCapture();
-
-            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "--help" }));
-            Assert.Contains("Usage", capture.Out);
-            Assert.Contains("report summary", capture.Out);
-            Assert.DoesNotContain("Unknown command", capture.Error);
-
-            capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "-h" }));
-            Assert.Contains("Usage", capture.Out);
-
-            capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "--version" }));
-            Assert.Contains("SynthRiderzManager", capture.Out);
-            Assert.DoesNotContain("Unknown command", capture.Error);
-        }
-
 
 
         [Fact]
@@ -132,42 +101,38 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { "cdn", "--help" }));
             Assert.Contains("srm cdn", capture.Out);
-            Assert.Contains("--latest-only", capture.Out);
+            Assert.Contains("cdn install", capture.Out);
+            Assert.Contains("cdn mirror", capture.Out);
             Assert.Contains("--all-versions", capture.Out);
             Assert.Contains("--include-drafts", capture.Out);
             Assert.Contains("--include-unpublished", capture.Out);
-            Assert.Contains("--install", capture.Out);
             Assert.Contains("beatmaps/<id>/<filename>", capture.Out);
 
             capture.Clear();
-            Assert.Equal(2, await Program.RunAsync(new[] { "cdn" }));
-            Assert.Contains("Invalid arguments", capture.Error);
+            Assert.Equal(0, await Program.RunAsync(new[] { "cdn" }));
+            Assert.Contains("srm cdn", capture.Out);
 
             capture.Clear();
-            Assert.Equal(2, await Program.RunAsync(new[] { "cdn", "--output", _directory, "--end-id", "2", "--start-id", "3" }));
-            Assert.Contains("Invalid arguments", capture.Error);
-
-            capture.Clear();
-            Assert.Equal(2, await Program.RunAsync(new[] { "cdn", "--install", "--output", _directory }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "cdn", "mirror" }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[]
             {
-                "cdn", "--install", "--library", Path.Combine(_directory, "missing"),
+                "cdn", "mirror", _directory, "--ids", "3-2",
             }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[]
             {
-                "cdn", "--output", _directory, "--latest-only", "--all-versions",
+                "cdn", "install", Path.Combine(_directory, "missing"),
             }));
             Assert.Contains("Invalid arguments", capture.Error);
         }
 
         [Fact]
-        public async Task Srm_DownloadRejectsOptInFlagsWithoutAllBeatmaps()
+        public async Task Srm_DownloadRejectsScanOnlyFlagsWithoutScanAll()
         {
             using var capture = new ConsoleCapture();
 
@@ -181,9 +146,40 @@ namespace SRTimestampLib.Tests
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[]
             {
-                "download", "--all-beatmaps", "--include-drafts", "--ignore-drafts",
+                "download", "--scan-all", "--since", "week",
             }));
             Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "download", "--scan-all", "--duplicate-drafts", "keep",
+            }));
+            Assert.Contains("Invalid arguments", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_DownloadValidatesSinceAndIdRanges()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--since", "nope" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--ids", "10-5" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--ids", "0" }));
+            Assert.Contains("Invalid arguments", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "download", "--scan-all", "--duplicate-drafts", "archive", "--help",
+            }));
+            Assert.Contains("--duplicate-drafts", capture.Out);
         }
 
         [Fact]
@@ -199,7 +195,7 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
             Assert.Equal(0, await Program.RunAsync(new[]
             {
-                "content", "recheck", "--type", "stage", "--content-id", "5",
+                "content", "recheck", "stage:5",
             }));
 
             Assert.Contains("Cleared removed tombstone for Stage:5", capture.Out);
@@ -366,7 +362,7 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
             Assert.Equal(2, await Program.RunAsync(new[]
             {
-                "content", "recheck", "--type", "stage",
+                "content", "recheck", "stage",
             }));
             Assert.Contains("Usage: srm content recheck", capture.Out);
 
@@ -382,7 +378,7 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { "download", "--type", "stage", "--help" }));
             Assert.Contains("srm download", capture.Out);
-            Assert.Contains("--update-existing-timestamps", capture.Out);
+            Assert.Contains("--refresh-timestamps", capture.Out);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type" }));
@@ -458,8 +454,8 @@ namespace SRTimestampLib.Tests
                 "--min-downloads", "100",
                 "--min-rating", "0.5",
                 "--max-downvote-ratio", "25",
-                "--require-star-mapper",
-                "--require-hot-mapper",
+                "--require-star-mapper", "true",
+                "--require-hot-mapper", "true",
             }));
             Assert.Contains("Policy thresholds updated.", capture.Out);
 
@@ -478,7 +474,8 @@ namespace SRTimestampLib.Tests
             {
                 "policy", "set",
                 "--min-upvotes", "none",
-                "--clear-mapper-requirements",
+                "--require-star-mapper", "false",
+                "--require-hot-mapper", "false",
             }));
             Assert.Contains("Policy thresholds updated.", capture.Out);
 
@@ -605,7 +602,7 @@ namespace SRTimestampLib.Tests
             Assert.Contains("no cached vote history", capture.Out);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "report", "stage", "17" }));
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "stage:17" }));
             Assert.Contains("stage:17", capture.Out);
 
             capture.Clear();
@@ -686,18 +683,18 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
 
             await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--help" });
-            Assert.Contains("Download selection", capture.Out);
+            Assert.Contains("Map selection", capture.Out);
 
             capture.Clear();
-            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--summary", "--all-beatmaps" });
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--reconcile", "--scan-all" });
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
-            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--force" });
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--refresh" });
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
-            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--start-id", "5", "--end-id", "4" });
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--ids", "5-4" });
             Assert.Contains("Invalid arguments.", capture.Error);
         }
 
@@ -707,7 +704,7 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
 
             await SRDownloadAll.SRDownloadAll.RunAsync(
-                new[] { Path.Combine(_directory, "missing"), "--last-month" });
+                new[] { Path.Combine(_directory, "missing"), "--since", "month" });
 
             Assert.Contains("doesn't exist", capture.Error);
         }
@@ -717,7 +714,7 @@ namespace SRTimestampLib.Tests
         {
             using var capture = new ConsoleCapture();
 
-            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--summary", "--dry-run" });
+            await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--reconcile", "--dry-run" });
 
             Assert.Contains("Dry run", capture.Out);
             Assert.DoesNotContain("Unhandled exception", capture.Error);
@@ -729,7 +726,7 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
 
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--help" });
-            Assert.Contains("SRTimestampFixer", capture.Out);
+            Assert.Contains("srm fix", capture.Out);
 
             capture.Clear();
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--unknown" });
@@ -746,7 +743,7 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
 
             await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(new[] { "--help" });
-            Assert.Contains("SRTimestampFixerFakeTimes", capture.Out);
+            Assert.Contains("srm fake-times", capture.Out);
 
             capture.Clear();
             await SRTimestampFixerFakeTimes.SRTimestampFixerFakeTimes.RunAsync(new[] { "--unknown" });
@@ -951,7 +948,7 @@ namespace SRTimestampLib.Tests
             using var capture = new ConsoleCapture();
 
             await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(new[] { "--help" });
-            Assert.Contains("SRTimestampFileGen", capture.Out);
+            Assert.Contains("srm gen", capture.Out);
 
             capture.Clear();
             await SRTimestampFileGenerator.SRTimestampFileGenerator.RunAsync(new[] { "unexpected" });
@@ -1120,7 +1117,7 @@ namespace SRTimestampLib.Tests
             Assert.Equal(
                 0,
                 await Program.RunAsync(
-                    new[] { "report", "summary", "--hide", "removed", "--exclude", "unchecked" }));
+                    new[] { "report", "summary", "--exclude", "removed,unchecked" }));
             Assert.DoesNotContain("Beatmaps no longer available on the site", capture.Out);
             Assert.DoesNotContain("Availability not checked", capture.Out);
             Assert.Contains("Unpublished beatmaps: 2", capture.Out);
@@ -1130,7 +1127,7 @@ namespace SRTimestampLib.Tests
             Assert.Equal(
                 0,
                 await Program.RunAsync(
-                    new[] { "report", "summary", "--only=removed", "--hide=removed" }));
+                    new[] { "report", "summary", "--only=removed", "--exclude=removed" }));
             Assert.Contains("Scanned 14 current beatmap(s).", capture.Out);
             Assert.Contains("No availability categories selected.", capture.Out);
 
@@ -1145,7 +1142,7 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));
             Assert.Contains("Usage: srm report summary", capture.Out);
             Assert.Contains("--only", capture.Out);
-            Assert.Contains("--hide", capture.Out);
+            Assert.Contains("--exclude", capture.Out);
         }
 
         private static void WriteZipEntry(

@@ -70,16 +70,14 @@ namespace SRTimestampFixer
 
         private static bool IsHelpOption(string arg) =>
             arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-            arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+            arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
         private static void PrintHelp()
         {
             Console.WriteLine("srm fix - apply saved timestamp corrections to local custom songs.");
             Console.WriteLine();
             Console.WriteLine("Usage: srm fix [SynthRidersUC-directory] [--synth-password <value>|--synth-password-file <path>]");
-            Console.WriteLine("       SRTimestampFixer [SynthRidersUC-directory]   # legacy alias");
-            Console.WriteLine("       srm fix --help | -h | /?");
+            Console.WriteLine("       srm fix --help | -h");
             Console.WriteLine();
             Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
             Console.WriteLine("The tool updates .synth file timestamps and the Synth Riders database.");

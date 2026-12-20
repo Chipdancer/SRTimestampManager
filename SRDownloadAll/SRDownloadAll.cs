@@ -12,7 +12,7 @@ namespace SRDownloadAll;
 public class SRDownloadAll
 {
     private static readonly Regex HelpTokenRegex =
-        new(@"--[A-Za-z0-9-]+|-h|/\?|<[^>]+>|\[(?:SynthRidersUC-directory|options)\]", RegexOptions.Compiled);
+        new(@"--[A-Za-z0-9-]+|-h|<[^>]+>|\[(?:directory|options)\]", RegexOptions.Compiled);
 
     static async Task Main(string[] args) => await RunAsync(args);
 
@@ -31,27 +31,26 @@ public class SRDownloadAll
             return;
         }
 
-        bool downloadAllBeatmaps = false;
-        bool ignoreDrafts = false;
+        bool scanAll = false;
         bool includeDrafts = false;
         bool includeUnpublished = false;
         bool allVersions = false;
         bool archiveDuplicateDrafts = true;
-        bool archiveOptionSpecified = false;
-        bool forceProbe = false;
+        bool duplicateDraftsSpecified = false;
+        bool retryMissing = false;
         bool recheckRemoved = false;
-        bool forceSummaryRefresh = false;
+        bool reconcile = false;
+        bool reconcileRefresh = false;
         bool skipBeatSaberConvert = false;
         bool skipAutomapper = false;
-        bool hasStartId = false;
-        bool hasEndId = false;
-        bool summary = false;
+        bool idsSpecified = false;
         bool dryRun = false;
-        bool updateExistingTimestamps = false;
+        bool refreshTimestamps = false;
         bool verbose = false;
-        string? publishedMapPeriod = null;
+        PublishedMapPeriod since = PublishedMapPeriod.Incremental;
+        bool sinceSpecified = false;
         int startId = 1;
-        int endId = 0;
+        int? endId = null;
         string? synthDir = null;
         bool invalidArguments = false;
         var policyOptions = new DownloadPolicyOptions();
@@ -59,13 +58,20 @@ public class SRDownloadAll
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
-            if (arg.Equals("--all-beatmaps", StringComparison.OrdinalIgnoreCase))
+            if (arg.Equals("--scan-all", StringComparison.OrdinalIgnoreCase))
             {
-                downloadAllBeatmaps = true;
+                scanAll = true;
             }
-            else if (arg.Equals("--ignore-drafts", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--ids", StringComparison.OrdinalIgnoreCase))
             {
-                ignoreDrafts = true;
+                if (idsSpecified || i + 1 >= args.Length ||
+                    !IdRange.TryParse(args[++i], out startId, out endId))
+                {
+                    invalidArguments = true;
+                    break;
+                }
+                idsSpecified = true;
+                scanAll = true;
             }
             else if (arg.Equals("--include-drafts", StringComparison.OrdinalIgnoreCase))
             {
@@ -79,27 +85,44 @@ public class SRDownloadAll
             {
                 allVersions = true;
             }
-            else if (arg.Equals("--archive-duplicate-drafts", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--duplicate-drafts", StringComparison.OrdinalIgnoreCase))
             {
-                archiveDuplicateDrafts = true;
-                archiveOptionSpecified = true;
+                if (duplicateDraftsSpecified || i + 1 >= args.Length)
+                {
+                    invalidArguments = true;
+                    break;
+                }
+                string value = args[++i];
+                if (value.Equals("archive", StringComparison.OrdinalIgnoreCase))
+                {
+                    archiveDuplicateDrafts = true;
+                }
+                else if (value.Equals("delete", StringComparison.OrdinalIgnoreCase))
+                {
+                    archiveDuplicateDrafts = false;
+                }
+                else
+                {
+                    invalidArguments = true;
+                    break;
+                }
+                duplicateDraftsSpecified = true;
             }
-            else if (arg.Equals("--delete-duplicate-drafts", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--retry-missing", StringComparison.OrdinalIgnoreCase))
             {
-                archiveDuplicateDrafts = false;
-                archiveOptionSpecified = true;
-            }
-            else if (arg.Equals("--force-probe", StringComparison.OrdinalIgnoreCase))
-            {
-                forceProbe = true;
+                retryMissing = true;
             }
             else if (arg.Equals("--recheck-removed", StringComparison.OrdinalIgnoreCase))
             {
                 recheckRemoved = true;
             }
-            else if (arg.Equals("--force", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--reconcile", StringComparison.OrdinalIgnoreCase))
             {
-                forceSummaryRefresh = true;
+                reconcile = true;
+            }
+            else if (arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
+            {
+                reconcileRefresh = true;
             }
             else if (arg.Equals("--skip-converts", StringComparison.OrdinalIgnoreCase))
             {
@@ -109,17 +132,13 @@ public class SRDownloadAll
             {
                 skipAutomapper = true;
             }
-            else if (arg.Equals("--summary", StringComparison.OrdinalIgnoreCase))
-            {
-                summary = true;
-            }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
                 dryRun = true;
             }
-            else if (arg.Equals("--update-existing-timestamps", StringComparison.OrdinalIgnoreCase))
+            else if (arg.Equals("--refresh-timestamps", StringComparison.OrdinalIgnoreCase))
             {
-                updateExistingTimestamps = true;
+                refreshTimestamps = true;
             }
             else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
             {
@@ -134,32 +153,15 @@ public class SRDownloadAll
                     break;
                 }
             }
-            else if (IsPublishedMapPeriodOption(arg))
+            else if (arg.Equals("--since", StringComparison.OrdinalIgnoreCase))
             {
-                if (publishedMapPeriod != null)
+                if (sinceSpecified || i + 1 >= args.Length ||
+                    !TryParseSince(args[++i], out since))
                 {
                     invalidArguments = true;
                     break;
                 }
-                publishedMapPeriod = arg.ToLowerInvariant();
-            }
-            else if (arg.Equals("--start-id", StringComparison.OrdinalIgnoreCase))
-            {
-                if (hasStartId || i + 1 >= args.Length || !int.TryParse(args[++i], out startId) || startId < 1)
-                {
-                    invalidArguments = true;
-                    break;
-                }
-                hasStartId = true;
-            }
-            else if (arg.Equals("--end-id", StringComparison.OrdinalIgnoreCase))
-            {
-                if (hasEndId || i + 1 >= args.Length || !int.TryParse(args[++i], out endId) || endId < 1)
-                {
-                    invalidArguments = true;
-                    break;
-                }
-                hasEndId = true;
+                sinceSpecified = true;
             }
             else if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
             {
@@ -173,21 +175,16 @@ public class SRDownloadAll
         }
 
         if (invalidArguments ||
-            ((hasStartId || hasEndId || ignoreDrafts || includeDrafts || includeUnpublished ||
-              allVersions || archiveOptionSpecified || forceProbe || recheckRemoved) &&
-             !downloadAllBeatmaps) ||
-            (includeDrafts && ignoreDrafts) ||
-            (hasStartId && hasEndId && endId < startId) ||
-            (forceSummaryRefresh && !summary) ||
-            (publishedMapPeriod != null && downloadAllBeatmaps) ||
+            (scanAll && sinceSpecified) ||
+            ((includeDrafts || includeUnpublished || allVersions || duplicateDraftsSpecified ||
+              retryMissing || recheckRemoved) && !scanAll) ||
+            (reconcileRefresh && !reconcile) ||
             !DownloadPolicyArguments.IsValid(policyOptions) ||
-            (summary && policyOptions.HasOverrides) ||
-            (summary && (downloadAllBeatmaps || ignoreDrafts || includeDrafts || includeUnpublished ||
-                         allVersions || archiveOptionSpecified || forceProbe || skipBeatSaberConvert ||
-                         skipAutomapper || hasStartId || hasEndId || recheckRemoved ||
-                         publishedMapPeriod != null || updateExistingTimestamps)) ||
-            (args.Contains("--archive-duplicate-drafts", StringComparer.OrdinalIgnoreCase) &&
-             args.Contains("--delete-duplicate-drafts", StringComparer.OrdinalIgnoreCase)))
+            (reconcile && policyOptions.HasOverrides) ||
+            (reconcile && (scanAll || sinceSpecified || includeDrafts || includeUnpublished ||
+                           allVersions || duplicateDraftsSpecified || retryMissing ||
+                           skipBeatSaberConvert || skipAutomapper || recheckRemoved ||
+                           refreshTimestamps)))
         {
             WriteError("Invalid arguments.");
             PrintHelp();
@@ -199,7 +196,7 @@ public class SRDownloadAll
         // If we have an override for the synth directory, use that
         if (synthDir != null)
         {
-            if (!summary)
+            if (!reconcile)
             {
                 Debug.Log($"Override synth dir is '{synthDir}'");
             }
@@ -220,7 +217,7 @@ public class SRDownloadAll
             return;
         }
 
-        if (dryRun && !summary)
+        if (dryRun && !reconcile)
         {
             WriteWarning("Dry run: checking APIs without downloading files or changing local data.");
         }
@@ -231,16 +228,16 @@ public class SRDownloadAll
         DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
         customFileManager.DownloadPolicy = new DownloadPolicy(policyStore.Settings);
         customFileManager.DownloadPolicyOptions = policyOptions;
-        customFileManager.BypassDownloadPolicy = downloadAllBeatmaps;
+        customFileManager.BypassDownloadPolicy = scanAll;
         using var cancellation = ConsoleCancellationScope.Create();
         var cancellationToken = cancellation.Token;
 
-        if (summary)
+        if (reconcile)
         {
             await customFileManager.db.LoadExisting(logMessages: verbose);
             var unpublishedMaps = ArchiveSummary.GetUnpublishedMaps(FileUtils.CustomSongsPath);
             var missingApiMapIds = new HashSet<int>();
-            if (forceSummaryRefresh)
+            if (reconcileRefresh)
             {
                 var summaryZRepo = new DownloadManagerZ(logger, customFileManager);
                 var mapIdsToCheck = MapAvailabilityReport.GetCurrentMapIds(FileUtils.CustomSongsPath)
@@ -300,7 +297,7 @@ public class SRDownloadAll
         DownloadResult result;
         int? cdnEndId = null;
 
-        if (downloadAllBeatmaps)
+        if (scanAll)
         {
             if (!verbose)
             {
@@ -309,10 +306,9 @@ public class SRDownloadAll
             var latestPublishedBeatmapId = await zRepo.GetLatestPublishedBeatmapId(cancellationToken);
             if (latestPublishedBeatmapId.HasValue)
             {
-                int? requestedEndId = hasEndId ? endId : null;
                 int lastCandidateId = DownloadRange.GetScanEndId(
                     startId,
-                    requestedEndId,
+                    endId,
                     latestPublishedBeatmapId.Value);
                 if (startId > lastCandidateId)
                 {
@@ -335,8 +331,8 @@ public class SRDownloadAll
                         lastCandidateId,
                         latestPublishedBeatmapId.Value,
                         cancellationToken,
-                        ignoreDrafts,
-                        forceProbe,
+                        false,
+                        retryMissing,
                         recheckRemoved,
                         includeDrafts,
                         includeUnpublished);
@@ -349,13 +345,13 @@ public class SRDownloadAll
         }
         else
         {
-            DateTime cutoffTimeUtc = publishedMapPeriod switch
+            DateTime cutoffTimeUtc = since switch
             {
-                "--last-week" => DateTime.UtcNow.AddDays(-7),
-                "--last-month" => DateTime.UtcNow.AddMonths(-1),
-                "--last-3months" => DateTime.UtcNow.AddMonths(-3),
-                "--last-year" => DateTime.UtcNow.AddYears(-1),
-                "--all-time" => DateTime.UnixEpoch,
+                PublishedMapPeriod.Week => DateTime.UtcNow.AddDays(-7),
+                PublishedMapPeriod.Month => DateTime.UtcNow.AddMonths(-1),
+                PublishedMapPeriod.ThreeMonths => DateTime.UtcNow.AddMonths(-3),
+                PublishedMapPeriod.Year => DateTime.UtcNow.AddYears(-1),
+                PublishedMapPeriod.AllTime => DateTime.UnixEpoch,
                 _ => GetIncrementalCutoff(customFileManager.db.GetLastDownloadedTime())
             };
             if (!verbose)
@@ -371,7 +367,7 @@ public class SRDownloadAll
 
         List<MapZMetadata>? unpublishedMapsForMarkers = null;
         var confirmedMissingApiMapIds = new HashSet<int>();
-        if (downloadAllBeatmaps && !dryRun)
+        if (scanAll && !dryRun)
         {
             unpublishedMapsForMarkers = ArchiveSummary.GetUnpublishedMaps(FileUtils.CustomSongsPath);
             var mapIdsToCheck = customFileManager.GetDraftTrackMapIds()
@@ -396,7 +392,7 @@ public class SRDownloadAll
         await zRepo.ArchiveSupersededInstalledVersions(apiMaps);
         await zRepo.SyncUnpublishedCopies(apiMaps);
         await zRepo.SyncPrivateCopies(apiMaps);
-        if (downloadAllBeatmaps)
+        if (scanAll)
         {
             var draftDuplicates = zRepo.FindDownloadedDraftsWithPublishedMatches(apiMaps);
             foreach (var duplicate in draftDuplicates)
@@ -414,7 +410,7 @@ public class SRDownloadAll
         }
 
         string[] newlyAddedMapPaths = customFileManager.GetNewlyAddedMapPaths();
-        if (!verbose && updateExistingTimestamps)
+        if (!verbose && refreshTimestamps)
         {
             WriteInfo("Checking timestamps for installed beatmaps...");
         }
@@ -425,11 +421,11 @@ public class SRDownloadAll
         await customFileManager.UpdateSynthDBTimestamps(
             apiMaps,
             scanUnindexed: true,
-            filePathsToUpdate: updateExistingTimestamps ? null : newlyAddedMapPaths,
+            filePathsToUpdate: refreshTimestamps ? null : newlyAddedMapPaths,
             cancellationToken: cancellationToken);
         await customFileManager.UpdateSynthDBMapSongNames(
             apiMaps,
-            updateAllMaps: downloadAllBeatmaps,
+            updateAllMaps: scanAll,
             unpublishedMaps: unpublishedMapsForMarkers,
             confirmedMissingApiMapIds: confirmedMissingApiMapIds,
             cancellationToken: cancellationToken);
@@ -452,7 +448,7 @@ public class SRDownloadAll
                     LatestVersionOnly: false,
                     IncludeDrafts: includeDrafts,
                     IncludeUnpublished: includeUnpublished,
-                    StartId: hasStartId ? startId : null,
+                    StartId: startId,
                     EndId: cdnEndId,
                     MaxConcurrentDownloads: 4,
                     TimeoutSeconds: 120),
@@ -535,15 +531,42 @@ public class SRDownloadAll
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsPublishedMapPeriodOption(string arg) =>
-        arg.Equals("--last-week", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--last-month", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--last-3months", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--last-year", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("--all-time", StringComparison.OrdinalIgnoreCase);
+    private enum PublishedMapPeriod
+    {
+        Incremental,
+        Week,
+        Month,
+        ThreeMonths,
+        Year,
+        AllTime,
+    }
+
+    private static bool TryParseSince(string value, out PublishedMapPeriod period)
+    {
+        switch (value.ToLowerInvariant())
+        {
+            case "week":
+                period = PublishedMapPeriod.Week;
+                return true;
+            case "month":
+                period = PublishedMapPeriod.Month;
+                return true;
+            case "3months":
+                period = PublishedMapPeriod.ThreeMonths;
+                return true;
+            case "year":
+                period = PublishedMapPeriod.Year;
+                return true;
+            case "all":
+                period = PublishedMapPeriod.AllTime;
+                return true;
+            default:
+                period = PublishedMapPeriod.Incremental;
+                return false;
+        }
+    }
 
     private static DateTime GetIncrementalCutoff(DateTime lastDownloadedTimeUtc) =>
         lastDownloadedTimeUtc > DateTime.UnixEpoch
@@ -555,29 +578,31 @@ public class SRDownloadAll
         ConsoleOutput.WriteLine("srm download - download available custom content.", ConsoleColor.Cyan);
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
-        WriteHelpLine("  srm download [SynthRidersUC-directory] [options]");
-        WriteHelpLine("  SRDownloadAll [SynthRidersUC-directory] [options]   # legacy alias");
-        WriteHelpLine("  srm download --help | -h | /?");
+        WriteHelpLine("  srm download [directory] [options]");
+        WriteHelpLine("  srm download --type <stage|avatar|playlist> [options] [directory]");
+        WriteHelpLine("  srm download --help | -h");
         Console.WriteLine();
 
-        WriteHelpLine("[SynthRidersUC-directory]");
-        WriteHelpLine("  Default locations used if it is not provided:");
+        WriteHelpLine("[directory]");
+        WriteHelpLine("  SynthRidersUC root, a parent containing one, or CustomSongs. Default locations:");
         WriteHelpLine(@"    Windows  C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC");
         WriteHelpLine("    Mac      ~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC");
         WriteHelpLine("    Linux    ~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC");
         Console.WriteLine();
 
-        ConsoleOutput.WriteLine("Download selection", ConsoleColor.Cyan);
-        WriteHelpLine("--last-week | --last-month | --last-3months | --last-year | --all-time");
-        WriteHelpLine("  Download published maps from a time period (choose one). Default: since the last successful run.");
-        WriteHelpLine("--all-beatmaps [--start-id <id>] [--end-id <id>] [--include-drafts] [--include-unpublished] [--all-versions] [--force-probe] [--recheck-removed]");
-        WriteHelpLine("  Probe beatmap IDs from <start> (default 1) through <end>, or 100 past the latest published ID.");
-        WriteHelpLine("  Default: published, non-draft maps only, current version.");
-        WriteHelpLine("  --include-drafts includes DRAFT- and is_draft maps.");
-        WriteHelpLine("  --include-unpublished includes visible unpublished maps.");
-        WriteHelpLine("  --all-versions also installs older CDN versions for the scanned IDs.");
-        WriteHelpLine("  --force-probe retries cached missing IDs; --ignore-drafts is the legacy default.");
-        WriteHelpLine("  --recheck-removed checks IDs that were previously confirmed removed.");
+        ConsoleOutput.WriteLine("Map selection", ConsoleColor.Cyan);
+        WriteHelpLine("--since <week|month|3months|year|all>");
+        WriteHelpLine("  Download published maps from a time window. Default: since the last successful run.");
+        WriteHelpLine("--scan-all");
+        WriteHelpLine("  Probe map IDs instead of using the published-at listing. Scans 1 through 100 past the latest ID.");
+        WriteHelpLine("--ids <start>[-<end>]");
+        WriteHelpLine("  Probe an explicit ID range. Implies --scan-all. Omit the end to scan 100 past the latest ID.");
+        WriteHelpLine("--include-drafts, --include-unpublished, --all-versions");
+        WriteHelpLine("  With --scan-all or --ids, include drafts, unpublished maps, or older CDN versions.");
+        WriteHelpLine("--retry-missing, --recheck-removed");
+        WriteHelpLine("  With --scan-all or --ids, retry cached missing IDs or previously removed IDs.");
+        WriteHelpLine("--duplicate-drafts <archive|delete>");
+        WriteHelpLine("  With --scan-all or --ids, archive duplicate drafts (default) or delete them.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
         Console.WriteLine();
@@ -589,32 +614,29 @@ public class SRDownloadAll
         WriteHelpLine("  Allow one blocked content item for this run.");
         WriteHelpLine("--override-policy --reason \"text\"");
         WriteHelpLine("  Bypass policy for this run and record why.");
-        WriteHelpLine("--all-beatmaps bypasses policy but reports items that would have failed.");
+        WriteHelpLine("--scan-all bypasses policy but reports items that would have failed.");
         WriteHelpLine("Manage persistent blocks and thresholds with 'srm policy'.");
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Content downloads", ConsoleColor.Cyan);
-        WriteHelpLine("--type <stage|avatar|playlist> [--all] [--dry-run] [--verbose]");
-        WriteHelpLine("  Download stages, avatars, or playlists from their bare-array API collections.");
-        WriteHelpLine("  --all (or --all-stages, --all-avatars, --all-playlists) includes unpublished items.");
+        WriteHelpLine("--type <stage|avatar|playlist> [--all] [--recheck-removed] [--refresh-timestamps]");
+        WriteHelpLine("  Download stages, avatars, or playlists from their API collections.");
+        WriteHelpLine("  --all includes unpublished items and bypasses policy.");
         WriteHelpLine("  Content goes to CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
         Console.WriteLine();
 
-        ConsoleOutput.WriteLine("Other options", ConsoleColor.Cyan);
-        WriteHelpLine("--summary [--force] [--dry-run]");
-        WriteHelpLine("  Reconcile archives and show the installed-map inventory; unpublished status uses the local cache.");
-        WriteHelpLine("  --force rechecks cached unpublished, DRAFT, and UNPUBLISHED-folder IDs against SynthRiderz.com.");
-        WriteHelpLine("  --dry-run previews changes.");
+        ConsoleOutput.WriteLine("Maintenance", ConsoleColor.Cyan);
+        WriteHelpLine("--reconcile [--refresh] [--dry-run]");
+        WriteHelpLine("  Reconcile archives and print the installed-map inventory.");
+        WriteHelpLine("  --refresh rechecks cached unpublished, DRAFT, and UNPUBLISHED-folder IDs.");
+        WriteHelpLine("--refresh-timestamps");
+        WriteHelpLine("  Check timestamps for all installed maps (normally only new maps are checked).");
         WriteHelpLine("--dry-run");
         WriteHelpLine("  Preview API results without changing files, SynthDB, or caches.");
-        WriteHelpLine("--update-existing-timestamps");
-        WriteHelpLine("  Check timestamps for all installed maps (normally only new maps are checked).");
-        WriteHelpLine("--synth-password <value> | --synth-password-file <path>");
-        WriteHelpLine("  Read encrypted .synth metadata with a runtime-only password. Use one option.");
-        WriteHelpLine("--archive-duplicate-drafts | --delete-duplicate-drafts");
-        WriteHelpLine("  For --all-beatmaps, archive duplicate drafts by default or delete them.");
         WriteHelpLine("--verbose");
         WriteHelpLine("  Show detailed processing and request logs.");
+        WriteHelpLine("--synth-password <value> | --synth-password-file <path>");
+        WriteHelpLine("  Read encrypted .synth metadata with a runtime-only password. Use one option.");
     }
 
     private static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray)

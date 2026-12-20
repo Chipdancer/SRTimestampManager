@@ -1,28 +1,31 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps, repairing song timestamps, and generating local timestamp mappings. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, `/?`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps, repairing song timestamps, and generating local timestamp mappings. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, or `srm help [command]`.
 
-The primary entry point is `srm`:
+The supported entry point is `srm`:
 
 ```text
-srm download [options]     # download beatmaps, stages, avatars, or playlists
-srm cdn --install          # install missing CDN versions into the live library
-srm cdn --output <dir>     # mirror CDN archives (latest version by default)
-srm fix [directory]        # apply saved timestamp corrections
-srm gen                    # generate sr_timestamp_mapping.json
-srm fake-times [directory] # assign ordered timestamps from beatmap IDs
-srm policy [command]       # inspect or edit download policy
-srm report <content|mapper|summary> # show cached history or library availability
-srm content recheck       # clear a removed tombstone and check an item again
-srm help [command]        # show general or command-specific help
+srm download [directory] [options]     # download beatmaps, stages, avatars, or playlists
+srm cdn install [directory] [options]  # install missing CDN versions into a live library
+srm cdn mirror <directory> [options]   # mirror the CDN archive tree
+srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
+srm fix [directory]                    # apply saved timestamp corrections
+srm gen                                # generate sr_timestamp_mapping.json
+srm fake-times [directory]             # assign ordered timestamps from beatmap IDs
+srm policy [command]                   # inspect or edit download policy
+srm report <type>:<id>                 # show cached history and local files
+srm report mapper [selector]           # show cached mapper history or refresh it
+srm report summary [directory]         # list removed maps and maps never on the site
+srm help [command]                     # show general or command-specific help
 srm --version
 ```
 
-The original executables (`SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileGen`, and `SRTimestampFixerFakeTimes`) remain available as legacy aliases with their original arguments.
-
 ## Synth Riders custom content directory
 
-Tools that accept `[SynthRidersUC-directory]` use the platform default when the argument is omitted. A directory may also be the first argument: `srm <directory> <command>`. The CLI accepts a `SynthRidersUC` folder, a parent that contains one, or a `CustomSongs` folder, and resolves the modern or legacy layout automatically.
+Commands that accept `[directory]` use the platform default when it is omitted. Pass the
+directory after the command, for example `srm download "C:\...\SynthRidersUC"`. The CLI
+accepts a `SynthRidersUC` folder, a parent that contains one, or a `CustomSongs` folder,
+and resolves the modern or legacy layout automatically.
 
 | Platform | Default locations, checked in order |
 | --- | --- |
@@ -30,7 +33,8 @@ Tools that accept `[SynthRidersUC-directory]` use the platform default when the 
 | macOS | `~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC` |
 | Linux | `~/.steam/steam`, `~/.steam/root`, `~/.local/share/Steam`, the Steam Flatpak data directory, then the Steam Snap data directory, each under `steamapps/common/SynthRiders/SynthRidersUC` |
 
-Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different directory as the optional positional argument when Synth Riders is installed elsewhere.
+Set `SYNTHRIDERS_UC` to override the default for every tool, or pass a different directory
+as the optional positional argument when Synth Riders is installed elsewhere.
 
 ## Concurrency and recovery
 
@@ -47,24 +51,52 @@ indexed keys and a backup, so an interrupted save leaves the previous database u
 State from the older per-user folder and `libraries/<content-dir-hash>/SRQD_local.db` is
 migrated automatically. SynthDB updates run in a transaction and also keep a backup.
 
-## Download (`srm download` / `SRDownloadAll`)
+## Download (`srm download`)
 
-Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed versions, and updates the Synth Riders database.
+Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed versions,
+and updates the Synth Riders database.
 
 ```text
-srm download [SynthRidersUC-directory] [options]
-SRDownloadAll [SynthRidersUC-directory] [options]   # legacy alias
+srm download [directory] [options]
 ```
 
-By default, SRDownloadAll downloads published maps since the last successful run. On the first run, it starts at the Unix epoch. Use `--type stage`, `--type avatar`, or `--type playlist` to download other Synthriderz content.
+By default, `srm download` downloads published maps since the last successful run. On the
+first run, it starts at the Unix epoch. Use `--since` to choose a fixed time window.
+
+### Map selection
+
+| Option | Behavior |
+| --- | --- |
+| `--since <week\|month\|3months\|year\|all>` | Download published maps from a fixed window. The default is the incremental window since the last successful run. |
+| `--scan-all` | Probe map IDs instead of using the published-at listing. Scans `1` through 100 past the latest published ID. |
+| `--ids <start>[-<end>]` | Probe an explicit ID range. Implies `--scan-all`. Omit the end to scan 100 past the latest ID. A single ID scans only that ID. |
+| `--include-drafts` | Include `DRAFT-` and `is_draft` maps in a scan. |
+| `--include-unpublished` | Include visible unpublished maps in a scan. |
+| `--all-versions` | Also install older CDN versions for the scanned IDs. |
+| `--retry-missing` | Retry IDs previously cached as missing. |
+| `--recheck-removed` | Check IDs that were previously confirmed removed. |
+| `--duplicate-drafts <archive\|delete>` | With a scan, archive duplicate drafts that match a published map (default) or delete them. |
+| `--skip-converts` | Exclude Beat Saber conversions. |
+| `--skip-automapper` | Exclude Automapper maps. |
+
+`--since` and `--scan-all`/`--ids` are mutually exclusive. The scan-only options require
+`--scan-all` or `--ids`.
 
 ### Content downloads
 
 ```text
-srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
+srm download --type <stage|avatar|playlist> [directory] [options]
 ```
 
-Content downloads use the bare-array Synthriderz collections (`/api/models/stages`, `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless `--all` (or the matching `--all-stages`, `--all-avatars`, or `--all-playlists`) is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars` folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved into place only after the download completes. A response filename is reduced to a safe basename, and unsupported extensions are rejected. Stage timestamps are written to `StagesCache.date_created` when the row exists; avatars and playlists stay tracked in the local content-file record. Use `--update-existing-timestamps` to refresh installed content without downloading it again.
+Content downloads use the bare-array Synthriderz collections (`/api/models/stages`,
+`/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless
+`--all` is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars`
+folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved
+into place only after the download completes. A response filename is reduced to a safe
+basename, and unsupported extensions are rejected. Stage timestamps are written to
+`StagesCache.date_created` when the row exists; avatars and playlists stay tracked in the
+local content-file record. Use `--refresh-timestamps` to refresh installed content without
+downloading it again.
 
 ### Download policy
 
@@ -76,11 +108,14 @@ srm policy block content <map|stage|avatar|playlist>:<id> [--reason <text>]
 srm policy unblock content <map|stage|avatar|playlist>:<id>
 srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
                 [--min-rating <0-1>] [--max-downvote-ratio <percent>]
-                [--require-star-mapper] [--require-hot-mapper]
-                [--clear-mapper-requirements]
+                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]
 ```
 
-Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by content type, so blocking a mapper for maps does not block their stages or avatars. Content blocks identify one item by type and site ID. Thresholds are optional; `none` disables one. Rating uses the site's `0` to `1` value. `--require-star-mapper` and `--require-hot-mapper` apply to maps and use the cached `/api/beatmappers` flags.
+Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by
+content type, so blocking a mapper for maps does not block their stages or avatars. Content
+blocks identify one item by type and site ID. Thresholds are optional; `none` disables one.
+Rating uses the site's `0` to `1` value. The mapper requirement flags take an explicit
+`true` or `false`.
 
 Normal downloads skip blocked content and report every reason:
 
@@ -89,116 +124,112 @@ Skipped by policy: map 342: downvote ratio 22% (11/50)
 Skipped by policy: map 999: uploader blocked (user 4958)
 ```
 
-`--all-beatmaps`, `--all`, `--all-stages`, `--all-avatars`, and `--all-playlists` are brute-force modes. They download blocked content but report what would have failed. For one normal run, `--allow-uploader <id>` or `--allow-content <type>:<id>` overrides a specific block, while `--override-policy --reason "text"` bypasses policy. Overrides do not disable integrity, path, platform, or partial-file safety checks.
+`--scan-all`, `--ids`, and content `--all` are brute-force modes. They download blocked
+content but report what would have failed. For one normal run, `--allow-uploader <id>` or
+`--allow-content <type>:<id>` overrides a specific block, while
+`--override-policy --reason "text"` bypasses policy. Overrides do not disable integrity,
+path, platform, or partial-file safety checks.
 
-### Vote and mapper reports
-
-```text
-srm report map:342
-srm report stage 17
-srm report mapper --refresh
-srm report mapper <username|user-id>
-```
-
-Vote history is a local cache of publicly visible vote values. Each time map or content metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC day and kept separate per site version. Reports list the local files attached to the content ID, including stage, avatar, and playlist records, and show a confirmed-removal tombstone when one exists.
-
-`srm report summary [SynthRidersUC-directory]` (alias `srm report availability`) scans the
-current `CustomSongs` folder and prints separate lists for maps no longer available on the
-site, unpublished beatmaps, unconfirmed previously published beatmaps, maps whose
-availability has not been checked, unpublished draft beatmaps, drafts with a published
-version (archive candidates), private drafts with no Z properties, and local maps that
-were never available on the site. A draft with a site identifier, no published version,
-and no site availability is reported as removed. Unpublished beatmaps are identified from
-cached publication status, even when the availability cache has no confirmed-available
-entry. A previously published map with no confirmed-available or confirmed-missing entry
-is listed as unconfirmed. Maps with Z metadata but no cached site status are listed as
-not checked instead of being silently omitted. Without `--force`, the report uses cached
-availability and tombstones and does not make network requests. With `--force`, it
-rechecks every current map ID, including files that are not in the local database, and
-updates the cache before reporting.
-
-Use `--only` to select categories and `--hide` (or `--exclude`) to suppress them. Both
-accept comma-separated names and may be repeated. Category names are `removed`,
-`unpublished`, `unconfirmed`, `unchecked`, `unpublished-drafts`,
-`drafts-with-published`, `private-drafts`, and `never-on-site`; `all` selects every
-category. For example:
+### Reports
 
 ```text
-srm report availability --only removed,unchecked
-srm report availability --hide private-drafts --hide never-on-site
+srm report <type>:<id>
+srm report mapper [username|user-id] [--refresh]
+srm report summary [--refresh] [--only <categories>] [--exclude <categories>] [directory]
 ```
 
-The filters affect output only; `--force` still rechecks every current map ID.
+Vote history is a local cache of publicly visible vote values. Each time map or content
+metadata is fetched, the current values are recorded in `api-cache.sqlite`, bucketed by UTC
+day and kept separate per site version. Reports list the local files attached to the
+content ID, including stage, avatar, and playlist records, and show a confirmed-removal
+tombstone when one exists.
 
-Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates the shared cache; without a selector the command lists cached mappers and their star/hot flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
+`srm report summary` scans the current `CustomSongs` folder and prints separate lists for
+maps no longer available on the site, unpublished beatmaps, unconfirmed previously
+published beatmaps, maps whose availability has not been checked, unpublished draft
+beatmaps, drafts with a published version (archive candidates), private drafts with no Z
+properties, and local maps that were never available on the site. Without `--refresh`, the
+report uses cached availability and tombstones and makes no network requests. With
+`--refresh`, it rechecks every current map ID, including files that are not in the local
+database, and updates the cache before reporting.
 
-Normal output reports progress for installed beatmap and SynthDB marker scans, timestamp updates, archive reconciliation, API pagination, downloads, and torrent imports. Each successful new beatmap is listed with its ID, title, artist, mapper, and full filename, and the final completion count reflects successful downloads. Page progress is consolidated to avoid duplicate request/result lines for a single-page response, and empty download runs omit download progress. `--verbose` adds detailed database, request, and summary-scan diagnostics.
+Use `--only` to select categories and `--exclude` to suppress them. Both accept
+comma-separated names and may be repeated. Category names are `removed`, `unpublished`,
+`unconfirmed`, `unchecked`, `unpublished-drafts`, `drafts-with-published`, `private-drafts`,
+and `never-on-site`; `all` selects every category.
 
-### Download selection
+```text
+srm report summary --only removed,unchecked
+srm report summary --exclude private-drafts,never-on-site
+```
+
+Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates
+the shared cache; without a selector the command lists cached mappers and their star/hot
+flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
+
+### Maintenance
 
 | Option | Behavior |
 | --- | --- |
-| `--last-week`, `--last-month`, `--last-3months`, `--last-year`, `--all-time` | Download published maps within the selected period. Choose one; these cannot be combined with `--all-beatmaps`. |
-| `--all-beatmaps` | Probe beatmap IDs from `1` (or `--start-id`) through `--end-id`, or 100 past the latest published ID when no end is given. By default only published, non-draft maps and the current version are selected. When the start ID is at or beyond the latest published ID, the default end is 100 past the start. |
-| `--start-id <id>` | Set the first ID for `--all-beatmaps`; the default is `1`. |
-| `--end-id <id>` | Set the last ID for `--all-beatmaps`; the default is 100 past the latest published ID, or 100 past the start ID when the start is at or beyond the latest. |
-| `--include-drafts` | Include `DRAFT-` and `is_draft` maps in an all-beatmaps scan. |
-| `--include-unpublished` | Include visible unpublished maps in an all-beatmaps scan. |
-| `--all-versions` | Also install older CDN versions for the scanned map IDs. Requires `--all-beatmaps`. |
-| `--force-probe` | Retry IDs previously cached as missing during an all-beatmaps scan. |
-| `--ignore-drafts` | Legacy alias for the default draft exclusion. It cannot be combined with `--include-drafts`. |
-| `--skip-converts` | Exclude Beat Saber conversions. |
-| `--skip-automapper` | Exclude Automapper maps. |
-| `--allow-uploader <id>` | Allow one blocked uploader for this run. |
-| `--allow-content <type>:<id>` | Allow one blocked content item for this run. |
-| `--override-policy --reason "text"` | Bypass policy for this run and record why. |
-
-Missing IDs are cached locally to avoid probing the same gaps on later runs. The cache is bounded by the latest published ID. ID probing can find unpublished drafts when their download endpoint is available. The live scan status reports published, unpublished, draft, installed, filtered, missing, unclassified, and failed maps.
-
-### Installed versions and duplicate hashes
-
-Superseded maps are archived instead of overwritten. Older drafts normally go to `OLD_DRAFTS`; other superseded versions go to `OLD_VERSIONS`. Unpublished maps are copied to `UNPUBLISHED` and that copy is removed when the map is published. Byte-identical archived copies are removed when a same-named copy exists in `CustomSongs`.
-
-When two installed files have the same content hash, SRDownloadAll checks both beatmap IDs against the API:
-
-- If one is confirmed unavailable, that file is moved to `OLD_VERSIONS`. If it was the database entry, the entry is replaced with the surviving file's metadata and path.
-- If both are still available, no automatic move is made; a warning recommends manually choosing which copy to keep.
-- If both are unavailable, a warning is shown and neither the files nor database are changed.
-- Transient API failures are treated as unknown, not as proof that a map is unavailable.
-
-When scanning a different Synth Riders installation, an identical ID/hash already indexed from another installation is replaced with the selected installation's path instead of being reported as a duplicate.
-
-Downloaded files are reconciled against installed content to avoid repeatedly downloading a map when its local identity differs from API metadata but the file bytes match.
-
-### Other options
-
-| Option | Behavior |
-| --- | --- |
-| `--summary` | Reconcile duplicate current versions into `OLD_VERSIONS`, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability; add `--force` to refresh it. |
-| `--force` | With `--summary`, recheck cached unavailable, unpublished/UNCONFIRMED, DRAFT, and `UNPUBLISHED`-folder IDs against SynthRiderz.com. |
-| `--dry-run` | Preview API results and file cleanup without downloading, moving, deleting, or updating local database/cache data. Can be used with `--summary`. |
-| `--update-existing-timestamps` | Check all installed maps, or installed content with `--type`, instead of only new files. |
-| `--archive-duplicate-drafts` | For `--all-beatmaps`, explicitly archive drafts that match a published map. This is the default behavior. |
-| `--delete-duplicate-drafts` | For `--all-beatmaps`, delete matching drafts after reporting them. |
-| `--type <stage\|avatar\|playlist>` | Download a non-map content type instead of beatmaps. |
-| `--all`, `--all-stages`, `--all-avatars`, `--all-playlists` | With `--type`, include unpublished items and bypass policy. |
+| `--reconcile` | Reconcile duplicate current versions into `OLD_VERSIONS`, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability. |
+| `--refresh` | With `--reconcile`, recheck cached unavailable, unpublished/UNCONFIRMED, DRAFT, and `UNPUBLISHED`-folder IDs against SynthRiderz.com. |
+| `--dry-run` | Preview API results and file cleanup without downloading, moving, deleting, or updating local database/cache data. Can be used with `--reconcile`. |
+| `--refresh-timestamps` | Check all installed maps, or installed content with `--type`, instead of only new files. |
 | `--verbose` | Show detailed processing, request, database, and summary diagnostics. |
-| `--help`, `-h`, `/?` | Show command usage and options. |
+| `--synth-password <value>`, `--synth-password-file <path>` | Read encrypted `.synth` metadata with a runtime-only password. Use one option. |
 
-In `--summary`, the highest filename version in `CustomSongs` is marked `Current`; file modification time breaks ties. If there is no active copy, an `UNPUBLISHED` copy is marked current. Summary output includes installed versions and mutually exclusive current-map counts: `Not on Z`, `DRAFT`, `UNPUBLISHED`, `UNCONFIRMED`, `REMOVED`, and `PUBLISHED`. `UNCONFIRMED` means a previously published map is cached as unpublished but has no confirmed-available entry; run `--summary --force` to resolve it to `UNPUBLISHED` or `REMOVED`.
+In `--reconcile`, the highest filename version in `CustomSongs` is marked `Current`; file
+modification time breaks ties. If there is no active copy, an `UNPUBLISHED` copy is marked
+current. Summary output includes installed versions and mutually exclusive current-map
+counts: `Not on Z`, `DRAFT`, `UNPUBLISHED`, `UNCONFIRMED`, `REMOVED`, and `PUBLISHED`.
+`UNCONFIRMED` means a previously published map is cached as unpublished but has no
+confirmed-available entry; run `--reconcile --refresh` to resolve it.
 
-SynthDB timestamps use the API's published, updated, created, or uploaded time when available. Otherwise, SRDownloadAll uses the newest valid non-metadata entry timestamp from the `.synth` archive, cached by file size and modification time. For a map that has been removed from the site, a `synthriderz.meta.json` timestamp more than one day away from the newest other JSON/BIN timestamp is rejected in favor of the newer archive timestamp. Existing timestamps are changed only when their value differs.
+SynthDB timestamps use the API's published, updated, created, or uploaded time when
+available. Otherwise, `srm download` uses the newest valid non-metadata entry timestamp
+from the `.synth` archive, cached by file size and modification time. For a map that has
+been removed from the site, a `synthriderz.meta.json` timestamp more than one day away from
+the newest other JSON/BIN timestamp is rejected in favor of the newer archive timestamp.
+Existing timestamps are changed only when their value differs.
 
-On non-dry-run `--all-beatmaps` and `--summary` runs, song-name markers are checked for every installed map tracked by SynthDB. Regular incremental downloads check only maps present in that run's API results. In the full-scan modes, filenames beginning with `DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the API reports `published: false`. A draft with a site ID, no published version, and no cached site availability gets `(REMOVED DRAFT 12308 v3)` instead. A draft with a published version remains a DRAFT marker because it is an archive candidate. For non-DRAFT filenames, a map that was published and is now confirmed missing gets a `REMOVED` marker, e.g. `(REMOVED 12308)`. Unpublished markers use cached API publication status, local unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known `published: true` result suppresses the marker; `published: false` qualifies. Once a map is confirmed published, that history survives a later removal so the REMOVED marker can be applied. `--summary` uses cached data without requests by default, while `--summary --force` rechecks every active map ID, cached missing IDs, and DRAFT IDs. A confirmed missing ID that has no active file is reported separately as `Confirmed missing with no active copy`. Confirmed API availability and absence are cached in `api-cache.sqlite`. `--all-beatmaps` continues to check missing IDs against the API. Applicable markers are combined into one suffix, e.g. `(REMOVED 12308 AUTOMAPPER)`, `(REMOVED DRAFT 12308 v3)`, or `(UNPUBLISHED DRAFT 12308 v3 AUTOMAPPER BEAT SABER CONVERT)`. Marker keywords are uppercase. Existing known markers are removed before the combined marker is added, so duplicate or mixed-case markers are collapsed to one canonical suffix. The base title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the existing SynthDB title. Beat Saber Convert and Automapper markers use current, cached API, or existing marker state; once a source confirms either flag, a sparse fallback response cannot clear it. The marker cache is replaced to reflect the current marker set. Maps without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache` rows whose `file_name` no longer exists under `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, or `UNPUBLISHED` are deleted. `--summary --dry-run` skips all SynthDB updates.
+On non-dry-run `--scan-all`/`--ids` and `--reconcile` runs, song-name markers are checked
+for every installed map tracked by SynthDB. Regular incremental downloads check only maps
+present in that run's API results. In the full-scan modes, filenames beginning with
+`DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename
+like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are
+omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the
+API reports `published: false`. A draft with a site ID, no published version, and no cached
+site availability gets `(REMOVED DRAFT 12308 v3)` instead. A draft with a published version
+remains a DRAFT marker because it is an archive candidate. For non-DRAFT filenames, a map
+that was published and is now confirmed missing gets a `REMOVED` marker, e.g.
+`(REMOVED 12308)`. Unpublished markers use cached API publication status, local
+unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known
+`published: true` result suppresses the marker; `published: false` qualifies. Once a map is
+confirmed published, that history survives a later removal so the REMOVED marker can be
+applied. `--reconcile` uses cached data without requests by default, while
+`--reconcile --refresh` rechecks every active map ID, cached missing ID, and DRAFT ID. A
+confirmed missing ID that has no active file is reported separately as `Confirmed missing
+with no active copy`. Confirmed API availability and absence are cached in `api-cache.sqlite`.
+Applicable markers are combined into one suffix, e.g. `(REMOVED 12308 AUTOMAPPER)`,
+`(REMOVED DRAFT 12308 v3)`, or `(UNPUBLISHED DRAFT 12308 v3 AUTOMAPPER BEAT SABER CONVERT)`.
+Marker keywords are uppercase. Existing known markers are removed before the combined marker
+is added, so duplicate or mixed-case markers are collapsed to one canonical suffix. The base
+title comes from `Name` in the local `beatmap.meta.json`, then API metadata, then the
+existing SynthDB title. Beat Saber Convert and Automapper markers use current, cached API,
+or existing marker state; once a source confirms either flag, a sparse fallback response
+cannot clear it. The marker cache is replaced to reflect the current marker set. Maps
+without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache` rows whose
+`file_name` no longer exists under `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, or
+`UNPUBLISHED` are deleted. `--reconcile --dry-run` skips all SynthDB updates.
 
 Examples:
 
 ```powershell
 srm download 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
-srm download --last-3months
-srm download --all-beatmaps --start-id 5000 --end-id 6000
-srm download --all-beatmaps --start-id 5000 --end-id 6000 --include-drafts --include-unpublished --all-versions
-srm download --summary --dry-run --verbose
+srm download --since 3months
+srm download --ids 5000-6000
+srm download --ids 5000-6000 --include-drafts --include-unpublished --all-versions
+srm download --reconcile --dry-run --verbose
 srm download --type stage --dry-run
 srm download --type playlist --all
 srm policy block uploader 4958 --types maps --reason "broken maps"
@@ -208,12 +239,12 @@ srm download --override-policy --reason "manual review"
 
 ## CDN archive (`srm cdn`)
 
-The CDN command has two modes.
+The CDN command has two subcommands.
 
-`srm cdn --install` integrates the public Synthriderz CDN with the live library. It uses the
-Synthriderz API to classify each map. By default it selects published maps only and keeps
-only the highest version per map. Add `--include-drafts`, `--include-unpublished`, and
-`--all-versions` to widen the selection. The destination table is:
+`srm cdn install [directory]` integrates the public Synthriderz CDN with a live library. It
+uses the Synthriderz API to classify each map. By default it selects published maps only
+and keeps only the highest version per map. Add `--include-drafts`, `--include-unpublished`,
+and `--all-versions` to widen the selection. The destination table is:
 
 | API state | Current version | Older versions with `--all-versions` |
 | --- | --- | --- |
@@ -223,22 +254,19 @@ only the highest version per map. Add `--include-drafts`, `--include-unpublished
 | Removed | `REMOVED` | `REMOVED` (or `OLD_DRAFTS` for a known draft) |
 
 Existing files are found in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`,
-`REMOVED`, and `PRIVATE`. A file in the wrong folder is moved or copied instead of downloaded.
-Only a file missing from every folder is fetched from the CDN. The install updates
-`library.sqlite` and applies timestamps.
+`REMOVED`, and `PRIVATE`. A file in the wrong folder is moved or copied instead of
+downloaded. Only a file missing from every folder is fetched from the CDN. The install
+updates `library.sqlite` and applies timestamps.
 
-`srm cdn --output <directory>` is the mirror mode. It reads the S3-compatible bucket
-listing, keeps the highest published version per map by default, and writes only the
-archive tree. It does not write to `CustomSongs`, SynthDB, or `library.sqlite`. Use
-`--all-versions` to keep every stored version. Both modes use the Synthriderz API for
-publication filters; mirror mode still never installs files into the live library.
+`srm cdn mirror <directory>` reads the S3-compatible bucket listing, keeps the highest
+published version per map by default, and writes only the archive tree. It does not write
+to `CustomSongs`, SynthDB, or `library.sqlite`. Use `--all-versions` to keep every stored
+version. Both subcommands use the Synthriderz API for publication filters; mirror mode
+still never installs files into the live library.
 
 ```text
-srm cdn --install [options]
-srm cdn --output <directory> [options]
-srm cdn <directory> [options]
-srm cdn-download --install [options]               # alias
-srm download-cdn --install [options]               # alias
+srm cdn install [directory] [options]
+srm cdn mirror <directory> [options]
 ```
 
 The mirror keeps the bucket layout:
@@ -249,19 +277,15 @@ The mirror keeps the bucket layout:
 
 | Option | Behavior |
 | --- | --- |
-| `--install` | Install into the live library instead of mirroring the bucket. |
-| `--library <directory>` | Local SynthRidersUC root for `--install`. A leading directory also works. |
-| `--output <directory>` | Mirror destination root. Required unless `--install`. |
-| `--dry-run` | List maps, files, routing, and total size without writing. |
 | `--all-versions` | Keep every stored version for each map ID. |
-| `--latest-only` | Keep only the highest `vN` version. This is the default; the flag is a compatibility alias. |
 | `--include-drafts` | Include draft maps. |
 | `--include-unpublished` | Include unpublished maps. |
-| `--start-id <id>`, `--end-id <id>` | Restrict the map ID range. |
+| `--ids <start>[-<end>]` | Restrict the map ID range. |
+| `--dry-run` | List maps, files, routing, and total size without writing. |
 | `--overwrite` | Download even when a file with the same size already exists. |
 | `--verify-etag` | Verify single-part MD5 ETags after download. |
 | `--max-concurrent <1-16>` | Parallel downloads. Default: `4`. |
-| `--timeout <seconds>` | Per-request timeout. Default: `120`. |
+| `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
 | `--verbose` | Show listing pages and skipped files. |
 
 The listing is paginated with continuation tokens. An interrupted run resumes by skipping
@@ -278,20 +302,21 @@ The bucket can contain tens of thousands of large archives. Use `--dry-run` firs
 free space.
 
 ```powershell
-srm cdn --install --dry-run
-srm "C:\...\SynthRidersUC" cdn --install
-srm cdn --output D:\SynthRiderzCDN --dry-run
-srm cdn --output D:\SynthRiderzCDN --all-versions
-srm cdn --output D:\SynthRiderzCDN --start-id 6463 --end-id 6463
+srm cdn install --dry-run
+srm cdn install "C:\...\SynthRidersUC"
+srm cdn mirror D:\SynthRiderzCDN --dry-run
+srm cdn mirror D:\SynthRiderzCDN --all-versions
+srm cdn mirror D:\SynthRiderzCDN --ids 6463
 ```
 
-## Fix (`srm fix` / `SRTimestampFixer`)
+## Fix (`srm fix`)
 
-Applies the saved `sr_timestamp_mapping.json` timestamp corrections to `.synth` files in the Synth Riders content directory and updates the Synth Riders database. Both the filesystem timestamps and the database entries are updated.
+Applies the saved `sr_timestamp_mapping.json` timestamp corrections to `.synth` files in
+the Synth Riders content directory and updates the Synth Riders database. Both the
+filesystem timestamps and the database entries are updated.
 
 ```text
-srm fix [SynthRidersUC-directory]
-SRTimestampFixer [SynthRidersUC-directory]   # legacy alias
+srm fix [directory] [--synth-password <value>|--synth-password-file <path>]
 ```
 
 Example:
@@ -300,25 +325,61 @@ Example:
 srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 ```
 
-## Generate mapping (`srm gen` / `SRTimestampFileGen`)
+## Generate mapping (`srm gen`)
 
-Generates `sr_timestamp_mapping.json` from locally installed custom songs and writes it to the current working directory. It uses the platform's default Synth Riders custom content directory.
+Generates `sr_timestamp_mapping.json` from locally installed custom songs and writes it to
+the current working directory. It uses the platform's default Synth Riders custom content
+directory.
 
 ```text
 srm gen
-SRTimestampFileGen   # legacy alias
 ```
 
-## Fake times (`srm fake-times` / `SRTimestampFixerFakeTimes`)
+## Fake times (`srm fake-times`)
 
-Legacy workaround that assigns ordered timestamps based on beatmap IDs and updates the Synth Riders database. It skips songs whose filename starts with `DRAFT`.
+Legacy workaround that assigns ordered timestamps based on beatmap IDs and updates the
+Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 
 ```text
-srm fake-times [SynthRidersUC-directory]
-SRTimestampFixerFakeTimes [SynthRidersUC-directory]   # legacy alias
+srm fake-times [directory]
 ```
 
-## Unreleased
+## Version 1.13.0
+
+This release intentionally breaks the old CLI surface. There are no command aliases and no
+flag aliases.
+
+- Removed `download-all`, `timestamps`, `generate`, `fake`, `cdn-download`, and
+  `download-cdn`. Use `download`, `fix`, `gen`, `fake-times`, and `cdn`.
+- Removed the directory-before-command order. The directory always follows the command.
+- Removed `/?`, the `version` command, and the legacy help aliases. Use `--help`, `-h`,
+  `--version`, and `-V`.
+- Replaced `--last-week`, `--last-month`, `--last-3months`, `--last-year`, and `--all-time`
+  with `--since <week|month|3months|year|all>`.
+- Replaced `--all-beatmaps`, `--start-id`, and `--end-id` with `--scan-all` and
+  `--ids <start>[-<end>]`.
+- Replaced `--force-probe` with `--retry-missing`.
+- Replaced `--archive-duplicate-drafts` and `--delete-duplicate-drafts` with
+  `--duplicate-drafts <archive|delete>`.
+- Replaced `--summary` and `--force` with `--reconcile` and `--refresh`.
+- Replaced `--update-existing-timestamps` with `--refresh-timestamps`.
+- Removed `--ignore-drafts`; draft exclusion is the default.
+- Replaced `srm cdn --install` and `srm cdn --output` with `srm cdn install` and
+  `srm cdn mirror`. Removed `--repository`, `--library`, `--latest-only`, and positional
+  mode guessing.
+- Replaced `--start-id` and `--end-id` in CDN mode with `--ids`.
+- Replaced `srm content recheck --type <type> --content-id <id>` with
+  `srm content recheck <type>:<id>`.
+- Removed the `report availability` alias, `--force`, `--hide`, and the
+  `report <type> <id>` alternate syntax.
+- Replaced `--require-star-mapper` and `--require-hot-mapper` booleans with explicit
+  `<true|false>` values. Removed `--clear-mapper-requirements`.
+- Removed `--all-content`, `--all-stages`, `--all-avatars`, and `--all-playlists`.
+  Content downloads use `--all`.
+- Added `--include-drafts`, `--include-unpublished`, and `--all-versions` to CDN mirror
+  mode. CDN selection now defaults to the highest published version per map.
+
+
 
 - `srm cdn` now keeps only the highest published version per map by default in both mirror and install modes. `--all-versions` restores every stored version, and `--latest-only` remains a compatibility alias.
 - Added `--include-drafts` and `--include-unpublished` to `srm cdn` and `srm download --all-beatmaps`. Drafts and unpublished maps are excluded by default.
@@ -490,8 +551,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.9.0
-git push origin v1.9.0
+git tag v1.13.0
+git push origin v1.13.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -505,7 +566,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.9.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.13.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus all four legacy platform-named executables: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the timestamp tools: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

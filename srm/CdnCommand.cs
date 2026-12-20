@@ -7,19 +7,22 @@ internal static class CdnCommand
 {
     internal static async Task<int> RunAsync(string[] args)
     {
-        if (args.Any(IsHelpOption))
+        if (args.Length == 0 || args.Any(IsHelpOption))
         {
             PrintHelp();
             return 0;
         }
 
-        string? outputDirectory = null;
-        string? libraryDirectory = null;
-        bool install = false;
+        string mode = args[0].ToLowerInvariant();
+        if (mode != "install" && mode != "mirror")
+        {
+            return InvalidArguments();
+        }
+
+        bool install = mode == "install";
+        string? directory = null;
         bool dryRun = false;
         bool overwrite = false;
-        bool latestVersionOnly = true;
-        bool versionSelectionSpecified = false;
         bool allVersions = false;
         bool includeDrafts = false;
         bool includeUnpublished = false;
@@ -29,65 +32,12 @@ internal static class CdnCommand
         int? endId = null;
         int maxConcurrentDownloads = 4;
         int timeoutSeconds = 120;
-        for (int i = 0; i < args.Length; i++)
+        for (int i = 1; i < args.Length; i++)
         {
             string arg = args[i];
-            if (arg.Equals("--install", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--repository", StringComparison.OrdinalIgnoreCase))
+            if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
             {
-                install = true;
-            }
-            else if (arg.Equals("--library", StringComparison.OrdinalIgnoreCase))
-            {
-                if (libraryDirectory != null || i + 1 >= args.Length)
-                {
-                    return InvalidArguments();
-                }
-                libraryDirectory = args[++i];
-            }
-            else if (arg.Equals("--output", StringComparison.OrdinalIgnoreCase))
-            {
-                if (outputDirectory != null || i + 1 >= args.Length)
-                {
-                    return InvalidArguments();
-                }
-                outputDirectory = args[++i];
-            }
-            else if (arg.StartsWith("--output=", StringComparison.OrdinalIgnoreCase))
-            {
-                if (outputDirectory != null)
-                {
-                    return InvalidArguments();
-                }
-                outputDirectory = arg["--output=".Length..];
-            }
-            else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
-            {
-                dryRun = true;
-            }
-            else if (arg.Equals("--overwrite", StringComparison.OrdinalIgnoreCase))
-            {
-                overwrite = true;
-            }
-            else if (arg.Equals("--latest-only", StringComparison.OrdinalIgnoreCase))
-            {
-                if (versionSelectionSpecified && allVersions)
-                {
-                    return InvalidArguments();
-                }
-                versionSelectionSpecified = true;
-                allVersions = false;
-                latestVersionOnly = true;
-            }
-            else if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
-            {
-                if (versionSelectionSpecified && !allVersions)
-                {
-                    return InvalidArguments();
-                }
-                versionSelectionSpecified = true;
                 allVersions = true;
-                latestVersionOnly = false;
             }
             else if (arg.Equals("--include-drafts", StringComparison.OrdinalIgnoreCase))
             {
@@ -97,27 +47,27 @@ internal static class CdnCommand
             {
                 includeUnpublished = true;
             }
+            else if (arg.Equals("--ids", StringComparison.OrdinalIgnoreCase))
+            {
+                if (startId.HasValue || i + 1 >= args.Length ||
+                    !IdRange.TryParse(args[++i], out int start, out int? end))
+                {
+                    return InvalidArguments();
+                }
+                startId = start;
+                endId = end;
+            }
+            else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
+            {
+                dryRun = true;
+            }
+            else if (arg.Equals("--overwrite", StringComparison.OrdinalIgnoreCase))
+            {
+                overwrite = true;
+            }
             else if (arg.Equals("--verify-etag", StringComparison.OrdinalIgnoreCase))
             {
                 verifyEtag = true;
-            }
-            else if (arg.Equals("--start-id", StringComparison.OrdinalIgnoreCase))
-            {
-                if (startId.HasValue || i + 1 >= args.Length ||
-                    !TryParsePositiveInt(args[++i], out int value))
-                {
-                    return InvalidArguments();
-                }
-                startId = value;
-            }
-            else if (arg.Equals("--end-id", StringComparison.OrdinalIgnoreCase))
-            {
-                if (endId.HasValue || i + 1 >= args.Length ||
-                    !TryParsePositiveInt(args[++i], out int value))
-                {
-                    return InvalidArguments();
-                }
-                endId = value;
             }
             else if (arg.Equals("--max-concurrent", StringComparison.OrdinalIgnoreCase))
             {
@@ -143,34 +93,28 @@ internal static class CdnCommand
             {
                 verbose = true;
             }
-            else if (arg.StartsWith("-", StringComparison.Ordinal) || outputDirectory != null)
+            else if (arg.StartsWith("-", StringComparison.Ordinal) || directory != null)
             {
                 return InvalidArguments();
             }
             else
             {
-                outputDirectory = arg;
+                directory = arg;
             }
-        }
-
-        if (startId.HasValue && endId.HasValue && endId.Value < startId.Value)
-        {
-            return InvalidArguments();
         }
 
         if (install)
         {
-            if (outputDirectory != null ||
-                (libraryDirectory != null && !Directory.Exists(libraryDirectory)))
+            if (directory != null && !Directory.Exists(directory))
             {
                 return InvalidArguments();
             }
 
             return await RunInstallAsync(
-                libraryDirectory,
+                directory,
                 dryRun,
                 overwrite,
-                latestVersionOnly,
+                !allVersions,
                 includeDrafts,
                 includeUnpublished,
                 verifyEtag,
@@ -181,7 +125,7 @@ internal static class CdnCommand
                 timeoutSeconds);
         }
 
-        if (string.IsNullOrWhiteSpace(outputDirectory) || libraryDirectory != null)
+        if (string.IsNullOrWhiteSpace(directory))
         {
             return InvalidArguments();
         }
@@ -189,7 +133,7 @@ internal static class CdnCommand
         string fullOutput;
         try
         {
-            fullOutput = Path.GetFullPath(outputDirectory);
+            fullOutput = Path.GetFullPath(directory);
         }
         catch (Exception e)
         {
@@ -220,7 +164,7 @@ internal static class CdnCommand
                     fullOutput,
                     DryRun: dryRun,
                     Overwrite: overwrite,
-                    LatestVersionOnly: latestVersionOnly,
+                    LatestVersionOnly: !allVersions,
                     IncludeDrafts: includeDrafts,
                     IncludeUnpublished: includeUnpublished,
                     StartId: startId,
@@ -239,14 +183,14 @@ internal static class CdnCommand
             else if (result.Success)
             {
                 ConsoleOutput.WriteLine(
-                    $"CDN download complete: {result.Downloaded:N0} file(s) downloaded, " +
+                    $"CDN mirror complete: {result.Downloaded:N0} file(s) downloaded, " +
                     $"{result.Skipped:N0} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
                     ConsoleColor.Green);
             }
             else
             {
                 Console.Error.WriteLine(
-                    $"CDN download incomplete: {result.Downloaded:N0} downloaded, " +
+                    $"CDN mirror incomplete: {result.Downloaded:N0} downloaded, " +
                     $"{result.Skipped:N0} skipped, {result.Failed:N0} failed. Review the errors above.");
             }
 
@@ -254,12 +198,12 @@ internal static class CdnCommand
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("CDN download cancelled.");
+            Console.Error.WriteLine("CDN mirror cancelled.");
             return 1;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"CDN download failed: {e.Message}");
+            Console.Error.WriteLine($"CDN mirror failed: {e.Message}");
             return 1;
         }
     }
@@ -373,8 +317,7 @@ internal static class CdnCommand
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
-        arg.Equals("/?", StringComparison.OrdinalIgnoreCase);
+        arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
     private static int InvalidArguments()
     {
@@ -386,44 +329,38 @@ internal static class CdnCommand
     private static void PrintHelp()
     {
         ConsoleOutput.WriteLine(
-            "srm cdn - mirror the Synthriderz CDN or install missing archives into a library.",
+            "srm cdn - mirror the Synthriderz CDN or install archives into a library.",
             ConsoleColor.Cyan);
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
-        Console.WriteLine("  srm cdn --install [options]");
-        Console.WriteLine("  srm cdn --output <directory> [options]");
-        Console.WriteLine("  srm cdn <directory> [options]");
-        Console.WriteLine("  srm cdn --help | -h | /?");
+        Console.WriteLine("  srm cdn install [directory] [options]");
+        Console.WriteLine("  srm cdn mirror <directory> [options]");
+        Console.WriteLine("  srm cdn --help | -h");
         Console.WriteLine();
-        Console.WriteLine("--install uses the live Synthriderz API to place files:");
-        Console.WriteLine("  default:                  published maps, highest version only");
-        Console.WriteLine("  --include-drafts:         drafts in CustomSongs, older drafts in OLD_DRAFTS");
-        Console.WriteLine("  --include-unpublished:    unpublished in CustomSongs plus UNPUBLISHED copy");
-        Console.WriteLine("  --all-versions:           older published versions in OLD_VERSIONS");
-        Console.WriteLine("  removed maps:             REMOVED (or OLD_DRAFTS for known drafts)");
-        Console.WriteLine("Existing files in any library folder are moved or copied, not downloaded.");
+        Console.WriteLine("Modes");
+        Console.WriteLine("  install   Place archives in CustomSongs and archive folders, update library.sqlite,");
+        Console.WriteLine("            and apply timestamps. [directory] is an optional SynthRidersUC root.");
+        Console.WriteLine("  mirror    Copy the bucket layout to <directory>/beatmaps/<id>/<filename>.");
+        Console.WriteLine("            The target directory is required.");
         Console.WriteLine();
-        Console.WriteLine("--output mirrors the bucket layout instead: <directory>/beatmaps/<id>/<filename>.");
-        Console.WriteLine("Both modes use the API to select published maps by default.");
-        Console.WriteLine();
-        ConsoleOutput.WriteLine("Options", ConsoleColor.Yellow);
-        Console.WriteLine("  --install                  Install into the local CustomSongs library.");
-        Console.WriteLine("  --library <directory>      Local SynthRidersUC root for --install.");
-        Console.WriteLine("  --output <directory>       Mirror root. Required unless --install.");
-        Console.WriteLine("  --dry-run                  Report the plan without writing files.");
+        ConsoleOutput.WriteLine("Selection", ConsoleColor.Yellow);
         Console.WriteLine("  --all-versions             Keep every stored version for each map ID.");
-        Console.WriteLine("  --latest-only              Keep only the highest version (default; compatibility alias).");
         Console.WriteLine("  --include-drafts           Include draft maps.");
         Console.WriteLine("  --include-unpublished      Include unpublished maps.");
-        Console.WriteLine("  --start-id <id>            Include map IDs at or above this value.");
-        Console.WriteLine("  --end-id <id>              Include map IDs at or below this value.");
+        Console.WriteLine("  --ids <start>[-<end>]      Include map IDs in an explicit range.");
+        Console.WriteLine("  Default: highest published version per map.");
+        Console.WriteLine();
+        ConsoleOutput.WriteLine("Options", ConsoleColor.Yellow);
+        Console.WriteLine("  --dry-run                  Report the plan without writing files.");
         Console.WriteLine("  --overwrite                Download files even when a matching file exists.");
         Console.WriteLine("  --verify-etag              Verify single-part ETags (MD5) after download.");
         Console.WriteLine("  --max-concurrent <1-16>    Parallel downloads. Default: 4.");
-        Console.WriteLine("  --timeout <seconds>        Per-request timeout. Default: 120.");
+        Console.WriteLine("  --timeout <10-3600>        Per-request timeout in seconds. Default: 120.");
         Console.WriteLine("  --verbose                  Show listing pages and skipped files.");
         Console.WriteLine();
-        Console.WriteLine("A leading directory also sets the local library root:");
-        Console.WriteLine("  srm \"C:\\...\\SynthRidersUC\" cdn --install");
+        Console.WriteLine("Examples");
+        Console.WriteLine("  srm cdn install --dry-run");
+        Console.WriteLine("  srm cdn install --include-drafts --include-unpublished --all-versions");
+        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
     }
 }

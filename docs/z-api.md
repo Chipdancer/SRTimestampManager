@@ -72,7 +72,7 @@ avatars, and playlists expose `published_at`, `created_at`, and `updated_at`.
 
 ## CDN object listing
 
-The CDN is a separate S3-compatible bucket. The mirror mode (`srm cdn --output`) reads it
+The CDN is a separate S3-compatible bucket. The mirror mode (`srm cdn mirror`) reads it
 directly and does not call the API:
 
 ```text
@@ -85,7 +85,7 @@ and `Size`. Keys use `beatmaps/{id}/{filename}`. The listing includes every stor
 so it is not limited to the current API record. Treat the listing as an external contract:
 it may be disabled or change without notice.
 
-The install mode (`srm cdn --install`) joins the listing with the beatmap item endpoint:
+The install mode (`srm cdn install`) joins the listing with the beatmap item endpoint:
 
 ```text
 GET https://synthriderz.com/api/beatmaps/{id}
