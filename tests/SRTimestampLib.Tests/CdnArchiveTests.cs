@@ -65,6 +65,28 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task Catalog_LogsATimedSummaryWithQualifiedPlurals()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                null,
+                ("beatmaps/42/42-song.synth", 1, null)));
+
+            var catalog = new CdnCatalog(server.BaseUrl);
+            IReadOnlyList<CdnContentFile> files = await catalog.ListBeatmapFilesAsync(
+                _logger,
+                CancellationToken.None);
+
+            Assert.Single(files);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    "CDN beatmaps listing complete: 1 file across 1 page in",
+                    StringComparison.Ordinal));
+            Assert.DoesNotContain(_logger.DebugMessages, message => message.Contains("(s)"));
+        }
+
+        [Fact]
         public async Task DownloadAsync_DownloadsEveryVersionAndResumesBySize()
         {
             using var server = new TestHttpServer();

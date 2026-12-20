@@ -459,6 +459,21 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.14.4
+
+- CDN listing progress now ends with a timed summary such as
+  `CDN beatmaps listing complete: 5,816 files across 6 pages in 4.2s` instead of leaving
+  the last page line on screen.
+- Progress and report output use qualified plurals: `1 file`, `5,816 files`,
+  `1 map ID`, and `4,571 map IDs`.
+- CDN install verbose output is summarized: metadata-repaired reuse and shared-hash
+  entries produce one summary line instead of one line per file or per version.
+- Multiple beatmap IDs may share a hash. Both IDs are now indexed in `library.sqlite`,
+  their availability is cached separately, and duplicate-hash resolution keeps both when
+  both are available. Only a confirmed-unavailable copy is archived.
+- Fixed a `map_versions` unique-constraint failure when the same content, hash, version,
+  and file path were recorded with different version IDs.
+
 ## Version 1.14.3
 
 - A renamed map now replaces its old database entry when the old path no longer exists,

@@ -70,7 +70,7 @@ namespace SRCustomLib
                 {
                     statusFailure = true;
                     _logger.ErrorLog(
-                        $"{unknown:N0} CDN {options.ContentType.ToString().ToLowerInvariant()} item(s) " +
+                        $"{Pluralize.Count(unknown, $"CDN {options.ContentType.ToString().ToLowerInvariant()} item")} " +
                         "could not be classified; they were skipped.");
                 }
                 filtered = filtered
@@ -92,7 +92,7 @@ namespace SRCustomLib
             if (options.DryRun)
             {
                 _logger.DebugLog(
-                    $"CDN dry run: {itemsSelected:N0} item(s), {selected.Count:N0} file(s), " +
+                    $"CDN dry run: {Pluralize.Count(itemsSelected, "item")}, {Pluralize.Count(selected.Count, "file")}, " +
                     $"{FormatBytes(selected.Sum(file => file.Size))}.");
                 return new CdnDownloadResult(
                     !statusFailure,
@@ -141,14 +141,14 @@ namespace SRCustomLib
                 if (progressLogger != null)
                 {
                     progressLogger.ProgressLog(
-                        $"Downloading CDN archives: {processedNow:N0}/{selected.Count:N0} file(s)",
+                        $"Downloading CDN archives: {processedNow:N0}/{selected.Count:N0} {Pluralize.Word(selected.Count, "file")}",
                         0);
                     progressLogger.ProgressLog(status, 1);
                 }
                 else
                 {
                     _logger.DebugLog(
-                        $"Downloading CDN archives: {processedNow:N0}/{selected.Count:N0} file(s); {status}");
+                        $"Downloading CDN archives: {processedNow:N0}/{selected.Count:N0} {Pluralize.Word(selected.Count, "file")}; {status}");
                 }
 
                 progressTimer.Restart();

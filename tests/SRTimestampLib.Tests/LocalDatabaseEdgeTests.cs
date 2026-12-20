@@ -79,25 +79,23 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
-        public void ReplaceMapByPath_RejectsAConflictingReplacement()
+        public void ReplaceMapByPath_AllowsSharedHashesAndRejectsAnExistingPath()
         {
             string firstPath = MapPath("first.synth");
             string secondPath = MapPath("second.synth");
+            string thirdPath = MapPath("third.synth");
             var database = new LocalDatabase(_logger);
             database.TryAddMap(new MapZMetadata(1, "hash-1", firstPath), _logger);
             database.TryAddMap(new MapZMetadata(2, "hash-2", secondPath), _logger);
 
-            Assert.False(database.ReplaceMapByPath(
-                firstPath,
-                new MapZMetadata(3, "hash-2", MapPath("third.synth"))));
-            Assert.False(database.ReplaceMapByPath(
-                firstPath,
-                new MapZMetadata(3, "hash-3", secondPath)));
             Assert.True(database.ReplaceMapByPath(
                 firstPath,
-                new MapZMetadata(3, "hash-3", MapPath("third.synth"))));
+                new MapZMetadata(3, "hash-2", thirdPath)));
+            Assert.False(database.ReplaceMapByPath(
+                thirdPath,
+                new MapZMetadata(4, "hash-4", secondPath)));
             Assert.Null(database.GetFromPath(firstPath));
-            Assert.NotNull(database.GetFromPath(MapPath("third.synth")));
+            Assert.NotNull(database.GetFromPath(thirdPath));
         }
 
         [Fact]

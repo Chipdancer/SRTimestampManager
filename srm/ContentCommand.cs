@@ -168,16 +168,16 @@ internal static class ContentCommand
         if (dryRun)
         {
             Console.WriteLine(
-                $"Dry run: {result.Found} {contentType} item(s); " +
+                $"Dry run: {Pluralize.Count(result.Found, $"{contentType} item")}; " +
                 $"{result.Planned} would be downloaded; {result.Skipped} unpublished skipped; " +
                 $"{result.PolicySkipped} policy skipped.");
         }
         else
         {
             Console.WriteLine(
-                $"Downloaded {result.Downloaded} of {result.Found} {contentType} item(s); " +
+                $"Downloaded {result.Downloaded} of {result.Found} {Pluralize.Word(result.Found, $"{contentType} item")}; " +
                 $"{result.Failed} failed; {result.Skipped} unpublished skipped; " +
-                $"{result.PolicySkipped} policy skipped; {result.Refreshed} timestamp(s) refreshed.");
+                $"{result.PolicySkipped} policy skipped; {Pluralize.Count(result.Refreshed, "timestamp")} refreshed.");
             if (result.Downloaded > 0)
             {
                 Console.WriteLine("Downloads complete.");

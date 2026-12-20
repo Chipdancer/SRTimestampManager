@@ -83,16 +83,67 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
-        public void TryAddMap_RecordsAConflictForADuplicateHash()
+        public void TryAddMap_IndexesMultipleIdsThatShareAHash()
         {
             var database = new LocalDatabase(_logger);
-            database.TryAddMap(new MapZMetadata(7, "shared-hash", MapPath("seven.synth")), _logger);
+            var first = new MapZMetadata(7, "shared-hash", MapPath("seven.synth"));
+            var second = new MapZMetadata(8, "shared-hash", MapPath("eight.synth"));
+            database.TryAddMap(first, _logger);
 
-            Assert.False(database.TryAddMap(new MapZMetadata(8, "shared-hash", MapPath("eight.synth")), _logger));
+            Assert.True(database.TryAddMap(second, _logger));
 
-            Assert.Equal(1, database.GetNumberOfMaps());
-            Assert.Null(database.GetFromPath(MapPath("eight.synth")));
+            Assert.Equal(2, database.GetNumberOfMaps());
+            Assert.Same(first, database.GetFromHash("shared-hash"));
+            Assert.Equal(2, database.GetFromHashAll("shared-hash").Count);
+            Assert.Same(second, database.GetFromPath(MapPath("eight.synth")));
             Assert.Single(database.GetDuplicateHashConflictsCopy());
+        }
+
+        [Fact]
+        public async Task RecordMapVersion_DeduplicatesTheUniqueTuple()
+        {
+            var database = CreatePersistentDatabase();
+            string path = MapPath("same.synth");
+            DateTime now = DateTime.UtcNow;
+            var first = new MapVersionRecord
+            {
+                VersionId = "map:42:hash-42:v1",
+                ContentKey = "map:42",
+                SiteId = 42,
+                Hash = "hash-42",
+                VersionNumber = 1,
+                FilePath = path,
+                FileName = "same.synth",
+                FolderState = ArchiveFolders.Active,
+                IsActive = true,
+                FirstSeenAtUtc = now,
+                LastSeenAtUtc = now,
+                StateChangedAtUtc = now,
+            };
+            var second = new MapVersionRecord
+            {
+                VersionId = "map:42:hash-42:v1:REMOVED",
+                ContentKey = "map:42",
+                SiteId = 42,
+                Hash = "hash-42",
+                VersionNumber = 1,
+                FilePath = path,
+                FileName = "same.synth",
+                FolderState = ArchiveFolders.Removed,
+                IsActive = false,
+                FirstSeenAtUtc = now,
+                LastSeenAtUtc = now,
+                StateChangedAtUtc = now,
+            };
+
+            Assert.True(database.RecordMapVersion(first));
+            database.RecordMapVersion(second);
+            Assert.Single(database.GetMapVersions("map:42"));
+            Assert.True(await database.Save());
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            Assert.Single(loaded.GetMapVersions("map:42"));
         }
 
         [Fact]

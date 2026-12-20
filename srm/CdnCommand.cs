@@ -345,14 +345,14 @@ internal static class CdnCommand
             if (dryRun)
             {
                 ConsoleOutput.WriteLine(
-                    $"Dry run: {result.ItemsFound:N0} map(s) ({status}), " +
-                    $"{result.FilesFound:N0} file(s), {result.FilesMissing:N0} missing " +
+                    $"Dry run: {Pluralize.Count(result.ItemsFound, "map")} ({status}), " +
+                    $"{Pluralize.Count(result.FilesFound, "file")}, {result.FilesMissing:N0} missing " +
                     $"({CdnBulkDownloader.FormatBytes(result.BytesPlanned)}); no files written.",
                     ConsoleColor.Yellow);
                 if (result.FilesIgnored > 0)
                 {
                     Console.WriteLine(
-                        $"Ignored {result.FilesIgnored:N0} existing file(s) whose size or ETag " +
+                        $"Ignored {Pluralize.Count(result.FilesIgnored, "existing file")} whose size or ETag " +
                         "does not match the CDN.");
                 }
 
@@ -390,7 +390,7 @@ internal static class CdnCommand
                     $"CDN install incomplete: {result.Downloaded:N0} downloaded, " +
                     $"{result.FilesReused:N0} reused, {result.FilesMoved:N0} moved, " +
                     $"{result.FilesCopied:N0} copied, {result.Failed:N0} failed, " +
-                    $"{result.MapsUnknown:N0} unresolved map(s). Review the errors above.");
+                    $"{Pluralize.Count(result.MapsUnknown, "unresolved map")}. Review the errors above.");
             }
 
             return result.Success ? 0 : 1;
@@ -467,7 +467,7 @@ internal static class CdnCommand
             if (dryRun)
             {
                 ConsoleOutput.WriteLine(
-                    $"Dry run: {result.ItemsSelected:N0} stage(s), {result.FilesSelected:N0} file(s), " +
+                    $"Dry run: {Pluralize.Count(result.ItemsSelected, "stage")}, {Pluralize.Count(result.FilesSelected, "file")}, " +
                     $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.",
                     ConsoleColor.Yellow);
             }
@@ -483,7 +483,7 @@ internal static class CdnCommand
                 Console.Error.WriteLine(
                     $"CDN stage install incomplete: {result.Downloaded:N0} downloaded, " +
                     $"{result.Skipped:N0} skipped, {result.Failed:N0} failed, " +
-                    $"{result.Unknown:N0} unresolved stage(s). Review the errors above.");
+                    $"{Pluralize.Count(result.Unknown, "unresolved stage")}. Review the errors above.");
             }
 
             return result.Success ? 0 : 1;
@@ -553,7 +553,7 @@ internal static class CdnCommand
             if (dryRun)
             {
                 ConsoleOutput.WriteLine(
-                    $"Dry run: {result.Found:N0} item(s), {result.Planned:N0} would be downloaded; " +
+                    $"Dry run: {Pluralize.Count(result.Found, "item")}, {result.Planned:N0} would be downloaded; " +
                     "no files written.",
                     ConsoleColor.Yellow);
             }
@@ -598,14 +598,14 @@ internal static class CdnCommand
                 ? CdnBulkDownloader.FormatBytes(result.BytesPlanned)
                 : "size not reported by the API";
             ConsoleOutput.WriteLine(
-                $"Dry run: {result.ItemsSelected:N0} {label} item(s), " +
-                $"{result.FilesSelected:N0} file(s), {size}; no files written.",
+                $"Dry run: {Pluralize.Count(result.ItemsSelected, $"{label} item")}, " +
+                $"{Pluralize.Count(result.FilesSelected, "file")}, {size}; no files written.",
                 ConsoleColor.Yellow);
         }
         else if (result.Success)
         {
             ConsoleOutput.WriteLine(
-                $"CDN {label} mirror complete: {result.Downloaded:N0} file(s) downloaded, " +
+                $"CDN {label} mirror complete: {Pluralize.Count(result.Downloaded, "file")} downloaded, " +
                 $"{result.Skipped:N0} skipped, " +
                 $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
                 ConsoleColor.Green);

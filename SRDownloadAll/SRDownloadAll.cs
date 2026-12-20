@@ -253,7 +253,7 @@ public class SRDownloadAll
                 int[] mapIds = mapIdsToCheck.Distinct().ToArray();
                 missingApiMapIds = await summaryZRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
                 WriteInfo(
-                    $"Checked SynthRiderz availability for {mapIds.Length} map ID(s); " +
+                    $"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}; " +
                     $"{missingApiMapIds.Count} confirmed missing.");
                 WriteSuccess("Done checking SynthRiderz availability.");
             }
@@ -377,7 +377,7 @@ public class SRDownloadAll
             confirmedMissingApiMapIds =
                 await zRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
             WriteInfo(
-                $"Checked SynthRiderz availability for {mapIds.Length} map ID(s); " +
+                $"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}; " +
                 $"{confirmedMissingApiMapIds.Count} confirmed missing.");
             WriteSuccess("Done checking SynthRiderz availability.");
         }
@@ -386,7 +386,7 @@ public class SRDownloadAll
         var apiMaps = customFileManager.GetCachedApiMapMetadata();
         if (!verbose && apiMaps.Count > 0)
         {
-            WriteInfo($"Processing metadata for {apiMaps.Count} beatmap(s)...");
+            WriteInfo($"Processing metadata for {Pluralize.Count(apiMaps.Count, "beatmap")}...");
         }
         await zRepo.ResolveDuplicateHashConflicts(cancellationToken);
         await zRepo.ArchiveSupersededInstalledVersions(apiMaps);
@@ -401,7 +401,7 @@ public class SRDownloadAll
                     $"Downloaded draft ID {duplicate.Draft.id} '{duplicate.Draft.title}' by {duplicate.Draft.mapper} " +
                     $"also matches published ID {duplicate.Published.id} '{duplicate.Published.title}'.");
             }
-            logger.DebugLog($"Found {draftDuplicates.Count} downloaded draft beatmap(s) matching a published ID by title, artist, and mapper");
+            logger.DebugLog($"Found {Pluralize.Count(draftDuplicates.Count, "downloaded draft beatmap")} matching a published ID by title, artist, and mapper");
             await zRepo.RemoveDownloadedDraftDuplicates(draftDuplicates, archiveDuplicateDrafts);
         }
         if (apiMaps.Count > 0)
@@ -416,7 +416,7 @@ public class SRDownloadAll
         }
         else if (!verbose && newlyAddedMapPaths.Length > 0)
         {
-            WriteInfo($"Updating timestamps for {newlyAddedMapPaths.Length} new beatmap(s)...");
+            WriteInfo($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
         }
         await customFileManager.UpdateSynthDBTimestamps(
             apiMaps,
@@ -462,7 +462,7 @@ public class SRDownloadAll
                     result.NewMapsFailed + cdnResult.Failed);
             }
             string cdnMessage = dryRun
-                ? $"CDN versions: {cdnResult.FilesMissing:N0} file(s) would be downloaded " +
+                ? $"CDN versions: {Pluralize.Count(cdnResult.FilesMissing, "file")} would be downloaded " +
                   $"({CdnBulkDownloader.FormatBytes(cdnResult.BytesPlanned)}); no files written."
                 : $"CDN versions: {cdnResult.Downloaded:N0} downloaded, " +
                   $"{cdnResult.FilesReused:N0} reused, {cdnResult.FilesMoved:N0} moved, " +
@@ -494,7 +494,7 @@ public class SRDownloadAll
 
         if (result.Success && dryRun)
         {
-            string message = $"Dry run complete: {result.NewMapsFound} map(s) would be downloaded.";
+            string message = $"Dry run complete: {Pluralize.Count(result.NewMapsFound, "map")} would be downloaded.";
             if (verbose)
             {
                 logger.DebugLog(message);
@@ -510,7 +510,7 @@ public class SRDownloadAll
             if (!result.Success)
             {
                 WriteError(
-                    $"Run did not complete successfully: {result.NewMapsDownloaded} new map(s) downloaded, " +
+                    $"Run did not complete successfully: {Pluralize.Count(result.NewMapsDownloaded, "new map")} downloaded, " +
                     $"{result.NewMapsFailed} failed. Review the errors above.");
             }
             else if (!dryRun && result.NewMapsFound == 0)
@@ -519,7 +519,7 @@ public class SRDownloadAll
             }
             else if (!dryRun)
             {
-                WriteSuccess($"Update complete: {result.NewMapsDownloaded} new map(s) downloaded.");
+                WriteSuccess($"Update complete: {Pluralize.Count(result.NewMapsDownloaded, "new map")} downloaded.");
                 if (result.NewMapsDownloaded > 0)
                 {
                     WriteInfo("Downloads complete.");

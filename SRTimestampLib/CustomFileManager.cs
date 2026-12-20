@@ -1908,7 +1908,7 @@ namespace SRTimestampLib
 
                 if (deleted > 0)
                 {
-                    logger.DebugLog($"Deleted {deleted} SynthDB row(s) for archived map {fileName}");
+                    logger.DebugLog($"Deleted {Pluralize.Count(deleted, "SynthDB row")} for archived map {fileName}");
                 }
                 return true;
             }
@@ -2510,11 +2510,11 @@ namespace SRTimestampLib
                         cancellationToken.ThrowIfCancellationRequested();
                     });
 
-                    logger.DebugLog($"Updated SynthDB song markers for {numUpdated} map(s)");
+                    logger.DebugLog($"Updated SynthDB song markers for {Pluralize.Count(numUpdated, "map")}");
                     if (numDeleted > 0)
                     {
                         logger.DebugLog(
-                            $"Deleted {numDeleted} SynthDB track(s) whose files are no longer present.");
+                            $"Deleted {Pluralize.Count(numDeleted, "SynthDB track")} whose files are no longer present.");
                     }
                     if (useLiveMarkerProgress && markerProgressLogger != null)
                     {

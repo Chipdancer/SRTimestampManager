@@ -128,8 +128,8 @@ namespace SRCustomLib
             var progressLogger = _logger as ISRProgressLogHandler;
             void ReportMetadataProgress()
             {
-                string progress = $"Checking torrent map metadata: {processedFiles}/{totalFiles} file(s)";
-                string selected = $"Selected {toDownload.Count} map(s) for download";
+                string progress = $"Checking torrent map metadata: {processedFiles}/{totalFiles} {Pluralize.Word(totalFiles, "file")}";
+                string selected = $"Selected {Pluralize.Count(toDownload.Count, "map")} for download";
                 if (progressLogger != null)
                 {
                     progressLogger.ProgressLog(progress, 0);
@@ -287,7 +287,7 @@ namespace SRCustomLib
         {
             List<MapZMetadata> downloadedMaps = new List<MapZMetadata>();
 
-            _logger.DebugLog($"Starting {toDownload.Count} download(s)...");
+            _logger.DebugLog($"Starting {Pluralize.Count(toDownload.Count, "download")}...");
             RefreshCts(TimeSpan.FromHours(1));
             var success = await DownloadAllSync(manager, _cts.Token);
             if (!success && !_cts.IsCancellationRequested)

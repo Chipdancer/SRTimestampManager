@@ -602,7 +602,7 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await ReportCommand.RunAsync(
                 new[] { "mapper", "--refresh" },
                 new ContentApiSource(server.BaseUrl)));
-            Assert.Contains("Refreshed 1 mapper record(s).", capture.Out);
+            Assert.Contains("Refreshed 1 mapper record.", capture.Out);
             Assert.Contains(server.RequestUrls, url =>
                 url.Contains("/api/beatmappers?limit=100&page=1", StringComparison.Ordinal));
 
@@ -1177,7 +1177,7 @@ namespace SRTimestampLib.Tests
                 0,
                 await Program.RunAsync(
                     new[] { "report", "summary", "--only=removed", "--exclude=removed" }));
-            Assert.Contains("Scanned 14 current beatmap(s).", capture.Out);
+            Assert.Contains("Scanned 14 current beatmaps.", capture.Out);
             Assert.Contains("No availability categories selected.", capture.Out);
 
             capture.Clear();
@@ -1192,7 +1192,7 @@ namespace SRTimestampLib.Tests
                 0,
                 await Program.RunAsync(
                     new[] { _contentRoot, "report", "summary", "--verbose" }));
-            Assert.Contains("Scanned 14 current beatmap(s).", capture.Out);
+            Assert.Contains("Scanned 14 current beatmaps.", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));

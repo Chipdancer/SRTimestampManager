@@ -97,7 +97,7 @@ namespace SRCustomLib
 
             void ReportAvailabilityProgress()
             {
-                LogProgress($"Checking SynthRiderz availability: {completed}/{ids.Length} map ID(s)", 0);
+                LogProgress($"Checking SynthRiderz availability: {completed}/{ids.Length} {Pluralize.Word(ids.Length, "map ID", "map IDs")}", 0);
                 LogProgress(
                     $"Confirmed missing: {availability.Count(entry => entry.Value == false)}",
                     1);
@@ -152,7 +152,7 @@ namespace SRCustomLib
                 return;
             }
 
-            logger.DebugLog($"Prefetching metadata for {pending.Count} installed beatmap(s)...");
+            logger.DebugLog($"Prefetching metadata for {Pluralize.Count(pending.Count, "installed beatmap")}...");
             int completed = 0;
             DateTime lastReport = DateTime.MinValue;
             void ReportPrefetchProgress(bool force = false)
@@ -164,7 +164,7 @@ namespace SRCustomLib
                     return;
                 }
 
-                LogProgress($"Prefetching metadata: {completed}/{pending.Count} installed beatmap(s)", 0);
+                LogProgress($"Prefetching metadata: {completed}/{pending.Count} {Pluralize.Word(pending.Count, "installed beatmap")}", 0);
                 LogProgress($"Cached map metadata: {_mapsByIdCache.Count}", 1);
                 lastReport = DateTime.UtcNow;
             }
@@ -380,19 +380,17 @@ namespace SRCustomLib
                     string duplicateDestination = IsDraftFileName(conflict.Duplicate.FilePath)
                         ? ArchiveFolders.OldDrafts
                         : ArchiveFolders.OldVersions;
-                    LogWarning(
-                        $"Duplicate hash '{conflict.Existing.hash}' is ambiguous: both beatmap IDs " +
-                        $"{conflict.Existing.id} and {conflict.Duplicate.id} are still available from the API " +
-                        $"(API filenames: '{existingApiFilename}' and '{duplicateApiFilename}'). " +
-                        "No automatic change was made because both copies may be intentional. " +
+                    logger.DebugLog(
+                        $"Keeping both available maps with shared hash '{conflict.Existing.hash}': " +
+                        $"IDs {conflict.Existing.id} ('{existingApiFilename}') and " +
+                        $"{conflict.Duplicate.id} ('{duplicateApiFilename}'). " +
                         $"If one is unwanted, move the existing copy to {existingDestination} or the duplicate " +
-                        $"copy to {duplicateDestination}. " +
-                        $"Existing: '{conflict.Existing.FilePath}'; duplicate: '{conflict.Duplicate.FilePath}'.");
+                        $"copy to {duplicateDestination}.");
                 }
                 else if (existingAvailability.IsAvailable == null || duplicateAvailability.IsAvailable == null)
                 {
                     string movedMessage = movedCount > 0
-                        ? $" Confirmed-unavailable file(s) moved: {movedCount}."
+                        ? $" Confirmed-unavailable {Pluralize.Word(movedCount, "file")} moved: {movedCount}."
                         : " No files were moved.";
                     LogWarning(
                         $"Could not confirm API availability for both sides of duplicate hash '{conflict.Existing.hash}'. " +
@@ -403,7 +401,7 @@ namespace SRCustomLib
             }
 
             LogProgress(
-                $"Checked {processedConflicts}/{conflicts.Count} duplicate-hash conflict(s)",
+                $"Checked {processedConflicts}/{conflicts.Count} {Pluralize.Word(conflicts.Count, "duplicate-hash conflict")}",
                 0);
             CompleteProgressLog();
 
@@ -446,7 +444,7 @@ namespace SRCustomLib
             void ReportRefreshProgress()
             {
                 LogProgress(
-                    $"Refreshing cached unpublished status: {checkedIds}/{unpublishedIds.Count} map ID(s)",
+                    $"Refreshing cached unpublished status: {checkedIds}/{unpublishedIds.Count} {Pluralize.Word(unpublishedIds.Count, "map ID", "map IDs")}",
                     0);
             }
 
@@ -466,7 +464,7 @@ namespace SRCustomLib
                 }
 
                 LogProgress(
-                    $"Rechecked publication status for {checkedIds}/{unpublishedIds.Count} map ID(s)",
+                    $"Rechecked publication status for {checkedIds}/{unpublishedIds.Count} {Pluralize.Word(unpublishedIds.Count, "map ID", "map IDs")}",
                     0);
             }
             finally
@@ -476,7 +474,7 @@ namespace SRCustomLib
 
             if (unpublishedIds.Count > 0)
             {
-                logger.DebugLog($"Rechecked publication status for {unpublishedIds.Count} previously unpublished beatmap(s)");
+                logger.DebugLog($"Rechecked publication status for {Pluralize.Count(unpublishedIds.Count, "previously unpublished beatmap")}");
             }
         }
 
@@ -751,7 +749,7 @@ namespace SRCustomLib
             bool missingCacheDirty = futureMissingIdsRemoved > 0 && !customFileManager.DryRun;
             if (futureMissingIdsRemoved > 0)
             {
-                logger.DebugLog($"Ignoring {futureMissingIdsRemoved} cached missing ID(s) beyond latest published ID {latestPublishedId}");
+                logger.DebugLog($"Ignoring {Pluralize.Count(futureMissingIdsRemoved, "cached missing ID", "cached missing IDs")} beyond latest published ID {latestPublishedId}");
             }
             var existingMapsById = customFileManager.db.GetLocalMapsCopy()
                 .GroupBy(map => map.id)
@@ -1980,22 +1978,31 @@ namespace SRCustomLib
                     customFileManager.db.GetFromPath(fullSourcePath);
                 if (existingMap != null)
                 {
+                    bool replacementAlreadyIndexed = replacementMap != null &&
+                        customFileManager.db.GetFromPath(replacementMap.FilePath) != null;
                     if (copyOnly)
                     {
-                        if (replacementMap != null &&
-                            !customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap))
+                        if (replacementMap != null)
                         {
-                            FileUtils.DeleteFile(destinationPath, logger);
-                            logger.ErrorLog(
-                                $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}");
-                            return false;
+                            bool replaced = replacementAlreadyIndexed
+                                ? customFileManager.db.RemoveMapByPath(existingMap.FilePath)
+                                : customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap);
+                            if (!replaced)
+                            {
+                                FileUtils.DeleteFile(destinationPath, logger);
+                                logger.ErrorLog(
+                                    $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}");
+                                return false;
+                            }
                         }
                     }
                     else
                     {
-                        bool databaseUpdated = replacementMap != null
-                            ? customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap)
-                            : customFileManager.db.RemoveMapByPath(existingMap.FilePath);
+                        bool databaseUpdated = replacementMap == null
+                            ? customFileManager.db.RemoveMapByPath(existingMap.FilePath)
+                            : replacementAlreadyIndexed
+                                ? customFileManager.db.RemoveMapByPath(existingMap.FilePath)
+                                : customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap);
                         if (!databaseUpdated)
                         {
                             try
@@ -2138,7 +2145,7 @@ namespace SRCustomLib
                         CacheApiMaps(page.data);
                         pageCount = page.pagecount > 0 ? page.pagecount : 1;
                         LogProgress(
-                            $"Retrieved beatmap ID range page {pageIndex}/{pageCount} ({maps.Count} map(s))",
+                            $"Retrieved beatmap ID range page {pageIndex}/{pageCount} ({Pluralize.Count(maps.Count, "map")})",
                             1);
                         pageIndex++;
                     }
@@ -2151,8 +2158,8 @@ namespace SRCustomLib
                 while (pageIndex <= pageCount && !cancellationToken.IsCancellationRequested);
 
                 string result = cancellationToken.IsCancellationRequested
-                    ? $"Stopped retrieving after {maps.Count} map(s)"
-                    : $"Retrieved {maps.Count} map(s) in the requested ID range";
+                    ? $"Stopped retrieving after {Pluralize.Count(maps.Count, "map")}"
+                    : $"Retrieved {Pluralize.Count(maps.Count, "map")} in the requested ID range";
                 LogProgress(result, 0);
                 return maps;
             }
@@ -2184,7 +2191,7 @@ namespace SRCustomLib
                 }
 
                 var plannedMaps = customFileManager.FilterOutExistingMaps(previewMaps);
-                logger.DebugLog($"Dry run: {plannedMaps.Count} published beatmap(s) would be downloaded.");
+                logger.DebugLog($"Dry run: {Pluralize.Count(plannedMaps.Count, "published beatmap")} would be downloaded.");
                 return new DownloadResult(true, plannedMaps.Count);
             }
 
@@ -2610,7 +2617,7 @@ namespace SRCustomLib
                 var notFoundLocally = 0;
                 var numProcessed = 0;
                 var numScanned = 0;
-                LogProgress($"Applying timestamp updates: 0/{mapsFromZ.Count} map(s)", 0);
+                LogProgress($"Applying timestamp updates: 0/{mapsFromZ.Count} {Pluralize.Word(mapsFromZ.Count, "map")}", 0);
                 foreach (var mapFromZ in mapsFromZ)
                 {
                     numScanned++;
@@ -2621,7 +2628,7 @@ namespace SRCustomLib
                         if (numScanned % 100 == 0 || numScanned == mapsFromZ.Count)
                         {
                             LogProgress(
-                                $"Applying timestamp updates: {numScanned}/{mapsFromZ.Count} map(s)",
+                                $"Applying timestamp updates: {numScanned}/{mapsFromZ.Count} {Pluralize.Word(mapsFromZ.Count, "map")}",
                                 0);
                             LogProgress($"Updated local timestamps: {numProcessed}", 1);
                         }
@@ -2658,13 +2665,13 @@ namespace SRCustomLib
                     if (numScanned % 100 == 0 || numScanned == mapsFromZ.Count)
                     {
                         LogProgress(
-                            $"Applying timestamp updates: {numScanned}/{mapsFromZ.Count} map(s)",
+                            $"Applying timestamp updates: {numScanned}/{mapsFromZ.Count} {Pluralize.Word(mapsFromZ.Count, "map")}",
                             0);
                         LogProgress($"Updated local timestamps: {numProcessed}", 1);
                     }
                 }
 
-                LogProgress($"Updated timestamps for {numProcessed} local map(s)", 0);
+                LogProgress($"Updated timestamps for {Pluralize.Count(numProcessed, "local map")}", 0);
                 CompleteProgressLog();
                 logger.DebugLog($"{notFoundLocally} files from Z not found locally and skipped");
                 logger.DebugLog("Finished correcting timestamps");

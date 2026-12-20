@@ -80,6 +80,7 @@ namespace SRCustomLib
             var files = new List<CdnContentFile>();
             string? continuationToken = null;
             int page = 0;
+            var totalTimer = Stopwatch.StartNew();
             var progressTimer = Stopwatch.StartNew();
             var progressLogger = logger as ISRProgressLogHandler;
             if (Console.IsOutputRedirected)
@@ -95,7 +96,7 @@ namespace SRCustomLib
                 }
 
                 string status =
-                    $"Listing CDN {spec.Prefix}: page {page:N0}, {files.Count:N0} file(s)";
+                    $"Listing CDN {spec.Prefix}: page {page:N0}, {Pluralize.Count(files.Count, "file")}";
                 if (progressLogger != null)
                 {
                     progressLogger.ProgressLog(status, 0);
@@ -163,7 +164,18 @@ namespace SRCustomLib
                     }
                 }
                 while (!string.IsNullOrWhiteSpace(continuationToken));
-                ReportProgress(force: true);
+
+                string summary =
+                    $"CDN {spec.Prefix} listing complete: {Pluralize.Count(files.Count, "file")} " +
+                    $"across {Pluralize.Count(page, "page")} in {totalTimer.Elapsed.TotalSeconds:F1}s.";
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog(summary, 0);
+                }
+                else
+                {
+                    logger.DebugLog(summary);
+                }
             }
             finally
             {

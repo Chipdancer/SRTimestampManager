@@ -268,6 +268,42 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task InstallAsync_IndexesTwoIdsThatShareAHash()
+        {
+            string firstKey = "beatmaps/100/100-song.synth";
+            string secondKey = "beatmaps/101/101-song.synth";
+            byte[] first = CreateArchive(100, "shared-hash");
+            byte[] second = CreateArchive(101, "shared-hash");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((firstKey, first), (secondKey, second)));
+            server.Enqueue(200, first);
+            server.Enqueue(200, second);
+
+            MapItem firstMap = CreateMap(100, firstKey, published: true, isDraft: false);
+            firstMap.hash = "shared-hash";
+            MapItem secondMap = CreateMap(101, secondKey, published: true, isDraft: false);
+            secondMap.hash = "shared-hash";
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [100] = new CdnContentStatus(100, CdnPublication.Published, firstMap),
+                    [101] = new CdnContentStatus(101, CdnPublication.Published, secondMap),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(result.Downloaded == 2, result.ToString());
+            var loaded = new LocalDatabase(_logger);
+            Assert.True(await loaded.LoadExisting());
+            Assert.Equal(2, loaded.GetFromHashAll("shared-hash").Count);
+            Assert.NotNull(loaded.GetFromPath(Path.Combine(_customSongs, Path.GetFileName(firstKey))));
+            Assert.NotNull(loaded.GetFromPath(Path.Combine(_customSongs, Path.GetFileName(secondKey))));
+            Assert.DoesNotContain(
+                _logger.ErrorMessages,
+                message => message.Contains("Failed to register"));
+        }
+
+        [Fact]
         public async Task InstallAsync_RemovedMapCopiesActiveFileToRemoved()
         {
             string key = "beatmaps/99/99-v2-song.synth";

@@ -16,6 +16,15 @@ namespace SRTimestampLib
     [Serializable]
     public class LocalDatabase
     {
+        public int SameIdDuplicateHashSkipped { get; private set; }
+        public int CrossIdDuplicateHashConflicts { get; private set; }
+
+        public void ResetDuplicateHashCounters()
+        {
+            SameIdDuplicateHashSkipped = 0;
+            CrossIdDuplicateHashConflicts = 0;
+        }
+
         [JsonIgnore]
         private bool _logVerbose = false;
 
@@ -225,8 +234,16 @@ namespace SRTimestampLib
 
             lock (_sync)
             {
+                string recordPath = Path.GetFullPath(record.FilePath);
                 MapVersionRecord? existing = mapVersions.FirstOrDefault(version =>
-                    string.Equals(version.VersionId, record.VersionId, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(version.VersionId, record.VersionId, StringComparison.OrdinalIgnoreCase) ||
+                    (string.Equals(version.ContentKey, record.ContentKey, StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(version.Hash, record.Hash, StringComparison.OrdinalIgnoreCase) &&
+                     version.VersionNumber == record.VersionNumber &&
+                     string.Equals(
+                         Path.GetFullPath(version.FilePath),
+                         recordPath,
+                         StringComparison.OrdinalIgnoreCase)));
                 if (existing == null)
                 {
                     mapVersions.Add(record);
@@ -250,7 +267,7 @@ namespace SRTimestampLib
                 {
                     mapVersionEvents.Add(new MapVersionEvent
                     {
-                        VersionId = record.VersionId,
+                        VersionId = existing.VersionId,
                         FromState = existing.FolderState,
                         ToState = record.FolderState,
                         ChangedAtUtc = record.StateChangedAtUtc,
@@ -374,9 +391,13 @@ namespace SRTimestampLib
         [JsonIgnore]
         private Dictionary<string, MapZMetadata> localMapPathLookup = new(StringComparer.OrdinalIgnoreCase);
 
-        /// Faster lookup of maps by hash
+        /// Faster lookup of maps by hash; the first entry is the primary one.
         [JsonIgnore]
-        private Dictionary<string, MapZMetadata> localMapHashLookup = new();
+        private Dictionary<string, MapZMetadata> localMapHashLookup = new(StringComparer.OrdinalIgnoreCase);
+
+        /// Every map that shares a hash, including different IDs.
+        [JsonIgnore]
+        private Dictionary<string, List<MapZMetadata>> localMapHashAllLookup = new(StringComparer.OrdinalIgnoreCase);
 
         /// Faster lookup of maps by beatmap ID
         [JsonIgnore]
@@ -511,19 +532,9 @@ namespace SRTimestampLib
                     return false;
                 }
 
-                if (localMapHashLookup.TryGetValue(replacement.hash, out var hashMap) &&
-                    !ReferenceEquals(hashMap, existingMap))
-                {
-                    return false;
-                }
-
                 int metadataIndex = localMapMetadata.IndexOf(existingMap);
                 localMapPathLookup.Remove(existingMap.FilePath);
-                if (localMapHashLookup.TryGetValue(existingMap.hash, out hashMap) &&
-                    ReferenceEquals(hashMap, existingMap))
-                {
-                    localMapHashLookup.Remove(existingMap.hash);
-                }
+                RemoveFromHashLookups(existingMap);
                 if (localMapIdLookup.TryGetValue(existingMap.id, out var existingMapsById))
                 {
                     existingMapsById.Remove(existingMap);
@@ -542,7 +553,7 @@ namespace SRTimestampLib
                     localMapMetadata.Add(replacement);
                 }
                 localMapPathLookup.Add(replacement.FilePath, replacement);
-                localMapHashLookup[replacement.hash] = replacement;
+                AddToHashLookups(replacement);
                 if (!localMapIdLookup.TryGetValue(replacement.id, out var replacementMapsById))
                 {
                     replacementMapsById = new List<MapZMetadata>();
@@ -625,7 +636,7 @@ namespace SRTimestampLib
                 }
 
                 localMapPathLookup.Remove(mapMeta.FilePath);
-                localMapHashLookup.Remove(mapMeta.hash);
+                RemoveFromHashLookups(mapMeta);
                 localMapMetadata.Remove(mapMeta);
                 if (localMapIdLookup.TryGetValue(mapMeta.id, out var mapsById))
                 {
@@ -647,6 +658,58 @@ namespace SRTimestampLib
             lock (_sync)
             {
                 return localMapHashLookup.TryGetValue(hash, out var metadata) ? metadata : null;
+            }
+        }
+
+        public List<MapZMetadata> GetFromHashAll(string hash)
+        {
+            lock (_sync)
+            {
+                return localMapHashAllLookup.TryGetValue(hash, out var maps)
+                    ? new List<MapZMetadata>(maps)
+                    : new List<MapZMetadata>();
+            }
+        }
+
+        private void AddToHashLookups(MapZMetadata mapMeta)
+        {
+            if (!localMapHashAllLookup.TryGetValue(mapMeta.hash, out var maps))
+            {
+                maps = new List<MapZMetadata>();
+                localMapHashAllLookup[mapMeta.hash] = maps;
+            }
+            if (!maps.Contains(mapMeta))
+            {
+                maps.Add(mapMeta);
+            }
+            if (!localMapHashLookup.ContainsKey(mapMeta.hash))
+            {
+                localMapHashLookup[mapMeta.hash] = mapMeta;
+            }
+        }
+
+        private void RemoveFromHashLookups(MapZMetadata mapMeta)
+        {
+            if (localMapHashAllLookup.TryGetValue(mapMeta.hash, out var maps))
+            {
+                maps.Remove(mapMeta);
+                if (maps.Count == 0)
+                {
+                    localMapHashAllLookup.Remove(mapMeta.hash);
+                }
+            }
+
+            if (localMapHashLookup.TryGetValue(mapMeta.hash, out var primary) &&
+                ReferenceEquals(primary, mapMeta))
+            {
+                if (maps != null && maps.Count > 0)
+                {
+                    localMapHashLookup[mapMeta.hash] = maps[0];
+                }
+                else
+                {
+                    localMapHashLookup.Remove(mapMeta.hash);
+                }
             }
         }
 
@@ -704,9 +767,7 @@ namespace SRTimestampLib
 
                         // Versions of the same map often share a hash. Keep the first
                         // index entry and let the version history record the other file.
-                        logger.DebugLog(
-                            $"Duplicate hash for beatmap ID {mapMeta.id}; keeping existing entry " +
-                            $"'{existingMap.FilePath}' and not indexing '{mapMeta.FilePath}'.");
+                        SameIdDuplicateHashSkipped++;
                         return true;
                     }
 
@@ -714,24 +775,13 @@ namespace SRTimestampLib
                     if (_duplicateHashConflictKeys.Add(conflictKey))
                     {
                         _duplicateHashConflicts.Add((existingMap, mapMeta));
+                        CrossIdDuplicateHashConflicts++;
                     }
 
-                    string message =
-                        $"Duplicate map hash '{mapMeta.hash}' was not indexed. " +
-                        $"Existing entry: ID {existingMap.id}, '{existingMap.FilePath}'. " +
-                        $"Skipped entry: ID {mapMeta.id}, '{mapMeta.FilePath}'.";
-                    if (logger is ISRWarningLogHandler warningLogger)
-                    {
-                        warningLogger.WarningLog(message);
-                    }
-                    else
-                    {
-                        logger.DebugLog(message);
-                    }
-                    return false;
-                    // logger.DebugLog($"Removing map with matching hash {mapMeta.hash}");
-                    // localMapMetadata.Remove(localMapHashLookup[mapMeta.hash]);
-                    // localMapHashLookup.Remove(mapMeta.hash);
+                    logger.DebugLog(
+                        $"Shared hash for map IDs {existingMap.id} and {mapMeta.id}; " +
+                        $"indexing both ('{Path.GetFileName(existingMap.FilePath)}', " +
+                        $"'{Path.GetFileName(mapMeta.FilePath)}').");
                 }
 
                 if (_logVerbose)
@@ -748,7 +798,7 @@ namespace SRTimestampLib
                     mapMeta.VersionNumber = MapVersionHelper.GetVersionNumber(mapMeta.FilePath);
                 }
                 localMapPathLookup.Add(mapMeta.FilePath, mapMeta);
-                localMapHashLookup.Add(mapMeta.hash, mapMeta);
+                AddToHashLookups(mapMeta);
                 localMapMetadata.Add(mapMeta);
                 if (!localMapIdLookup.TryGetValue(mapMeta.id, out var mapsById))
                 {
@@ -971,11 +1021,12 @@ namespace SRTimestampLib
         {
             localMapPathLookup.Clear();
             localMapHashLookup.Clear();
+            localMapHashAllLookup.Clear();
             localMapIdLookup.Clear();
             foreach (var mapMeta in localMapMetadata)
             {
                 localMapPathLookup[mapMeta.FilePath] = mapMeta;
-                localMapHashLookup[mapMeta.hash] = mapMeta;
+                AddToHashLookups(mapMeta);
                 if (!localMapIdLookup.TryGetValue(mapMeta.id, out var mapsById))
                 {
                     mapsById = new List<MapZMetadata>();

@@ -399,7 +399,7 @@ internal static class ReportCommand
                 Console.Error.WriteLine("Failed to save refreshed availability cache.");
                 return 1;
             }
-            Console.WriteLine($"Checked SynthRiderz availability for {mapIds.Length} map ID(s).");
+            Console.WriteLine($"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}.");
             Console.WriteLine();
         }
 
@@ -415,7 +415,7 @@ internal static class ReportCommand
             return 1;
         }
 
-        Console.WriteLine($"Scanned {report.ScannedFiles} current beatmap(s).");
+        Console.WriteLine($"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
         Console.WriteLine();
         if (selectedCategories.Count == 0)
         {
@@ -644,7 +644,7 @@ internal static class ReportCommand
                 Console.Error.WriteLine("Failed to refresh the mapper cache.");
                 return 1;
             }
-            Console.WriteLine($"Refreshed {refreshed} mapper record(s).");
+            Console.WriteLine($"Refreshed {Pluralize.Count(refreshed, "mapper record")}.");
             if (selector == null)
             {
                 return 0;

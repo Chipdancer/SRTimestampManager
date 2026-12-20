@@ -1321,8 +1321,14 @@ the final reported page.
 
 ### D41 — Duplicate hashes
 
-- One confirmed unavailable: archive that file to `OLD_VERSIONS`.
-- Both available: warn and change nothing automatically.
+- Different beatmap IDs may legitimately share a hash. Index every ID and path in
+  `library.sqlite`, keep a primary hash lookup for older callers, and expose all hash
+  matches for duplicate-aware callers. API availability is cached per ID.
+- Same ID with multiple versions: keep one active index entry and record the other paths
+  in version history.
+- One ID confirmed unavailable: archive that file to `REMOVED` as a copy and keep the
+  surviving ID indexed.
+- Both IDs available: keep both copies and log the shared hash at debug level.
 - Both unavailable: warn and change neither files nor database.
 - Transient API failures are unknown, never proof of unavailability.
 

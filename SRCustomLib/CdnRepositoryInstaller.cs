@@ -70,6 +70,7 @@ namespace SRCustomLib
         private readonly ISRLogHandler _logger;
         private readonly CdnBulkDownloader _downloader;
         private int _ignoredCandidates;
+        private int _metadataRepairedReuseCount;
         private readonly HashSet<string> _claimedLocalPaths = new(StringComparer.OrdinalIgnoreCase);
         private Dictionary<int, List<string>>? _renamableFilesById;
 
@@ -93,9 +94,11 @@ namespace SRCustomLib
             ValidateOptions(options);
             string root = Path.GetFullPath(options.CustomSongsRoot);
             _ignoredCandidates = 0;
+            _metadataRepairedReuseCount = 0;
             _claimedLocalPaths.Clear();
             _renamableFilesById = null;
             await _files.db.Load();
+            _files.db.ResetDuplicateHashCounters();
 
             IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListBeatmapFilesAsync(
                 _logger,
@@ -236,7 +239,7 @@ namespace SRCustomLib
             if (_ignoredCandidates > 0)
             {
                 _logger.DebugLog(
-                    $"Ignored {_ignoredCandidates:N0} existing file(s) whose size or ETag " +
+                    $"Ignored {Pluralize.Count(_ignoredCandidates, "existing file")} whose size or ETag " +
                     "does not match the CDN.");
             }
 
@@ -374,6 +377,22 @@ namespace SRCustomLib
                 }
             }
 
+            if (_metadataRepairedReuseCount > 0)
+            {
+                _logger.DebugLog(
+                    $"Reused {Pluralize.Count(_metadataRepairedReuseCount, "metadata-repaired CDN file")} " +
+                    "with a different size.");
+            }
+
+            int sharedHashCopies = _files.db.SameIdDuplicateHashSkipped;
+            int sharedHashConflicts = _files.db.CrossIdDuplicateHashConflicts;
+            if (sharedHashCopies > 0 || sharedHashConflicts > 0)
+            {
+                _logger.DebugLog(
+                    $"Shared hashes: {Pluralize.Count(sharedHashCopies, "same-ID copy", "same-ID copies")} " +
+                    $"kept out of the index, {Pluralize.Count(sharedHashConflicts, "multi-ID pair")} indexed.");
+            }
+
             if (!await _files.db.Save(true))
             {
                 _logger.ErrorLog("Failed to save the local database after the CDN install.");
@@ -508,9 +527,7 @@ namespace SRCustomLib
                         isCurrent &&
                         await LocalMetadataMatchesApiAsync(candidate, status.Map, cancellationToken))
                     {
-                        _logger.DebugLog(
-                            $"Reusing metadata-repaired CDN file {candidate}; its size {length:N0} " +
-                            $"differs from the CDN size {file.Size:N0}.");
+                        _metadataRepairedReuseCount++;
                         return candidate;
                     }
 

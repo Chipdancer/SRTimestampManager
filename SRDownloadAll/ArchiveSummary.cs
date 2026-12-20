@@ -518,13 +518,13 @@ internal static class ArchiveSummary
                     LogProgress(
                         progressLogger,
                         true,
-                        $"Comparing archived copy {Path.GetFileName(archivedPath)} with {activePaths.Count} active file(s).");
+                        $"Comparing archived copy {Path.GetFileName(archivedPath)} with {Pluralize.Count(activePaths.Count, "active file")}.");
                 }
                 else
                 {
                     ConsoleOutput.WriteLogLine(
                         $"Checking archived copy {processed:N0}/{archivedFileCount:N0}: " +
-                        $"{Path.GetFileName(archivedPath)} against {activePaths.Count} current file(s).");
+                        $"{Path.GetFileName(archivedPath)} against {Pluralize.Count(activePaths.Count, "current file")}.");
                 }
 
                 bool identical = false;
@@ -804,7 +804,7 @@ internal static class ArchiveSummary
             return;
         }
 
-        ConsoleOutput.WriteLine($"Found {groups.Count} beatmap ID(s) with multiple versions:", ConsoleColor.Cyan);
+        ConsoleOutput.WriteLine($"Found {Pluralize.Count(groups.Count, "beatmap ID", "beatmap IDs")} with multiple versions:", ConsoleColor.Cyan);
         foreach (var group in groups)
         {
             bool hasCurrent = group.Versions.Any(version => version.Files.Any(map => map.IsCurrent));

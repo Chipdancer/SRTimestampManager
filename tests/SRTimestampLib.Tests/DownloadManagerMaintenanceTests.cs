@@ -205,6 +205,27 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ResolveDuplicateHashConflicts_KeepsBothAvailableCopies()
+        {
+            string firstPath = CreateMap("one.synth", 1, "same-hash");
+            string secondPath = CreateMap("two.synth", 2, "same-hash");
+            using var server = new TestHttpServer();
+            server.Enqueue(200, "{\"id\":1,\"published\":true,\"hash\":\"same-hash\",\"filename\":\"one.synth\"}");
+            server.Enqueue(200, "{\"id\":2,\"published\":true,\"hash\":\"same-hash\",\"filename\":\"two.synth\"}");
+            var manager = CreateManager(server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "same-hash", firstPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(2, "same-hash", secondPath), _logger);
+
+            await manager.ResolveDuplicateHashConflicts(CancellationToken.None);
+
+            Assert.True(File.Exists(firstPath));
+            Assert.True(File.Exists(secondPath));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, "REMOVED")));
+            Assert.Equal(2, manager.customFileManager.db.GetFromHashAll("same-hash").Count);
+            Assert.Equal(2, server.RequestCount);
+        }
+
+        [Fact]
         public async Task ArchiveSupersededInstalledVersions_MovesOldVersionsAndKeepsCurrent()
         {
             string oldPath = CreateMap("1-v1-song.synth", 1, "old-hash");
