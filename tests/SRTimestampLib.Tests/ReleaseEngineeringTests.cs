@@ -417,7 +417,7 @@ namespace SRTimestampLib.Tests
 
         [Theory]
         [InlineData(true, MapArchiveState.Active, ArchiveFolders.OldDrafts, true)]
-        [InlineData(false, MapArchiveState.Removed, ArchiveFolders.Removed, true)]
+        [InlineData(false, MapArchiveState.Removed, ArchiveFolders.Removed, false)]
         [InlineData(false, MapArchiveState.Unpublished, ArchiveFolders.Unpublished, false)]
         [InlineData(false, MapArchiveState.NeverOnSite, ArchiveFolders.Private, false)]
         [InlineData(false, MapArchiveState.Superseded, ArchiveFolders.OldVersions, true)]
@@ -631,7 +631,7 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
-        public void ArchiveCopyManager_DoesNotCopyDraftsOrMoveOnlyDestinations()
+        public void ArchiveCopyManager_CopiesRemovedAndSkipsMoveOnlyDestinations()
         {
             string customSongs = Path.Combine(_directory, "CustomSongs");
             Directory.CreateDirectory(customSongs);
@@ -652,7 +652,7 @@ namespace SRTimestampLib.Tests
             });
 
             Assert.False(Directory.Exists(Path.Combine(customSongs, ArchiveFolders.OldDrafts)));
-            Assert.False(Directory.Exists(Path.Combine(customSongs, ArchiveFolders.Removed)));
+            Assert.True(Directory.Exists(Path.Combine(customSongs, ArchiveFolders.Removed)));
         }
 
 

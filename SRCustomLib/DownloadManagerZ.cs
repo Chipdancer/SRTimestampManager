@@ -480,74 +480,50 @@ namespace SRCustomLib
             }
         }
 
-        private static string MissingBeatmapIdCachePath =>
+        private static string LegacyMissingBeatmapIdCachePath =>
             Path.Combine(FileUtils.GetPersistentFolder(), "SRDownloadAll_missing_beatmap_ids.json");
 
         private async Task<HashSet<int>> LoadMissingBeatmapIdCache(bool forceProbe)
         {
-            string path = MissingBeatmapIdCachePath;
+            string legacyPath = LegacyMissingBeatmapIdCachePath;
             if (forceProbe)
             {
-                try
+                customFileManager.db.ReplaceConfirmedMissingApiMapIds(Array.Empty<int>());
+                if (File.Exists(legacyPath))
                 {
-                    if (File.Exists(path))
-                    {
-                        File.Delete(path);
-                    }
-                    if (await SaveMissingBeatmapIdCache(new HashSet<int>()))
-                    {
-                        logger.DebugLog($"Reset missing beatmap ID cache at {path}");
-                    }
+                    FileUtils.DeleteFile(legacyPath, logger);
                 }
-                catch (Exception e)
-                {
-                    logger.ErrorLog($"Failed to reset missing beatmap ID cache: {e.Message}");
-                }
-
+                logger.DebugLog("Reset confirmed missing beatmap ID cache in library.sqlite");
                 return new HashSet<int>();
             }
 
-            if (!File.Exists(path))
+            HashSet<int> missingIds = customFileManager.db.GetConfirmedMissingApiMapIdsCopy();
+            if (!File.Exists(legacyPath))
             {
-                return new HashSet<int>();
+                return missingIds;
             }
 
             try
             {
-                string json = await File.ReadAllTextAsync(path);
-                var ids = JsonConvert.DeserializeObject<HashSet<int>>(json) ?? new HashSet<int>();
-                return ids.Where(id => id > 0).ToHashSet();
+                string json = await File.ReadAllTextAsync(legacyPath);
+                var legacyIds = JsonConvert.DeserializeObject<HashSet<int>>(json) ?? new HashSet<int>();
+                missingIds.UnionWith(legacyIds.Where(id => id > 0));
+                customFileManager.db.ReplaceConfirmedMissingApiMapIds(missingIds);
+                FileUtils.DeleteFile(legacyPath, logger);
+                logger.DebugLog("Migrated legacy missing beatmap ID cache into library.sqlite");
             }
             catch (Exception e)
             {
-                logger.ErrorLog($"Failed to read missing beatmap ID cache: {e.Message}");
-                return new HashSet<int>();
+                logger.ErrorLog($"Failed to migrate legacy missing beatmap ID cache: {e.Message}");
             }
+
+            return missingIds;
         }
 
-        private async Task<bool> SaveMissingBeatmapIdCache(HashSet<int> missingIds)
+        private Task<bool> SaveMissingBeatmapIdCache(HashSet<int> missingIds)
         {
-            string path = MissingBeatmapIdCachePath;
-            string tempPath = path + $".{Guid.NewGuid():N}.tmp";
-            try
-            {
-                string json = JsonConvert.SerializeObject(missingIds.OrderBy(id => id).ToArray(), Formatting.Indented);
-                await File.WriteAllTextAsync(tempPath, json);
-                File.Move(tempPath, path, true);
-                return true;
-            }
-            catch (Exception e)
-            {
-                logger.ErrorLog($"Failed to save missing beatmap ID cache: {e.Message}");
-                return false;
-            }
-            finally
-            {
-                if (File.Exists(tempPath))
-                {
-                    FileUtils.DeleteFile(tempPath, logger);
-                }
-            }
+            customFileManager.db.ReplaceConfirmedMissingApiMapIds(missingIds);
+            return Task.FromResult(true);
         }
 
         public List<(MapItem Draft, MapItem Published)> FindDownloadedDraftsWithPublishedMatches(IEnumerable<MapItem> publishedMaps)
@@ -1981,38 +1957,62 @@ namespace SRCustomLib
                 string archiveDirectory = Path.Combine(customSongsRoot, folderName);
                 Directory.CreateDirectory(archiveDirectory);
                 string destinationPath = Path.Combine(archiveDirectory, Path.GetFileName(fullSourcePath));
-                if (File.Exists(destinationPath))
+                bool copyOnly = ArchiveFolders.IsCopyOnly(folderName);
+                if (File.Exists(destinationPath) && !copyOnly)
                 {
                     string name = Path.GetFileNameWithoutExtension(destinationPath);
                     string extension = Path.GetExtension(destinationPath);
                     destinationPath = Path.Combine(archiveDirectory, $"{name}-{Guid.NewGuid():N}{extension}");
                 }
 
-                logger.DebugLog($"Moving {Path.GetFileName(fullSourcePath)} to {folderName}");
-                File.Move(fullSourcePath, destinationPath);
+                logger.DebugLog(
+                    $"{(copyOnly ? "Copying" : "Moving")} {Path.GetFileName(fullSourcePath)} to {folderName}");
+                if (copyOnly)
+                {
+                    File.Copy(fullSourcePath, destinationPath, overwrite: true);
+                }
+                else
+                {
+                    File.Move(fullSourcePath, destinationPath);
+                }
+
                 var existingMap = customFileManager.db.GetFromPath(sourcePath) ??
                     customFileManager.db.GetFromPath(fullSourcePath);
                 if (existingMap != null)
                 {
-                    bool databaseUpdated = replacementMap != null
-                        ? customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap)
-                        : customFileManager.db.RemoveMapByPath(existingMap.FilePath);
-                    if (!databaseUpdated)
+                    if (copyOnly)
                     {
-                        try
+                        if (replacementMap != null &&
+                            !customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap))
                         {
-                            File.Move(destinationPath, fullSourcePath);
-                        }
-                        catch (System.Exception rollbackException)
-                        {
+                            FileUtils.DeleteFile(destinationPath, logger);
                             logger.ErrorLog(
-                                $"Failed to restore '{fullSourcePath}' after its database update failed: {rollbackException.Message}");
+                                $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}");
+                            return false;
                         }
-                        logger.ErrorLog(
-                            replacementMap != null
-                                ? $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}"
-                                : $"Failed to remove archived map database entry: {existingMap.FilePath}");
-                        return false;
+                    }
+                    else
+                    {
+                        bool databaseUpdated = replacementMap != null
+                            ? customFileManager.db.ReplaceMapByPath(existingMap.FilePath, replacementMap)
+                            : customFileManager.db.RemoveMapByPath(existingMap.FilePath);
+                        if (!databaseUpdated)
+                        {
+                            try
+                            {
+                                File.Move(destinationPath, fullSourcePath);
+                            }
+                            catch (System.Exception rollbackException)
+                            {
+                                logger.ErrorLog(
+                                    $"Failed to restore '{fullSourcePath}' after its database update failed: {rollbackException.Message}");
+                            }
+                            logger.ErrorLog(
+                                replacementMap != null
+                                    ? $"Failed to replace archived map database entry: {existingMap.FilePath} -> {replacementMap.FilePath}"
+                                    : $"Failed to remove archived map database entry: {existingMap.FilePath}");
+                            return false;
+                        }
                     }
 
                     DateTime now = DateTime.UtcNow;
@@ -2032,9 +2032,9 @@ namespace SRCustomLib
                         FirstSeenAtUtc = now,
                         LastSeenAtUtc = now,
                         StateChangedAtUtc = now,
-                    }, $"moved to {folderName}");
+                    }, $"{(copyOnly ? "copied" : "moved")} to {folderName}");
 
-                    if (ArchiveFolders.IsMoveOnly(folderName))
+                    if (!copyOnly && ArchiveFolders.IsMoveOnly(folderName))
                     {
                         customFileManager.DeleteSynthDbRowsForFileName(
                             Path.GetFileName(fullSourcePath),

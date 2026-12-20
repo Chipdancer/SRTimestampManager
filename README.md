@@ -372,7 +372,7 @@ For maps, the install destination depends on the API state:
 | Published | `CustomSongs` | `OLD_VERSIONS` |
 | Draft | `CustomSongs` | `OLD_DRAFTS` |
 | Unpublished | `CustomSongs` plus an `UNPUBLISHED` copy | `OLD_VERSIONS` |
-| Removed | `REMOVED` | `REMOVED` (or `OLD_DRAFTS` for a known draft) |
+| Removed | `REMOVED` copy; the active file stays in `CustomSongs` | `REMOVED` copies (or `OLD_DRAFTS` for a known draft) |
 
 Existing map files are found in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`,
 `REMOVED`, and `PRIVATE`. A file in the wrong folder is moved or copied instead of
@@ -458,6 +458,16 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.3
+
+- A renamed map now replaces its old database entry when the old path no longer exists,
+  instead of reporting a duplicate hash against the missing filename.
+- The confirmed-missing beatmap ID cache now lives in `api-cache.sqlite`. The legacy
+  `SRDownloadAll_missing_beatmap_ids.json` file is migrated once and removed.
+- `REMOVED` is now a copy-only backup. Removing or superseding a map copies it to `REMOVED`
+  while the active file and its SynthDB row stay in `CustomSongs`. `UNPUBLISHED` remains
+  copy-only; when the map is published again, only the backup copy is removed.
 
 ## Version 1.14.2
 

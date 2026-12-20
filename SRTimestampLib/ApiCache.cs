@@ -248,6 +248,24 @@ namespace SRTimestampLib
             }
         }
 
+        public bool ReplaceConfirmedMissingApiMapIds(IEnumerable<int> ids)
+        {
+            lock (_sync)
+            {
+                var next = ids.Where(id => id > 0).ToHashSet();
+                if (next.SetEquals(confirmedMissingApiMapIds))
+                {
+                    return false;
+                }
+
+                confirmedMissingApiMapIds.Clear();
+                confirmedMissingApiMapIds.UnionWith(next);
+                confirmedAvailableApiMapIds.ExceptWith(next);
+                MarkDirty();
+                return true;
+            }
+        }
+
         public HashSet<int> GetConfirmedMissingApiMapIdsCopy()
         {
             lock (_sync)

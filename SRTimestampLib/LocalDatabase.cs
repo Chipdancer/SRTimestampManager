@@ -69,6 +69,9 @@ namespace SRTimestampLib
         public bool SetApiMapAvailability(int id, bool isAvailable) =>
             _apiCache.SetApiMapAvailability(id, isAvailable);
 
+        public bool ReplaceConfirmedMissingApiMapIds(IEnumerable<int> ids) =>
+            _apiCache.ReplaceConfirmedMissingApiMapIds(ids);
+
         public ContentTombstone? GetContentTombstone(ContentType type, int id) =>
             _apiCache.GetContentTombstone(type, id);
 
@@ -681,7 +684,10 @@ namespace SRTimestampLib
                     {
                         bool newIsActive = !MapVersionHelper.IsArchivePath(mapMeta.FilePath);
                         bool existingIsActive = !MapVersionHelper.IsArchivePath(existingMap.FilePath);
-                        if (newIsActive && !existingIsActive)
+                        bool existingFileExists = File.Exists(existingMap.FilePath);
+                        bool newFileExists = File.Exists(mapMeta.FilePath);
+                        if ((!existingFileExists && newFileExists) ||
+                            (newIsActive && !existingIsActive))
                         {
                             if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
                             {

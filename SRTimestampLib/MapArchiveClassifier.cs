@@ -35,8 +35,8 @@ namespace SRTimestampLib
             {
                 MapArchiveState.Removed => new ArchiveDestination(
                     ArchiveFolders.Removed,
-                    true,
-                    "The API confirms the map ID is gone"),
+                    false,
+                    "The API confirms the map ID is gone; keep a copy in CustomSongs"),
                 MapArchiveState.Unpublished => new ArchiveDestination(
                     ArchiveFolders.Unpublished,
                     false,

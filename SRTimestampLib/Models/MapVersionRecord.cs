@@ -49,11 +49,11 @@ namespace SRTimestampLib.Models
 
         public static bool IsMoveOnly(string folder) =>
             string.Equals(folder, OldDrafts, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(folder, OldVersions, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(folder, Removed, StringComparison.OrdinalIgnoreCase);
+            string.Equals(folder, OldVersions, StringComparison.OrdinalIgnoreCase);
 
         public static bool IsCopyOnly(string folder) =>
             string.Equals(folder, Unpublished, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(folder, Private, StringComparison.OrdinalIgnoreCase);
+            string.Equals(folder, Private, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(folder, Removed, StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -877,6 +877,8 @@ namespace SRCustomLib
                     File.GetLastWriteTimeUtc(sourcePath),
                     _logger);
             }
+
+            ApplyTimestamp(copyPath, action);
         }
 
         private void RecordVersion(string path, string folder, MapZMetadata? metadata)

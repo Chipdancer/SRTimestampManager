@@ -816,14 +816,15 @@ missing API response does not erase what was last observed. `map_versions` and
 provenance, site timestamps, archive validation, filesystem and SynthDB values, archive
 destination, and map version history.
 
-Archive destinations are exclusive. `OLD_DRAFTS`, `OLD_VERSIONS`, and `REMOVED` are
-move-only; `UNPUBLISHED` and `PRIVATE` are copy-only backups that leave the active
+Archive destinations are exclusive. `OLD_DRAFTS` and `OLD_VERSIONS` are move-only;
+`REMOVED`, `UNPUBLISHED`, and `PRIVATE` are copy-only backups that leave the active
 `CustomSongs` file and SynthDB row in place. `MapArchiveClassifier` maps one active file to
-one destination, and `ArchiveCopyManager` keeps at most one copy-only backup per map,
-removing the stale copy when the classification changes. Move-only moves delete the
+one destination, and `ArchiveCopyManager` keeps at most one unpublished or private backup
+per map, removing the stale copy when the classification changes. Move-only moves delete the
 `TracksCache` row and keep version history; copy-only backups never index the backup path as
 an active map. Removing or reclassifying a copy-only backup marks its version record
-`deleted` and appends an event.
+`deleted` and appends an event. A republished map removes its `UNPUBLISHED` backup but keeps
+the active file.
 
 Encrypted archive entries are read only with a runtime password supplied by
 `--synth-password` or `--synth-password-file`. `SynthArchiveDecryptor` supports standard
@@ -939,7 +940,7 @@ version. Removed maps remain eligible so stale library entries can be cleaned up
 | Published | `CustomSongs` | `OLD_VERSIONS` |
 | Draft | `CustomSongs` | `OLD_DRAFTS` |
 | Unpublished | `CustomSongs` plus `UNPUBLISHED` copy | `OLD_VERSIONS` |
-| Removed | `REMOVED` | `REMOVED` or `OLD_DRAFTS` for a known draft |
+| Removed | `REMOVED` copy; the active file stays in `CustomSongs` | `REMOVED` copies or `OLD_DRAFTS` for a known draft |
 
 The current version is the API `filename` when it matches a CDN object; otherwise the
 highest `vN` version, with `LastModified` and filename as tie-breakers. With the default
@@ -957,8 +958,8 @@ size, and optional ETag checks as the mirror.
 
 The installer updates `library.sqlite`: it records API availability, clears stale removal
 tombstones for available maps, marks removed maps, adds or moves the map record, and records
-the version in its folder. Copy-only `UNPUBLISHED` files get a version record but are not
-added as a second local map.
+the version in its folder. Copy-only `UNPUBLISHED` and `REMOVED` files get a version record
+but are not added as a second local map.
 
 Timestamps follow `TimestampSelector` precedence. The current version uses the API timestamp
 first. Older versions have no separate API record, so they use the archive timestamp. For a

@@ -197,7 +197,7 @@ namespace SRTimestampLib.Tests
 
             await manager.ResolveDuplicateHashConflicts(CancellationToken.None);
 
-            Assert.False(File.Exists(firstPath));
+            Assert.True(File.Exists(firstPath));
             Assert.True(File.Exists(Path.Combine(_songsDirectory, "REMOVED", "one.synth")));
             Assert.True(File.Exists(secondPath));
             Assert.Equal(2, manager.customFileManager.db.GetFromHash("same-hash")!.id);
@@ -266,6 +266,7 @@ namespace SRTimestampLib.Tests
             Assert.Equal(1, server.RequestCount);
 
             var secondManager = CreateManager(downloadUrl: server.BaseUrl + "download");
+            await secondManager.customFileManager.db.Load();
             DownloadResult second = await secondManager.DownloadBeatmapsByIdWalk(
                 1,
                 1,
@@ -277,6 +278,31 @@ namespace SRTimestampLib.Tests
             Assert.Contains(_logger.DebugMessages, message => message.Contains("Cached:1"));
         }
 
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_MigratesLegacyMissingCache()
+        {
+            string legacyPath = Path.Combine(
+                _persistentDirectory,
+                "SRDownloadAll_missing_beatmap_ids.json");
+            await File.WriteAllTextAsync(legacyPath, "[42]");
+            using var server = new TestHttpServer();
+            var manager = CreateManager(downloadUrl: server.BaseUrl + "download");
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                42,
+                42,
+                42,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.True(manager.customFileManager.db.IsApiMapConfirmedMissing(42));
+            Assert.False(File.Exists(legacyPath));
+            Assert.Equal(0, server.RequestCount);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Migrated legacy missing beatmap ID cache"));
+        }
 
         [Fact]
         public async Task DownloadBeatmapsByIdWalk_MarksAnInstalledMapMissing()
@@ -298,6 +324,8 @@ namespace SRTimestampLib.Tests
             Assert.True(result.Success);
             Assert.True(manager.customFileManager.db.IsApiMapConfirmedMissing(4998));
             Assert.True(manager.customFileManager.db.IsContentRemoved(ContentType.Map, 4998));
+            Assert.True(File.Exists(mapPath));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "REMOVED", "4998-song.synth")));
         }
 
         [Fact]

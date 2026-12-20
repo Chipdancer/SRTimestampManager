@@ -268,6 +268,33 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task InstallAsync_RemovedMapCopiesActiveFileToRemoved()
+        {
+            string key = "beatmaps/99/99-v2-song.synth";
+            byte[] payload = CreateArchive(99, "hash-99-v2");
+            string activePath = Path.Combine(_customSongs, Path.GetFileName(key));
+            File.WriteAllBytes(activePath, payload);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml((key, payload)));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [99] = new CdnContentStatus(99, CdnPublication.Removed, null),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, result.FilesCopied);
+            Assert.True(File.Exists(activePath));
+            Assert.True(File.Exists(Path.Combine(
+                _customSongs,
+                ArchiveFolders.Removed,
+                Path.GetFileName(key))));
+        }
+
+        [Fact]
         public async Task InstallAsync_RemovedMapRoutesFilesToRemovedAndFixesTimestamp()
         {
             string v1Key = "beatmaps/99/99-v1-song.synth";

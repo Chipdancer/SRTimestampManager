@@ -64,6 +64,25 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void TryAddMap_ReplacesAnEntryWhoseFileWasRenamed()
+        {
+            string oldPath = MapPath("Unknown-Removed-Handlebars.synth");
+            string newPath = MapPath("2034-Flobots-Handlebars-SonsLestat.synth");
+            Directory.CreateDirectory(Path.GetDirectoryName(oldPath)!);
+            File.WriteAllText(oldPath, "old");
+            var database = new LocalDatabase(_logger);
+            Assert.True(database.TryAddMap(new MapZMetadata(2034, "hash-2034", oldPath), _logger));
+
+            File.Delete(oldPath);
+            File.WriteAllText(newPath, "new");
+            Assert.True(database.TryAddMap(new MapZMetadata(2034, "hash-2034", newPath), _logger));
+
+            Assert.Null(database.GetFromPath(oldPath));
+            Assert.NotNull(database.GetFromPath(newPath));
+            Assert.Single(database.GetLocalMapsByIdCopy(2034));
+        }
+
+        [Fact]
         public void TryAddMap_RecordsAConflictForADuplicateHash()
         {
             var database = new LocalDatabase(_logger);
