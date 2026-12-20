@@ -135,11 +135,25 @@ function Write-ReleaseNotes {
     $versionSection = [regex]::Match($readmeText, $versionSectionPattern)
     $highlights = @()
     if ($versionSection.Success) {
-        $highlights = @(
-            $versionSection.Groups[1].Value -split '\r?\n' |
-                Where-Object { $_ -match '^\s*-\s+' } |
-                ForEach-Object { $_.Trim() }
-        )
+        $current = $null
+        foreach ($line in ($versionSection.Groups[1].Value -split '\r?\n')) {
+            if ($line -match '^\s*-\s+(.*)$') {
+                if ($current) {
+                    $highlights += $current
+                }
+                $current = $matches[1].Trim()
+            }
+            elseif ($current -and $line -match '^\s+\S') {
+                $current += ' ' + $line.Trim()
+            }
+            elseif ($current) {
+                $highlights += $current
+                $current = $null
+            }
+        }
+        if ($current) {
+            $highlights += $current
+        }
     }
 
     if ($highlights.Count -eq 0 -and $previousTag) {
