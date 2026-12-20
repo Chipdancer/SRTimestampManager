@@ -29,7 +29,8 @@ namespace SRTimestampLib
             DateTime? localMappingUtc = null,
             DateTime? synthDbTimestampUtc = null,
             ArchiveTimestampInfo? archive = null,
-            int contentId = 0)
+            int contentId = 0,
+            bool preferCdnLastModified = false)
         {
             if (archive != null)
             {
@@ -77,6 +78,11 @@ namespace SRTimestampLib
             if (state.SiteUploadedAtUtc.HasValue)
             {
                 return Set(state, state.SiteUploadedAtUtc, TimestampSources.SiteUploadedAt);
+            }
+
+            if (preferCdnLastModified && state.CdnLastModifiedUtc.HasValue)
+            {
+                return Set(state, state.CdnLastModifiedUtc, TimestampSources.CdnLastModified);
             }
 
             if (archive?.MetadataRejected == true && archive.TimestampUtc.HasValue)

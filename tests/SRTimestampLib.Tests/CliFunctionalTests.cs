@@ -726,6 +726,7 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Map selection", capture.Out);
             Assert.Contains("--synplicity", capture.Out);
             Assert.Contains("--torrent", capture.Out);
+            Assert.Contains("--move-old-versions", capture.Out);
 
             capture.Clear();
             await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--reconcile", "--scan-all" });
@@ -745,6 +746,11 @@ namespace SRTimestampLib.Tests
 
             capture.Clear();
             await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--reconcile", "--synplicity" });
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            await SRDownloadAll.SRDownloadAll.RunAsync(
+                new[] { "--reconcile", "--move-old-versions" });
             Assert.Contains("Invalid arguments.", capture.Error);
         }
 

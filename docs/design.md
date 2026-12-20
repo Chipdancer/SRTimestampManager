@@ -77,7 +77,8 @@ live in `docs/testing.md`.
 | D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
 | D64 | CDN archives use the bucket listing for maps and stages, and the API for avatars and playlists | Fixed |
 | D65 | CDN install routes maps into archive folders and non-map content into its live folders | Fixed |
-| D66 | API cache records CDN listing timestamps and timestamp selection uses the older CDN or archive value | Fixed |
+| D66 | API cache records CDN listing timestamps and old versions use the CDN value before archive metadata | Fixed |
+| D67 | Newer drafts stay active with the latest published version, and old versions move only on an explicit flag or a newer download | Fixed |
 
 ## Implementation status
 
@@ -158,7 +159,8 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D63 | Stage timestamps write `StagesCache` | Implemented | `CustomFileManager.UpdateSynthDbContentTimestamps`, `ContentDownloadManager` refresh path, stage SynthDB tests |
 | D64 | CDN archive mirror and content coverage | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `ApiContentArchiver`, `CdnStatusProvider`, `srm cdn`, `CdnArchiveTests` |
 | D65 | CDN live-library install | Implemented | `CdnRepositoryInstaller`, `CdnContentInstaller`, `ContentDownloadManager`, `srm cdn install`, installer tests |
-| D66 | CDN metadata in the API cache and CDN/archive timestamp comparison | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
+| D66 | CDN metadata in the API cache and CDN-first old-version timestamps | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
+| D67 | Draft retention and explicit old-version moves | Implemented | `ArchiveSummary`, `DownloadManagerZ`, `CdnRepositoryInstaller`, `srm download --move-old-versions`, `ReleaseEngineeringTests`, `DownloadManagerMaintenanceTests`, `CdnRepositoryInstallerTests` |
 
 ## 1. Product and CLI
 
@@ -921,6 +923,8 @@ hash already match the API, even if its size differs from the CDN listing. If a 
 has the right Z ID and size but an unknown filename, install renames it to the CDN filename
 instead of downloading a duplicate. Draft files with a published, unpublished, or removed
 version are archived under `OLD_DRAFTS`; non-draft superseded versions use `OLD_VERSIONS`.
+The latest draft remains active when it is newer than the latest published version, so both
+the published map and the newer draft stay in `CustomSongs`.
 If a CDN archive has no `synthriderz.meta.json`, install creates one before registration.
 The current version uses the API hash; an archived version uses the file SHA-256 because its
 site hash is not available. `--overwrite` forces a new copy. API
@@ -948,7 +952,7 @@ version. Removed maps remain eligible so stale library entries can be cleaned up
 
 | API state | Current version | Older versions with `--all-versions` |
 | --- | --- | --- |
-| Published | `CustomSongs` | `OLD_VERSIONS` |
+| Published | `CustomSongs`; a newer draft also stays in `CustomSongs` | `OLD_VERSIONS`, or `OLD_DRAFTS` for drafts |
 | Draft | `CustomSongs` | `OLD_DRAFTS` |
 | Unpublished | `CustomSongs` plus `UNPUBLISHED` copy | `OLD_VERSIONS` |
 | Removed | `REMOVED` copy; the active file stays in `CustomSongs` | `REMOVED` copies or `OLD_DRAFTS` for a known draft |
@@ -973,11 +977,12 @@ the version in its folder. Copy-only `UNPUBLISHED` and `REMOVED` files get a ver
 but are not added as a second local map.
 
 Timestamps follow `TimestampSelector` precedence. The current version uses the API timestamp
-first. Older versions have no separate API record, so they use the archive timestamp. For a
-removed map, `SynthArchiveReader` compares the `synthriderz.meta.json` timestamp with the
-newest date in the other JSON/BIN entries. A difference greater than one day rejects the
-metadata timestamp and uses the newest other entry. The fallback is recorded on
-`TimestampState.ArchiveMetadataRejected`.
+first. Older versions and drafts have no separate current API record, so they use the CDN
+listing `LastModified` value. If the CDN has no usable timestamp, the archive timestamp is
+the fallback. For a removed map, `SynthArchiveReader` compares the
+`synthriderz.meta.json` timestamp with the newest date in the other JSON/BIN entries. A
+difference greater than one day rejects the metadata timestamp and uses the newest other
+entry. The fallback is recorded on `TimestampState.ArchiveMetadataRejected`.
 
 ### D66 — CDN metadata and timestamp comparison
 
@@ -987,11 +992,11 @@ filtering, so a later `srm fix` can correct a known beatmap without another API 
 `CdnLastModifiedUtc` is the oldest `LastModified` seen for the content key and
 `CdnNewestLastModifiedUtc` is the newest.
 
-Timestamp selection still puts the Z API first. When the API has no timestamp, the selector
-compares the CDN value with the validated archive timestamp and uses the older one. A
-rejected archive fallback and the archive fallback path are compared the same way. This
-keeps corrected file timestamps close to the original publication date even when the API
-cache has no record for a map.
+Timestamp selection puts the Z API first. When the API has no timestamp, the selector uses
+the CDN `LastModified` value before archive metadata. The CDN value is the authoritative
+per-version time for old versions and drafts because the API only describes the current
+version. Archive metadata is the final fallback when neither the API nor the CDN provides a
+usable value. A rejected archive fallback follows the same order.
 
 `ApplyLocalMappings` resolves a mapping by hash first, then by filename across every
 `CustomSongs` subdirectory. When the local metadata has no site ID, the archive metadata ID
@@ -1004,6 +1009,25 @@ ETag, records `ContentFileRecord` rows in `library.sqlite`, applies `TimestampSe
 timestamps, and writes `StagesCache.date_created` when SynthDB is available. Avatars and
 playlists have no CDN listing, so their install path delegates to `ContentDownloadManager`
 and writes to `CustomAvatars` and `CustomPlaylists`.
+
+### D67 — Draft retention and explicit old-version moves
+
+For one map ID, `CustomSongs` may contain both the latest published version and the latest
+draft. The draft stays active only when its timestamp is newer than the latest published
+version. Otherwise every draft is an archive candidate.
+
+```text
+latest published version  -> CustomSongs
+latest draft, newer       -> CustomSongs
+latest draft, older       -> OLD_DRAFTS
+older drafts              -> OLD_DRAFTS
+older published versions  -> OLD_VERSIONS
+```
+
+`--reconcile` and `--move-old-versions` apply the move. A normal scan does not move an old
+active version, so a user can copy an older version back into `CustomSongs` without the next
+scan removing it. Downloading a newer version archives the file it replaces. Draft files
+always use `OLD_DRAFTS`; they never move to `OLD_VERSIONS`.
 
 ### D33 — Storage capability belongs to the root
 
@@ -1684,7 +1708,8 @@ Product behavior:
 
 ## 15. Current release state
 
-Version 1.12.2 is built and verified as five self-contained archives plus
+Version 1.14.9 adds draft retention, explicit old-version moves, and CDN-first old-version
+timestamps. Version 1.12.2 is built and verified as five self-contained archives plus
 `SHA256SUMS.txt` and release notes; publication is the remaining release step. Version
 1.12.1 is the prior published release at `401456e`. The 1.12.2 line includes timestamp
 provenance, `ContentMetadataSnapshot` persistence, normalized schema v4 tables, map

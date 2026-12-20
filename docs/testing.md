@@ -48,7 +48,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
 | `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, overrides, reasons, schema migration, round trip and corrupt-file fallback |
 | `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`, `ReleaseEngineeringTests`; compact mapping, hash fallback, metadata-gated archive fallback, nested-subdirectory scanning, cached API timestamps, CDN/archive comparison, provenance, unsupported-root SynthDB-only behavior |
-| `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, API-first precedence, and older CDN/archive selection |
+| `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, API-first precedence, CDN-first old-version selection, and archive fallback |
 | `MapVersionHelper` | ✅ | ➖ | ➖ | ➖ | `ReleaseEngineeringTests`; unversioned files are version 1, `vN` parsing, versioned filename construction |
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
 | `ContentRootResolver` | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `ContentRootResolverTests`; modern parent, `SynthRidersUC`, classic root, `CustomSongs`, game-root rebasing, and trailing-quote normalization |
@@ -66,10 +66,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, per-type prefixes and extensions, safe key validation, non-map rejection |
 | `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, stage platform variants, publication filtering, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 and stage 174 |
 | `CdnStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal for maps and non-map item endpoints |
-| `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
+| `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, CDN `LastModified` timestamps for old versions, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
 | `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, content-file records with cached MD5, timestamp application |
 | `ApiContentArchiver` | ✅ | ✅ | ✅ | ➖ | `CdnArchiveTests`; avatar and playlist API collection reads, download routing, archive layout, response-name fallback |
-| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse and legacy JSON migration, removed-item tombstones, downloads, superseded-version archiving, identical-archive cleanup, duplicate conflicts, removed-copy preservation, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
+| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse and legacy JSON migration, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
@@ -90,8 +90,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; positional `<type>:<id>`, directory before or after the key, tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
 | `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; republished maps, removed Z maps, separate removed drafts, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, content-root-once and relative-path output, numeric Z-ID sorting, `--verbose`, directory before the command, help |
-| `srm download` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; `--since`, `--scan-all`, `--ids`, `--reconcile`, scan-only flag validation, missing directory |
-| `srm download --reconcile` flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; empty-library reconcile, removed and unconfirmed categories, cached type-marker fallback, and a real local map through `ArchiveSummary.Print` |
+| `srm download` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; `--since`, `--scan-all`, `--ids`, `--reconcile`, `--move-old-versions`, scan-only flag validation, missing directory |
+| `srm download --reconcile` flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `ReleaseEngineeringTests`; empty-library reconcile, removed and unconfirmed categories, cached type-marker fallback, newer-draft retention, published-newer draft archiving, and a real local map through `ArchiveSummary.Print` |
 | `srm download` map flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; published-only default, `--include-drafts`, `--include-unpublished`, and `--all-versions` CDN reuse |
 | `SRTimestampFixer` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests` |
 | `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, argument rejection, and generating a mapping from a real local map |
@@ -170,6 +170,18 @@ Manual gates performed locally:
   then skipped the stage files on a second run.
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
+
+Manual gates to run for 1.14.9:
+
+- `srm cdn install --type maps --all-versions` for a map with several drafts and published
+  versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own CDN `LastModified`
+  time, not one shared timestamp.
+- `srm download --reconcile` with a newer draft and a published version in `CustomSongs`:
+  verify both stay active, older drafts move to `OLD_DRAFTS`, and older published versions
+  move to `OLD_VERSIONS`.
+- `srm download --scan-all` without `--move-old-versions`: verify an old version copied
+  manually into `CustomSongs` stays there. Repeat with `--move-old-versions` and verify it
+  moves.
 
 When one of the remaining manual gates becomes a shipped path, add a deterministic
 harness or a documented manual gate before calling it complete.

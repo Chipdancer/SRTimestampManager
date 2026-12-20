@@ -559,6 +559,84 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ArchiveSummary_KeepsLatestPublishedAndNewerDraftInCustomSongs()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string customSongs = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(customSongs);
+            string publishedV1 = Path.Combine(customSongs, "42-v1-song.synth");
+            string publishedV2 = Path.Combine(customSongs, "42-v2-song.synth");
+            string draftV10 = Path.Combine(customSongs, "DRAFT-42-v10-song.synth");
+            string draftV11 = Path.Combine(customSongs, "DRAFT-42-v11-song.synth");
+            File.Move(CreateArchive("{\"id\":42,\"hash\":\"hash-42-v1\"}"), publishedV1);
+            File.Move(CreateArchive("{\"id\":42,\"hash\":\"hash-42-v2\"}"), publishedV2);
+            File.Move(CreateArchive("{\"id\":42,\"hash\":\"hash-42-d10\"}"), draftV10);
+            File.Move(CreateArchive("{\"id\":42,\"hash\":\"hash-42-d11\"}"), draftV11);
+            File.SetLastWriteTimeUtc(publishedV1, new DateTime(2023, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(publishedV2, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(draftV10, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(draftV11, new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                await SRDownloadAll.ArchiveSummary.Print(
+                    customSongs,
+                    new LocalDatabase(new TestLogger()),
+                    dryRun: false,
+                    verbose: false,
+                    logHandler: new TestLogger());
+
+                Assert.True(File.Exists(publishedV2));
+                Assert.True(File.Exists(draftV11));
+                Assert.True(File.Exists(Path.Combine(
+                    customSongs, ArchiveFolders.OldVersions, "42-v1-song.synth")));
+                Assert.True(File.Exists(Path.Combine(
+                    customSongs, ArchiveFolders.OldDrafts, "DRAFT-42-v10-song.synth")));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
+        public async Task ArchiveSummary_ArchivesAllDraftsWhenPublishedVersionIsNewer()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string customSongs = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(customSongs);
+            string published = Path.Combine(customSongs, "42-v3-song.synth");
+            string draft = Path.Combine(customSongs, "DRAFT-42-v11-song.synth");
+            File.Move(CreateArchive("{\"id\":42,\"hash\":\"hash-42-v3\"}"), published);
+            File.Move(CreateArchive("{\"id\":42,\"hash\":\"hash-42-d11\"}"), draft);
+            File.SetLastWriteTimeUtc(published, new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(draft, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                await SRDownloadAll.ArchiveSummary.Print(
+                    customSongs,
+                    new LocalDatabase(new TestLogger()),
+                    dryRun: false,
+                    verbose: false,
+                    logHandler: new TestLogger());
+
+                Assert.True(File.Exists(published));
+                Assert.False(File.Exists(draft));
+                Assert.True(File.Exists(Path.Combine(
+                    customSongs, ArchiveFolders.OldDrafts, "DRAFT-42-v11-song.synth")));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
         public void ArchiveSummary_ScansBothCopyOnlyBackupFolders()
         {
             string customSongs = Path.Combine(_directory, "CustomSongs");

@@ -180,24 +180,33 @@ flags. `srm report mapper <selector>` prints the current snapshot and its daily 
 
 | Option | Behavior |
 | --- | --- |
-| `--reconcile` | Reconcile duplicate current versions into `OLD_VERSIONS`, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability. |
+| `--reconcile` | Reconcile current versions, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability. |
+| `--move-old-versions` | Move superseded installed versions to `OLD_VERSIONS`, or to `OLD_DRAFTS` for draft files. Without this flag, only downloading a newer version archives the file it replaces. |
 | `--refresh` | With `--reconcile`, recheck cached unavailable, unpublished/UNCONFIRMED, DRAFT, and `UNPUBLISHED`-folder IDs against SynthRiderz.com. |
 | `--dry-run` | Preview API results and file cleanup without downloading, moving, deleting, or updating local database/cache data. Can be used with `--reconcile`. |
 | `--refresh-timestamps` | Check all installed maps, or installed content with `--type`, instead of only new files. |
 | `--verbose` | Show detailed processing, request, database, and summary diagnostics. |
 | `--synth-password <value>`, `--synth-password-file <path>` | Read encrypted `.synth` metadata with a runtime-only password. Use one option. |
 
-In `--reconcile`, the highest filename version in `CustomSongs` is marked `Current`; file
-modification time breaks ties. If there is no active copy, an `UNPUBLISHED` copy is marked
-current. Summary output includes installed versions and mutually exclusive current-map
-counts: `Not on Z`, `DRAFT`, `UNPUBLISHED`, `UNCONFIRMED`, `REMOVED`, and `PUBLISHED`.
-`UNCONFIRMED` means a previously published map is cached as unpublished but has no
-confirmed-available entry; run `--reconcile --refresh` to resolve it.
+In `--reconcile`, the latest published version stays in `CustomSongs`. The latest draft
+also stays there when it is newer than the latest published version. Older drafts move to
+`OLD_DRAFTS`; older published versions move to `OLD_VERSIONS`. When the published version
+is newer than every draft, all drafts move to `OLD_DRAFTS`. File modification time breaks
+ties. If there is no active copy, an `UNPUBLISHED` copy is marked current. Summary output
+includes installed versions and mutually exclusive current-map counts: `Not on Z`,
+`DRAFT`, `UNPUBLISHED`, `UNCONFIRMED`, `REMOVED`, and `PUBLISHED`. `UNCONFIRMED` means a
+previously published map is cached as unpublished but has no confirmed-available entry; run
+`--reconcile --refresh` to resolve it.
 
-SynthDB timestamps use the API's published, updated, created, or uploaded time when
-available. Otherwise, `srm download` uses the newest valid non-metadata entry timestamp
-from the `.synth` archive, cached by file size and modification time. For a map that has
-been removed from the site, a `synthriderz.meta.json` timestamp more than one day away from
+A normal download run leaves old active versions in place so an older version can be copied
+back manually. `--move-old-versions` archives them explicitly. Downloading a newer version
+always archives the version it replaces.
+
+Timestamps use the Z API first. The current version uses the API's published, updated,
+created, or uploaded time. Older versions and drafts have no separate current API record,
+so they use the CDN listing's `LastModified` time. If the CDN has no usable timestamp, srm
+falls back to the newest valid non-metadata entry timestamp in the `.synth` archive. For a
+map removed from the site, a `synthriderz.meta.json` timestamp more than one day away from
 the newest other JSON/BIN timestamp is rejected in favor of the newer archive timestamp.
 Existing timestamps are changed only when their value differs.
 
@@ -458,6 +467,22 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.9
+
+- Draft versions now follow the same version-selection rule as published maps. If the
+  latest draft is newer than the latest published version, both stay in `CustomSongs`.
+  Older drafts move to `OLD_DRAFTS`, and older published versions move to `OLD_VERSIONS`.
+  If the published version is newer, every draft moves to `OLD_DRAFTS`.
+- Added `srm download --move-old-versions`. Without this flag, a normal scan leaves old
+  active versions in place for manual copying. Downloading a newer version still archives
+  the version it replaces.
+- Old versions and drafts now take their timestamp from the CDN listing's `LastModified`
+  value. The Z API remains the first choice for the current version; the embedded
+  `synthriderz.meta.json` timestamp is used only when neither the API nor the CDN provides
+  a usable value.
+- Added tests for draft retention, explicit old-version moves, CDN timestamp selection,
+  and manual old-version preservation.
 
 ## Version 1.14.8
 

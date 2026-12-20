@@ -41,6 +41,7 @@ public class SRDownloadAll
         bool recheckRemoved = false;
         bool reconcile = false;
         bool reconcileRefresh = false;
+        bool moveOldVersions = false;
         bool skipBeatSaberConvert = false;
         bool skipAutomapper = false;
         bool idsSpecified = false;
@@ -122,6 +123,10 @@ public class SRDownloadAll
             {
                 reconcile = true;
             }
+            else if (arg.Equals("--move-old-versions", StringComparison.OrdinalIgnoreCase))
+            {
+                moveOldVersions = true;
+            }
             else if (arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
             {
                 reconcileRefresh = true;
@@ -189,6 +194,7 @@ public class SRDownloadAll
             ((includeDrafts || includeUnpublished || allVersions || duplicateDraftsSpecified ||
               retryMissing || recheckRemoved) && !scanAll) ||
             (reconcileRefresh && !reconcile) ||
+            (reconcile && moveOldVersions) ||
             !DownloadPolicyArguments.IsValid(policyOptions) ||
             (reconcile && policyOptions.HasOverrides) ||
             (reconcile && (scanAll || sinceSpecified || includeDrafts || includeUnpublished ||
@@ -413,7 +419,10 @@ public class SRDownloadAll
             WriteInfo($"Processing metadata for {Pluralize.Count(apiMaps.Count, "beatmap")}...");
         }
         await zRepo.ResolveDuplicateHashConflicts(cancellationToken);
-        await zRepo.ArchiveSupersededInstalledVersions(apiMaps);
+        if (moveOldVersions)
+        {
+            await zRepo.ArchiveSupersededInstalledVersions(apiMaps);
+        }
         await zRepo.SyncUnpublishedCopies(apiMaps);
         await zRepo.SyncPrivateCopies(apiMaps);
         if (scanAll)
@@ -657,6 +666,9 @@ public class SRDownloadAll
         WriteHelpLine("--reconcile [--refresh] [--dry-run]");
         WriteHelpLine("  Reconcile archives and print the installed-map inventory.");
         WriteHelpLine("  --refresh rechecks cached unpublished, DRAFT, and UNPUBLISHED-folder IDs.");
+        WriteHelpLine("--move-old-versions");
+        WriteHelpLine("  Move superseded installed versions to OLD_VERSIONS or OLD_DRAFTS.");
+        WriteHelpLine("  Without this flag, only a downloaded newer version archives the version it replaces.");
         WriteHelpLine("--refresh-timestamps");
         WriteHelpLine("  Check timestamps for all installed maps (normally only new maps are checked).");
         WriteHelpLine("--dry-run");

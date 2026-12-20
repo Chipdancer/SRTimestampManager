@@ -194,15 +194,30 @@ namespace SRCustomLib
                     .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
                 CdnContentFile current = SelectCurrentFile(status.Map, files);
+                CdnContentFile? latestDraft = files
+                    .Where(file => IsDraftFile(status.MapId, file.FileName))
+                    .OrderByDescending(file => file.LastModifiedUtc)
+                    .ThenByDescending(file => file.VersionNumber)
+                    .FirstOrDefault();
+                bool keepDraftActive =
+                    status.Publication == CdnPublication.Published &&
+                    latestDraft != null &&
+                    latestDraft.LastModifiedUtc > current.LastModifiedUtc;
                 if (options.LatestVersionOnly)
                 {
                     files = new List<CdnContentFile> { current };
+                    if (keepDraftActive &&
+                        latestDraft != null &&
+                        !string.Equals(latestDraft.Key, current.Key, StringComparison.Ordinal))
+                    {
+                        files.Add(latestDraft);
+                    }
                 }
 
                 filesFound += files.Count;
                 foreach (CdnContentFile file in files)
                 {
-                    string folder = GetTargetFolder(status, file, current);
+                    string folder = GetTargetFolder(status, file, current, latestDraft, keepDraftActive);
                     string targetPath = GetTargetPath(root, folder, file.FileName);
                     bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
                     string? existingPath = await FindExistingCopyAsync(
@@ -468,18 +483,28 @@ namespace SRCustomLib
         private string GetTargetFolder(
             CdnContentStatus status,
             CdnContentFile file,
-            CdnContentFile current)
+            CdnContentFile current,
+            CdnContentFile? latestDraft,
+            bool keepDraftActive)
         {
             bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
             switch (status.Publication)
             {
                 case CdnPublication.Draft:
-                    return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldDrafts;
+                    if (IsDraftFile(status.MapId, file.FileName))
+                    {
+                        return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldDrafts;
+                    }
+                    return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldVersions;
                 case CdnPublication.Unpublished:
                 case CdnPublication.Published:
                     if (IsDraftFile(status.MapId, file.FileName))
                     {
-                        return ArchiveFolders.OldDrafts;
+                        return keepDraftActive &&
+                               latestDraft != null &&
+                               string.Equals(file.Key, latestDraft.Key, StringComparison.Ordinal)
+                            ? ArchiveFolders.Active
+                            : ArchiveFolders.OldDrafts;
                     }
                     return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldVersions;
                 case CdnPublication.Removed:
@@ -945,6 +970,10 @@ namespace SRCustomLib
             TimestampState state = timestampMap != null
                 ? TimestampSelector.FromContentItem(timestampMap, DateTime.UtcNow)
                 : new TimestampState();
+            DateTime? cdnLastModifiedUtc = action.File.LastModifiedUtc == default
+                ? null
+                : action.File.LastModifiedUtc.UtcDateTime;
+            state.CdnLastModifiedUtc = cdnLastModifiedUtc;
             try
             {
                 SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(path);
@@ -957,7 +986,8 @@ namespace SRCustomLib
                     localMappingUtc: null,
                     synthDbTimestampUtc: null,
                     archive: archiveTimestamp,
-                    contentId: action.Status.MapId);
+                    contentId: action.Status.MapId,
+                    preferCdnLastModified: cdnLastModifiedUtc.HasValue);
 
                 if (timestamp.HasValue &&
                     FileUtils.TrySetDateModifiedUtcIfDifferent(

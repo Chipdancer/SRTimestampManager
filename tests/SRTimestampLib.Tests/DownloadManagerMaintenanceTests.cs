@@ -344,6 +344,56 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ArchiveSupersededInstalledVersions_MovesOldDraftToOldDrafts()
+        {
+            string oldDraftPath = CreateMap("DRAFT-1-v1-song.synth", 1, "old-hash");
+            string currentPath = CreateMap("1-v2-song.synth", 1, "new-hash");
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "old-hash", oldDraftPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "new-hash", currentPath), _logger);
+
+            await manager.ArchiveSupersededInstalledVersions(new[]
+            {
+                new MapItem { id = 1, hash = "new-hash", filename = "1-v2-song.synth", published = true },
+            });
+
+            Assert.False(File.Exists(oldDraftPath));
+            Assert.True(File.Exists(currentPath));
+            Assert.True(File.Exists(Path.Combine(
+                _songsDirectory,
+                ArchiveFolders.OldDrafts,
+                "DRAFT-1-v1-song.synth")));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, ArchiveFolders.OldVersions)));
+        }
+
+        [Fact]
+        public async Task ArchiveSupersededInstalledVersions_KeepsNewerDraft()
+        {
+            string draftPath = CreateMap("DRAFT-1-v11-song.synth", 1, "draft-hash");
+            string currentPath = CreateMap("1-v2-song.synth", 1, "published-hash");
+            File.SetLastWriteTimeUtc(draftPath, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "draft-hash", draftPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "published-hash", currentPath), _logger);
+
+            await manager.ArchiveSupersededInstalledVersions(new[]
+            {
+                new MapItem
+                {
+                    id = 1,
+                    hash = "published-hash",
+                    filename = "1-v2-song.synth",
+                    published = true,
+                    published_at = "2024-01-01T00:00:00Z",
+                },
+            });
+
+            Assert.True(File.Exists(draftPath));
+            Assert.True(File.Exists(currentPath));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, ArchiveFolders.OldDrafts)));
+        }
+
+        [Fact]
         public async Task ArchiveSupersededInstalledVersions_IgnoresAlreadyArchivedCopies()
         {
             string currentPath = CreateMap("1-v2-song.synth", 1, "new-hash");
@@ -385,6 +435,32 @@ namespace SRTimestampLib.Tests
             Assert.False(File.Exists(identicalPath));
             Assert.True(File.Exists(differentPath));
             Assert.True(File.Exists(activePath));
+        }
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_LeavesOldVersionsForManualCopy()
+        {
+            string oldPath = CreateMap("1-v1-old.synth", 1, "old-hash");
+            string currentPath = CreateMap("1-v2-current.synth", 1, "current-hash");
+            using var server = new TestHttpServer();
+            server.Enqueue(
+                200,
+                "{\"id\":1,\"published\":true,\"hash\":\"current-hash\"," +
+                "\"filename\":\"1-v2-current.synth\"}");
+            var manager = CreateManager(mapPageUrl: server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "old-hash", oldPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "current-hash", currentPath), _logger);
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                1,
+                1,
+                1,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.True(File.Exists(oldPath));
+            Assert.True(File.Exists(currentPath));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, ArchiveFolders.OldVersions)));
         }
 
         [Fact]

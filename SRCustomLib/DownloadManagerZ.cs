@@ -892,14 +892,6 @@ namespace SRCustomLib
 
                     if (currentVersionInstalled)
                     {
-                        if (!customFileManager.DryRun &&
-                            !MoveUpdatedMapsToArchive(
-                                supersededMaps.Select(map => map.FilePath),
-                                currentMap.filename ?? Path.GetFileName(installedMaps[0].FilePath)))
-                        {
-                            failedCount++;
-                        }
-
                         missingCacheDirty |= missingIds.Remove(id);
                         skippedCount++;
                         if (ShouldReportWalkStatus(id))
@@ -1501,6 +1493,10 @@ namespace SRCustomLib
                  (!string.IsNullOrEmpty(map.filename) &&
                   string.Equals(Path.GetFileName(local.FilePath), map.filename, StringComparison.OrdinalIgnoreCase))));
 
+        private static DateTime? GetLocalTimestampUtc(MapZMetadata map) =>
+            map.Timestamp?.DesiredTimestampUtc ??
+            (File.Exists(map.FilePath) ? File.GetLastWriteTimeUtc(map.FilePath) : null);
+
         public async Task ArchiveSupersededInstalledVersions(IEnumerable<MapItem> apiMaps)
         {
             bool databaseChanged = false;
@@ -1511,19 +1507,32 @@ namespace SRCustomLib
                         !existingMap.IsArchived &&
                         !MapVersionHelper.IsArchivePath(existingMap.FilePath))
                     .ToList();
-                if (!installedMaps.Any(existingMap => !IsMapUpdated(existingMap, map)))
-                {
-                    continue;
-                }
-
                 var supersededMaps = installedMaps
                     .Where(existingMap => IsMapUpdated(existingMap, map))
                     .ToList();
+                if (map.is_draft)
+                {
+                    supersededMaps = supersededMaps
+                        .Where(existingMap =>
+                            existingMap.IsDraft ||
+                            IsDraftFileName(existingMap.FilePath))
+                        .ToList();
+                }
+                else
+                {
+                    DateTime? publishedAtUtc = map.GetBestAvailableTimestampUtc();
+                    supersededMaps = supersededMaps
+                        .Where(existingMap =>
+                            !IsDraftFileName(existingMap.FilePath) ||
+                            !publishedAtUtc.HasValue ||
+                            GetLocalTimestampUtc(existingMap) <= publishedAtUtc)
+                        .ToList();
+                }
                 if (customFileManager.DryRun)
                 {
                     foreach (var oldMap in supersededMaps)
                     {
-                        string archiveFolder = GetUpdatedMapArchiveFolder(oldMap.FilePath, map.filename ?? "");
+                        string archiveFolder = GetUpdatedMapArchiveFolder(oldMap.FilePath);
                         logger.DebugLog(
                         $"Dry run: would move superseded version {PathDisplay.Relative(oldMap.FilePath)} " +
                         $"to {archiveFolder}");
@@ -1535,8 +1544,7 @@ namespace SRCustomLib
                 {
                     databaseChanged = true;
                     if (!MoveUpdatedMapsToArchive(
-                            supersededMaps.Select(existingMap => existingMap.FilePath),
-                            map.filename ?? ""))
+                            supersededMaps.Select(existingMap => existingMap.FilePath)))
                     {
                         logger.ErrorLog($"Failed to archive superseded local versions of beatmap {map.id}");
                     }
@@ -1790,11 +1798,11 @@ namespace SRCustomLib
             return firstHash.SequenceEqual(secondHash);
         }
 
-        private bool MoveUpdatedMapsToArchive(IEnumerable<string> oldMapPaths, string newFileName)
+        private bool MoveUpdatedMapsToArchive(IEnumerable<string> oldMapPaths)
         {
             foreach (var oldMapPath in oldMapPaths)
             {
-                string destinationFolder = GetUpdatedMapArchiveFolder(oldMapPath, newFileName);
+                string destinationFolder = GetUpdatedMapArchiveFolder(oldMapPath);
 
                 if (!MoveFileToArchive(oldMapPath, destinationFolder))
                 {
@@ -1805,16 +1813,10 @@ namespace SRCustomLib
             return true;
         }
 
-        private static string GetUpdatedMapArchiveFolder(string oldMapPath, string newFileName)
-        {
-            int newVersion = GetFileNameVersion(newFileName);
-            string oldFileName = Path.GetFileName(oldMapPath);
-            int oldVersion = GetFileNameVersion(oldFileName);
-            bool hasHigherVersion = newVersion >= 2 && (oldVersion < 0 || newVersion > oldVersion);
-            return hasHigherVersion || !IsDraftFileName(oldFileName)
-                ? "OLD_VERSIONS"
-                : "OLD_DRAFTS";
-        }
+        private static string GetUpdatedMapArchiveFolder(string oldMapPath) =>
+            IsDraftFileName(Path.GetFileName(oldMapPath))
+                ? ArchiveFolders.OldDrafts
+                : ArchiveFolders.OldVersions;
 
         internal static bool IsPathInside(string root, string path) => FileUtils.IsPathInside(root, path);
 
@@ -1920,6 +1922,12 @@ namespace SRCustomLib
                 var mapPathsToRemove = supersededMapPaths?
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList() ?? new List<string>();
+                if (IsDraftFileName(fileName))
+                {
+                    mapPathsToRemove = mapPathsToRemove
+                        .Where(IsDraftFileName)
+                        .ToList();
+                }
                 if (map != null &&
                     map.id > 0 &&
                     !string.IsNullOrWhiteSpace(map.hash))
@@ -2013,7 +2021,7 @@ namespace SRCustomLib
                     mapPathsToArchive.Add(destinationPath);
                 }
 
-                if (mapPathsToArchive.Count > 0 && !MoveUpdatedMapsToArchive(mapPathsToArchive, fileName))
+                if (mapPathsToArchive.Count > 0 && !MoveUpdatedMapsToArchive(mapPathsToArchive))
                 {
                     return false;
                 }
@@ -2222,9 +2230,6 @@ namespace SRCustomLib
                 return false;
             }
         }
-
-        private static int GetFileNameVersion(string fileName) =>
-            MapVersionHelper.GetVersionNumber(fileName);
 
         private void RefreshLocalDatabaseHashes()
         {

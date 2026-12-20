@@ -135,7 +135,6 @@ internal static class ArchiveSummary
             localDb,
             dryRun,
             plannedMoves,
-            plannedDeletes,
             verbose,
             progressLogger,
             synthDbManager);
@@ -332,7 +331,6 @@ internal static class ArchiveSummary
         LocalDatabase localDb,
         bool dryRun,
         HashSet<string> plannedMoves,
-        HashSet<string> plannedDeletes,
         bool verbose,
         ISRProgressLogHandler? progressLogger,
         CustomFileManager? synthDbManager)
@@ -346,18 +344,37 @@ internal static class ArchiveSummary
         var progressTimer = Stopwatch.StartNew();
         foreach (var idGroup in maps.GroupBy(map => map.Id))
         {
-            var currentFiles = idGroup.Where(map => map.IsCurrent)
-                .OrderByDescending(map => map.VersionNumber)
-                .ThenByDescending(map => map.LastWriteUtcTicks)
-                .ThenBy(map => map.Path, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var currentFiles = idGroup.Where(map => map.IsCurrent).ToList();
             if (currentFiles.Count < 2)
             {
                 continue;
             }
 
-            string currentPath = currentFiles[0].Path;
-            foreach (var oldFile in currentFiles.Skip(1))
+            var published = currentFiles
+                .Where(map => !map.IsDraft)
+                .OrderByDescending(map => map.VersionNumber)
+                .ThenByDescending(map => map.LastWriteUtcTicks)
+                .ThenBy(map => map.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var drafts = currentFiles
+                .Where(map => map.IsDraft)
+                .OrderByDescending(map => map.VersionNumber)
+                .ThenByDescending(map => map.LastWriteUtcTicks)
+                .ThenBy(map => map.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var keep = new List<ArchiveFile>();
+            if (published.Count > 0)
+            {
+                keep.Add(published[0]);
+            }
+            if (drafts.Count > 0 &&
+                (published.Count == 0 ||
+                 drafts[0].LastWriteUtcTicks > published[0].LastWriteUtcTicks))
+            {
+                keep.Add(drafts[0]);
+            }
+
+            foreach (var oldFile in currentFiles.Where(map => !keep.Contains(map)))
             {
                 string fullPath = Path.GetFullPath(oldFile.Path);
                 if (!File.Exists(oldFile.Path))
@@ -371,25 +388,14 @@ internal static class ArchiveSummary
                 }
 
                 completedComparisons++;
+                string destinationFolder = oldFile.IsDraft
+                    ? ArchiveFolders.OldDrafts
+                    : ArchiveFolders.OldVersions;
                 LogProgress(
                     progressLogger,
                     true,
                     $"Checking current versions: {completedComparisons:N0}/{totalComparisons:N0} comparisons; " +
-                    $"comparing {Path.GetFileName(currentPath)} with {Path.GetFileName(oldFile.Path)}.");
-                bool identical;
-                try
-                {
-                    identical = FilesAreIdentical(currentPath, oldFile.Path);
-                }
-                catch (Exception e)
-                {
-                    WriteSummaryLine(
-                        progressLogger,
-                        $"Failed to compare duplicate current file {oldFile.Path}: {e.Message}",
-                        ConsoleColor.Red,
-                        isError: true);
-                    identical = false;
-                }
+                    $"archiving {Path.GetFileName(oldFile.Path)} to {destinationFolder}.");
                 if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) ||
                     completedComparisons == totalComparisons)
                 {
@@ -403,42 +409,18 @@ internal static class ArchiveSummary
                     progressTimer.Restart();
                 }
 
-                if (identical)
-                {
-                    if (dryRun)
-                    {
-                        plannedDeletes.Add(fullPath);
-                        WriteSummaryLine(
-                            progressLogger,
-                            $"Would remove identical duplicate current file: {Path.GetFileName(oldFile.Path)}",
-                            ConsoleColor.Yellow);
-                        continue;
-                    }
-
-                    File.Delete(oldFile.Path);
-                    WriteSummaryLine(
-                        progressLogger,
-                        $"Removed identical duplicate current file: {Path.GetFileName(oldFile.Path)}",
-                        ConsoleColor.Green);
-                    databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
-                    synthDbManager?.DeleteSynthDbRowsForFileName(
-                        Path.GetFileName(oldFile.Path),
-                        oldFile.Hash);
-                    continue;
-                }
-
                 if (dryRun)
                 {
                     plannedMoves.Add(fullPath);
                     WriteSummaryLine(
                         progressLogger,
                         $"Would move superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
-                        "to OLD_VERSIONS",
+                        $"to {destinationFolder}",
                         ConsoleColor.Yellow);
                     continue;
                 }
 
-                string archiveDirectory = Path.Combine(customSongsDirectory, "OLD_VERSIONS");
+                string archiveDirectory = Path.Combine(customSongsDirectory, destinationFolder);
                 Directory.CreateDirectory(archiveDirectory);
                 string destinationPath = GetUniqueArchivePath(archiveDirectory, oldFile.Path);
                 File.Move(oldFile.Path, destinationPath);
