@@ -15,7 +15,7 @@ srm fake-times [directory]             # assign ordered timestamps from beatmap 
 srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
 srm report mapper [selector]           # show cached mapper history or refresh it
-srm report summary [directory]         # list removed maps and maps never on the site
+srm report summary [directory]         # list removed, republished, and never-on-site maps
 srm help [command]                     # show general or command-specific help
 srm --version
 ```
@@ -152,10 +152,10 @@ content ID, including stage, avatar, and playlist records, and show a confirmed-
 tombstone when one exists.
 
 `srm report summary` scans the current `CustomSongs` folder and prints separate lists for
-maps no longer available on the site, unpublished beatmaps, unconfirmed previously
-published beatmaps, maps whose availability has not been checked, unpublished draft
-beatmaps, drafts with a published version (archive candidates), private drafts with no Z
-properties, and local maps that were never available on the site. Without `--refresh`, the
+maps republished under a new ID, maps no longer available on the site, unpublished
+beatmaps, unconfirmed previously published beatmaps, maps whose availability has not been
+checked, unpublished draft beatmaps, drafts with a published version (archive candidates),
+private drafts with no Z properties, and local maps that were never available on the site. Without `--refresh`, the
 report uses cached availability and tombstones and makes no network requests. With
 `--refresh`, it rechecks every current map ID, including files that are not in the local
 database, and updates the cache before reporting. `--verbose` enables detailed request and
@@ -163,9 +163,9 @@ scan logs. The report prints the scanned directory once, lists filenames under e
 category, and sorts entries numerically by Z ID.
 
 Use `--only` to select categories and `--exclude` to suppress them. Both accept
-comma-separated names and may be repeated. Category names are `removed`, `unpublished`,
-`unconfirmed`, `unchecked`, `unpublished-drafts`, `drafts-with-published`, `private-drafts`,
-and `never-on-site`; `all` selects every category.
+comma-separated names and may be repeated. Category names are `republished`, `removed`,
+`unpublished`, `unconfirmed`, `unchecked`, `unpublished-drafts`, `drafts-with-published`,
+`private-drafts`, and `never-on-site`; `all` selects every category.
 
 ```text
 srm report summary --only removed,unchecked
@@ -458,6 +458,18 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.14.7
+
+- Removed duplicate-hash beatmaps are now archived to `OLD_VERSIONS`, not `REMOVED`,
+  when the same content is still published under another ID.
+- When duplicate-hash IDs are both available, `srm download` keeps the most recently
+  published ID in `CustomSongs` and moves the older copy to `OLD_VERSIONS`. If publication
+  dates are missing or equal, both copies are kept.
+- `srm download` reclassifies a republished map that was already moved to `REMOVED` into
+  `OLD_VERSIONS` once a published same-hash ID is known.
+- `srm report summary` adds a `republished` category and shows the replacement ID and
+  filename for each match.
 
 ## Version 1.14.6
 

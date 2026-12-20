@@ -71,7 +71,7 @@ live in `docs/testing.md`.
 | D57 | Empty filters and short API pages do not truncate work | Fixed |
 | D58 | Unity HTTP paths mirror desktop behavior | Fixed |
 | D59 | Persistent state falls back to a writable directory | Fixed |
-| D60 | Report removed, unpublished, unconfirmed, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
+| D60 | Report republished, removed, unpublished, unconfirmed, archive-candidate, on-site, private-draft, and never-on-site maps separately | Fixed |
 | D61 | Manager databases use normalized tables linked by content keys and indexed site IDs | Fixed |
 | D62 | Timestamp provenance is recorded and reported per file | Fixed |
 | D63 | Stage timestamps are written to `StagesCache` when the table exists | Fixed |
@@ -1360,9 +1360,14 @@ the final reported page.
   matches for duplicate-aware callers. API availability is cached per ID.
 - Same ID with multiple versions: keep one active index entry and record the other paths
   in version history.
-- One ID confirmed unavailable: archive that file to `REMOVED` as a copy and keep the
-  surviving ID indexed.
-- Both IDs available: keep both copies and log the shared hash at debug level.
+- One ID confirmed unavailable: archive that file to `OLD_VERSIONS` as an old version and
+  keep the surviving ID indexed. The content is still available under the other ID, so it
+  is not a removed map.
+- Both IDs available: keep the most recently published ID in `CustomSongs` and archive the
+  older copy to `OLD_VERSIONS`. If publication dates are missing or equal, keep both and
+  log the shared hash at debug level.
+- A removed copy that was archived before its replacement ID was known is moved from
+  `REMOVED` to `OLD_VERSIONS` once a published same-hash ID appears.
 - Both unavailable: warn and change neither files nor database.
 - Transient API failures are unknown, never proof of unavailability.
 
@@ -1649,9 +1654,9 @@ Without `--refresh`, the report uses cached availability and tombstones and does
 network requests. `--refresh` rechecks every current map ID, including files that are not in
 the local database, and updates the availability cache before reporting. `--only` selects
 categories and ``--exclude` suppresses them; both accept comma-separated names and
-may be repeated. The category keys are `removed`, `removed-drafts`, `unpublished`, `unconfirmed`,
-`unchecked`, `unpublished-drafts`, `drafts-with-published`, `private-drafts`, and
-`never-on-site`; `all` selects every category. Output prints the content root once and
+may be repeated. The category keys are `republished`, `removed`, `removed-drafts`,
+`unpublished`, `unconfirmed`, `unchecked`, `unpublished-drafts`, `drafts-with-published`,
+`private-drafts`, and `never-on-site`; `all` selects every category. Output prints the content root once and
 lists relative paths. Archived folders are not scanned. A file
 that cannot be read as a beatmap archive is skipped rather than guessed. SynthDB song names use `(REMOVED)` for maps that were once
 published and are now confirmed missing. Removed drafts use `(REMOVED DRAFT 12308 v3)`.

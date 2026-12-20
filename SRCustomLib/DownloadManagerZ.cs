@@ -284,6 +284,18 @@ namespace SRCustomLib
                 return availability;
             }
 
+            DateTime? GetPublishedAtUtc(MapZMetadata localMap, MapItem? apiMap)
+            {
+                DateTime? publishedAt = apiMap?.GetPublishedAtUtc();
+                if (publishedAt.HasValue)
+                {
+                    return publishedAt;
+                }
+
+                return customFileManager.db.GetContentMetadata(
+                    DownloadPolicy.FormatContentKey(ContentType.Map, localMap.id))?.PublishedAtUtc;
+            }
+
             bool databaseChanged = false;
             ReportConflictProgress();
             foreach (var conflict in conflicts)
@@ -339,7 +351,7 @@ namespace SRCustomLib
                         LogWarning(
                             $"Beatmap ID {unavailable.id} is no longer available from the API; " +
                             $"dry run: would move '{PathDisplay.Relative(unavailable.FilePath)}' " +
-                            $"to {ArchiveFolders.Removed}.");
+                            $"to {ArchiveFolders.OldVersions} as an old version.");
                         continue;
                     }
 
@@ -356,13 +368,14 @@ namespace SRCustomLib
                         replacementMap = null;
                     }
 
-                    if (MoveFileToArchive(unavailable.FilePath, ArchiveFolders.Removed, replacementMap))
+                    if (MoveFileToArchive(unavailable.FilePath, ArchiveFolders.OldVersions, replacementMap))
                     {
                         movedCount++;
                         databaseChanged |= updatesDatabase;
                         LogWarning(
                             $"Beatmap ID {unavailable.id} is no longer available from the API; " +
-                            $"moved '{Path.GetFileName(unavailable.FilePath)}' to {ArchiveFolders.Removed}.");
+                            $"moved '{Path.GetFileName(unavailable.FilePath)}' to {ArchiveFolders.OldVersions} " +
+                            "as an old version.");
                         if (updatesDatabase && replacementMap != null)
                         {
                             LogWarning(
@@ -374,20 +387,55 @@ namespace SRCustomLib
 
                 if (existingAvailability.IsAvailable == true && duplicateAvailability.IsAvailable == true)
                 {
-                    string existingApiFilename = existingAvailability.Map?.filename ?? "(unknown filename)";
-                    string duplicateApiFilename = duplicateAvailability.Map?.filename ?? "(unknown filename)";
-                    string existingDestination = IsDraftFileName(conflict.Existing.FilePath)
-                        ? ArchiveFolders.OldDrafts
-                        : ArchiveFolders.OldVersions;
-                    string duplicateDestination = IsDraftFileName(conflict.Duplicate.FilePath)
-                        ? ArchiveFolders.OldDrafts
-                        : ArchiveFolders.OldVersions;
-                    logger.DebugLog(
-                        $"Keeping both available maps with shared hash '{conflict.Existing.hash}': " +
-                        $"IDs {conflict.Existing.id} ('{existingApiFilename}') and " +
-                        $"{conflict.Duplicate.id} ('{duplicateApiFilename}'). " +
-                        $"If one is unwanted, move the existing copy to {existingDestination} or the duplicate " +
-                        $"copy to {duplicateDestination}.");
+                    DateTime? existingPublishedAt = GetPublishedAtUtc(
+                        conflict.Existing,
+                        existingAvailability.Map);
+                    DateTime? duplicatePublishedAt = GetPublishedAtUtc(
+                        conflict.Duplicate,
+                        duplicateAvailability.Map);
+                    if (existingPublishedAt.HasValue &&
+                        duplicatePublishedAt.HasValue &&
+                        existingPublishedAt != duplicatePublishedAt)
+                    {
+                        MapZMetadata keep = existingPublishedAt > duplicatePublishedAt
+                            ? conflict.Existing
+                            : conflict.Duplicate;
+                        MapZMetadata archive = ReferenceEquals(keep, conflict.Existing)
+                            ? conflict.Duplicate
+                            : conflict.Existing;
+                        string destination = IsDraftFileName(archive.FilePath)
+                            ? ArchiveFolders.OldDrafts
+                            : ArchiveFolders.OldVersions;
+                        if (!MapVersionHelper.IsArchivePath(archive.FilePath) &&
+                            File.Exists(archive.FilePath))
+                        {
+                            if (customFileManager.DryRun)
+                            {
+                                LogWarning(
+                                    $"Shared hash '{conflict.Existing.hash}': dry run would keep " +
+                                    $"ID {keep.id} and move ID {archive.id} " +
+                                    $"('{PathDisplay.Relative(archive.FilePath)}') to {destination}.");
+                            }
+                            else if (MoveFileToArchive(archive.FilePath, destination, keep))
+                            {
+                                movedCount++;
+                                databaseChanged = true;
+                                LogWarning(
+                                    $"Shared hash '{conflict.Existing.hash}': kept most recently published " +
+                                    $"ID {keep.id} and moved older ID {archive.id} " +
+                                    $"('{Path.GetFileName(archive.FilePath)}') to {destination}.");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        string existingApiFilename = existingAvailability.Map?.filename ?? "(unknown filename)";
+                        string duplicateApiFilename = duplicateAvailability.Map?.filename ?? "(unknown filename)";
+                        logger.DebugLog(
+                            $"Keeping both available maps with shared hash '{conflict.Existing.hash}' because " +
+                            $"publication dates are unavailable or equal: IDs {conflict.Existing.id} " +
+                            $"('{existingApiFilename}') and {conflict.Duplicate.id} ('{duplicateApiFilename}').");
+                    }
                 }
                 else if (existingAvailability.IsAvailable == null || duplicateAvailability.IsAvailable == null)
                 {
@@ -956,10 +1004,25 @@ namespace SRCustomLib
                             automapper: false);
                         if (File.Exists(map.FilePath))
                         {
-                            string destination = IsDraftFileName(map.FilePath)
-                                ? ArchiveFolders.OldDrafts
-                                : ArchiveFolders.Removed;
-                            MoveFileToArchive(map.FilePath, destination);
+                            ContentMetadataSnapshot? replacement =
+                                customFileManager.db.FindPublishedReplacementByHash(
+                                    id,
+                                    map.hash);
+                            if (replacement != null)
+                            {
+                                logger.DebugLog(
+                                    $"Beatmap ID {id} is no longer available but was republished as " +
+                                    $"ID {replacement.SiteId} ({replacement.Filename}); " +
+                                    $"moving the local copy to {ArchiveFolders.OldVersions}.");
+                                MoveFileToArchive(map.FilePath, ArchiveFolders.OldVersions);
+                            }
+                            else
+                            {
+                                string destination = IsDraftFileName(map.FilePath)
+                                    ? ArchiveFolders.OldDrafts
+                                    : ArchiveFolders.Removed;
+                                MoveFileToArchive(map.FilePath, destination);
+                            }
                         }
                     }
                     customFileManager.db.MarkContentRemoved(
@@ -1223,6 +1286,58 @@ namespace SRCustomLib
                     DeleteTempDownload(tempPath);
                 }
             }
+        }
+
+        public int ReclassifyRepublishedRemovedMaps()
+        {
+            string removedDirectory = Path.Combine(
+                FileUtils.CustomSongsPath,
+                ArchiveFolders.Removed);
+            if (!Directory.Exists(removedDirectory))
+            {
+                return 0;
+            }
+
+            int movedCount = 0;
+            foreach (string filePath in Directory.GetFiles(removedDirectory, "*.synth"))
+            {
+                SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
+                SynthriderzMetadata? metadata = archiveInfo.SynthriderzMetadata;
+                int metadataId = metadata?.Id ?? 0;
+                int mapId = (int)(metadataId > 0 ? metadataId : GetMapIdFromFileName(filePath));
+                string? hash = metadata?.Hash;
+                if (mapId <= 0 || string.IsNullOrWhiteSpace(hash))
+                {
+                    continue;
+                }
+
+                ContentMetadataSnapshot? replacement =
+                    customFileManager.db.FindPublishedReplacementByHash(mapId, hash);
+                if (replacement == null)
+                {
+                    continue;
+                }
+
+                if (customFileManager.DryRun)
+                {
+                    logger.DebugLog(
+                        $"Dry run: would move republished map ID {mapId} " +
+                        $"({PathDisplay.Relative(filePath)}) to {ArchiveFolders.OldVersions} " +
+                        $"because it is published as ID {replacement.SiteId}.");
+                    movedCount++;
+                    continue;
+                }
+
+                if (MoveFileToArchive(filePath, ArchiveFolders.OldVersions))
+                {
+                    movedCount++;
+                    logger.DebugLog(
+                        $"Moved republished map ID {mapId} to {ArchiveFolders.OldVersions} " +
+                        $"because it is published as ID {replacement.SiteId}.");
+                }
+            }
+
+            return movedCount;
         }
 
         public async Task<int> RemoveDownloadedDraftDuplicates(
@@ -1803,6 +1918,29 @@ namespace SRCustomLib
                 var mapPathsToRemove = supersededMapPaths?
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList() ?? new List<string>();
+                if (map != null &&
+                    map.id > 0 &&
+                    !string.IsNullOrWhiteSpace(map.hash))
+                {
+                    foreach (MapZMetadata sameHashMap in customFileManager.db.GetFromHashAll(map.hash))
+                    {
+                        if (sameHashMap.id == map.id ||
+                            !File.Exists(sameHashMap.FilePath) ||
+                            MapVersionHelper.IsArchivePath(sameHashMap.FilePath) ||
+                            !(customFileManager.db.IsContentRemoved(ContentType.Map, sameHashMap.id) ||
+                              customFileManager.db.IsApiMapConfirmedMissing(sameHashMap.id)))
+                        {
+                            continue;
+                        }
+
+                        if (!mapPathsToRemove.Contains(
+                                sameHashMap.FilePath,
+                                StringComparer.OrdinalIgnoreCase))
+                        {
+                            mapPathsToRemove.Add(sameHashMap.FilePath);
+                        }
+                    }
+                }
                 var mapPathsToArchive = mapPathsToRemove.Where(File.Exists).ToList();
                 string customSongsRoot = Path.GetFullPath(FileUtils.CustomSongsPath);
                 string destinationPath = Path.GetFullPath(Path.Combine(customSongsRoot, fileName));

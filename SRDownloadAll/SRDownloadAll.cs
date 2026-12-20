@@ -381,6 +381,14 @@ public class SRDownloadAll
             result = await mapRepo.TryDownloadWithFallbacks(cutoffTimeUtc, null, cancellationToken);
         }
 
+        int reclassifiedRepublished = zRepo.ReclassifyRepublishedRemovedMaps();
+        if (reclassifiedRepublished > 0 && !dryRun)
+        {
+            WriteInfo(
+                $"Moved {Pluralize.Count(reclassifiedRepublished, "republished map")} " +
+                $"from {ArchiveFolders.Removed} to {ArchiveFolders.OldVersions}.");
+        }
+
         List<MapZMetadata>? unpublishedMapsForMarkers = null;
         var confirmedMissingApiMapIds = new HashSet<int>();
         if (scanAll && !dryRun)

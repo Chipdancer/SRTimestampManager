@@ -197,15 +197,107 @@ namespace SRTimestampLib.Tests
 
             await manager.ResolveDuplicateHashConflicts(CancellationToken.None);
 
-            Assert.True(File.Exists(firstPath));
-            Assert.True(File.Exists(Path.Combine(_songsDirectory, "REMOVED", "one.synth")));
+            Assert.False(File.Exists(firstPath));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS", "one.synth")));
             Assert.True(File.Exists(secondPath));
             Assert.Equal(2, manager.customFileManager.db.GetFromHash("same-hash")!.id);
             Assert.Equal(2, server.RequestCount);
         }
 
         [Fact]
-        public async Task ResolveDuplicateHashConflicts_KeepsBothAvailableCopies()
+        public void ReclassifyRepublishedRemovedMaps_MovesRemovedCopyToOldVersions()
+        {
+            string oldPath = CreateMap("1-v1-old.synth", 1, "shared-hash");
+            string removedDirectory = Path.Combine(_songsDirectory, "REMOVED");
+            Directory.CreateDirectory(removedDirectory);
+            string removedPath = Path.Combine(removedDirectory, "1-v1-old.synth");
+            File.Move(oldPath, removedPath);
+            var manager = CreateManager();
+            manager.customFileManager.db.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 2),
+                ContentType = ContentType.Map,
+                SiteId = 2,
+                SiteHash = "shared-hash",
+                Published = true,
+                Filename = "2-v1-new.synth",
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            int moved = manager.ReclassifyRepublishedRemovedMaps();
+
+            Assert.Equal(1, moved);
+            Assert.False(File.Exists(removedPath));
+            Assert.True(File.Exists(
+                Path.Combine(_songsDirectory, "OLD_VERSIONS", "1-v1-old.synth")));
+        }
+
+        [Fact]
+        public async Task DownloadBeatmapsByIdWalk_ArchivesRepublishedMapAsOldVersion()
+        {
+            string oldPath = CreateMap("1-v1-old.synth", 1, "shared-hash");
+            using var server = new TestHttpServer();
+            server.Enqueue(404, "missing");
+            var manager = CreateManager(downloadUrl: server.BaseUrl + "download");
+            manager.customFileManager.db.TryAddMap(
+                new MapZMetadata(1, "shared-hash", oldPath),
+                _logger);
+            manager.customFileManager.db.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 2),
+                ContentType = ContentType.Map,
+                SiteId = 2,
+                SiteHash = "shared-hash",
+                Published = true,
+                Filename = "2-v1-new.synth",
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            DownloadResult result = await manager.DownloadBeatmapsByIdWalk(
+                1,
+                1,
+                2,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.False(File.Exists(oldPath));
+            Assert.True(File.Exists(
+                Path.Combine(_songsDirectory, "OLD_VERSIONS", "1-v1-old.synth")));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, "REMOVED")));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("republished as ID 2", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task ResolveDuplicateHashConflicts_ArchivesOlderAvailableCopy()
+        {
+            string firstPath = CreateMap("one.synth", 1, "same-hash");
+            string secondPath = CreateMap("two.synth", 2, "same-hash");
+            using var server = new TestHttpServer();
+            server.Enqueue(
+                200,
+                "{\"id\":1,\"published\":true,\"hash\":\"same-hash\",\"filename\":\"one.synth\"," +
+                "\"published_at\":\"2020-01-01T00:00:00Z\"}");
+            server.Enqueue(
+                200,
+                "{\"id\":2,\"published\":true,\"hash\":\"same-hash\",\"filename\":\"two.synth\"," +
+                "\"published_at\":\"2021-01-01T00:00:00Z\"}");
+            var manager = CreateManager(server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "same-hash", firstPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(2, "same-hash", secondPath), _logger);
+
+            await manager.ResolveDuplicateHashConflicts(CancellationToken.None);
+
+            Assert.False(File.Exists(firstPath));
+            Assert.True(File.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS", "one.synth")));
+            Assert.True(File.Exists(secondPath));
+            Assert.Equal(2, manager.customFileManager.db.GetFromHash("same-hash")!.id);
+            Assert.Equal(2, server.RequestCount);
+        }
+
+        [Fact]
+        public async Task ResolveDuplicateHashConflicts_KeepsBothWhenPublicationDatesAreMissing()
         {
             string firstPath = CreateMap("one.synth", 1, "same-hash");
             string secondPath = CreateMap("two.synth", 2, "same-hash");
@@ -220,7 +312,7 @@ namespace SRTimestampLib.Tests
 
             Assert.True(File.Exists(firstPath));
             Assert.True(File.Exists(secondPath));
-            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, "REMOVED")));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, "OLD_VERSIONS")));
             Assert.Equal(2, manager.customFileManager.db.GetFromHashAll("same-hash").Count);
             Assert.Equal(2, server.RequestCount);
         }

@@ -848,6 +848,43 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task Srm_ReportSummarySeparatesRepublishedMapFromRemoved()
+        {
+            string oldPath = CreateSynthMap("10-old-id.synth", 10, "shared-hash");
+            var logger = new TestLogger();
+            var database = new LocalDatabase(logger);
+            database.TryAddMap(new MapZMetadata(10, "shared-hash", oldPath), logger);
+            database.SetApiMapStatus(
+                oldPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            database.SetApiMapAvailability(10, false);
+            database.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 11),
+                ContentType = ContentType.Map,
+                SiteId = 11,
+                SiteHash = "shared-hash",
+                Published = true,
+                Filename = "11-new-id.synth",
+                PublishedAtUtc = new DateTime(2025, 3, 29, 18, 30, 9, DateTimeKind.Utc),
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+            Assert.True(await database.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--only", "republished,removed" }));
+
+            Assert.Contains("Beatmaps republished under a new ID: 1", capture.Out);
+            Assert.Contains("Beatmaps no longer available on the site: 0", capture.Out);
+            Assert.Contains("10-old-id.synth -> ID 11 (11-new-id.synth)", capture.Out);
+        }
+
+        [Fact]
         public void MapAvailabilityReport_GetCurrentMapIds_ReadsMetadataAndFileNames()
         {
             string withMetadata = CreateSynthMap("4998-song.synth", 4998, "hash-4998");

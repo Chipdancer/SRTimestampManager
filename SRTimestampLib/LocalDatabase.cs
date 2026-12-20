@@ -236,6 +236,52 @@ namespace SRTimestampLib
         public List<ContentMetadataSnapshot> GetContentMetadataCopy() =>
             _apiCache.GetContentMetadataCopy();
 
+        public ContentMetadataSnapshot? FindPublishedReplacementByHash(
+            int contentId,
+            string? hash)
+        {
+            if (string.IsNullOrWhiteSpace(hash))
+            {
+                return null;
+            }
+
+            ContentMetadataSnapshot? cached = GetContentMetadataCopy()
+                .Where(snapshot =>
+                    snapshot.ContentType == ContentType.Map &&
+                    snapshot.Published &&
+                    !snapshot.IsDraft &&
+                    snapshot.SiteId > 0 &&
+                    snapshot.SiteId != contentId &&
+                    string.Equals(snapshot.SiteHash, hash, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(snapshot => snapshot.PublishedAtUtc ?? snapshot.FetchedAtUtc)
+                .FirstOrDefault();
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            MapZMetadata? local = GetFromHashAll(hash)
+                .Where(map =>
+                    map.id > 0 &&
+                    map.id != contentId &&
+                    map.Published &&
+                    !map.IsArchived)
+                .OrderByDescending(map => map.id)
+                .FirstOrDefault();
+            return local == null
+                ? null
+                : new ContentMetadataSnapshot
+                {
+                    ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, local.id),
+                    ContentType = ContentType.Map,
+                    SiteId = local.id,
+                    SiteHash = hash,
+                    Published = true,
+                    Filename = Path.GetFileName(local.FilePath),
+                    FetchedAtUtc = DateTime.UtcNow,
+                };
+        }
+
         public bool RecordMapVersion(MapVersionRecord record, string? reason = null)
         {
             if (string.IsNullOrWhiteSpace(record.VersionId) ||

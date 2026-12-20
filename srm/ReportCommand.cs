@@ -503,6 +503,12 @@ internal static class ReportCommand
     private static readonly AvailabilityCategoryDefinition[] AvailabilityCategories =
     {
         new(
+            AvailabilityCategory.Republished,
+            "republished",
+            Array.Empty<string>(),
+            "Beatmaps republished under a new ID",
+            report => report.Republished),
+        new(
             AvailabilityCategory.Removed,
             "removed",
             new[] { "missing", "gone" },
@@ -560,6 +566,7 @@ internal static class ReportCommand
 
     private enum AvailabilityCategory
     {
+        Republished,
         Removed,
         RemovedDrafts,
         Unpublished,
@@ -595,7 +602,13 @@ internal static class ReportCommand
                 !FileNameContainsId(entry.FileName, entry.SiteId.Value)
                     ? $"ID {entry.SiteId.Value}: "
                     : "";
-            Console.WriteLine($"  {prefix}{PathDisplay.Relative(entry.FilePath)}");
+            string replacement = entry.ReplacementSiteId.HasValue
+                ? $" -> ID {entry.ReplacementSiteId.Value}" +
+                  (string.IsNullOrWhiteSpace(entry.ReplacementFileName)
+                      ? ""
+                      : $" ({entry.ReplacementFileName})")
+                : "";
+            Console.WriteLine($"  {prefix}{PathDisplay.Relative(entry.FilePath)}{replacement}");
         }
     }
 
@@ -797,6 +810,7 @@ internal static class ReportCommand
             "Usage: srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
         Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
+        Console.WriteLine("  - maps republished under a new ID");
         Console.WriteLine("  - maps no longer available on the site");
         Console.WriteLine("  - unpublished beatmaps");
         Console.WriteLine("  - unconfirmed previously published beatmaps");
@@ -806,7 +820,7 @@ internal static class ReportCommand
         Console.WriteLine("  - private drafts with no Z properties");
         Console.WriteLine("  - maps that were never available on the site");
         Console.WriteLine();
-        Console.WriteLine("Categories: removed, unpublished, unconfirmed, unchecked,");
+        Console.WriteLine("Categories: republished, removed, unpublished, unconfirmed, unchecked,");
         Console.WriteLine("  unpublished-drafts, drafts-with-published, private-drafts, never-on-site.");
         Console.WriteLine("--only selects categories; --exclude suppresses them. Both accept comma-separated");
         Console.WriteLine("names and may be repeated. 'all' selects every category.");

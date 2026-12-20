@@ -13,6 +13,8 @@ namespace SRTimestampLib
     public sealed class MapAvailabilityEntry
     {
         public int? SiteId { get; init; }
+        public int? ReplacementSiteId { get; init; }
+        public string? ReplacementFileName { get; init; }
         public string FilePath { get; init; } = "";
 
         public string FileName => Path.GetFileName(FilePath);
@@ -30,6 +32,7 @@ namespace SRTimestampLib
         private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
 
         public int ScannedFiles { get; private set; }
+        public List<MapAvailabilityEntry> Republished { get; } = new();
         public List<MapAvailabilityEntry> Removed { get; } = new();
         public List<MapAvailabilityEntry> RemovedDrafts { get; } = new();
         public List<MapAvailabilityEntry> Unpublished { get; } = new();
@@ -117,6 +120,9 @@ namespace SRTimestampLib
                     isAvailable ||
                     wasPublished ||
                     (siteId.HasValue && database.IsContentRemoved(ContentType.Map, siteId.Value));
+                ContentMetadataSnapshot? replacement = isMissing && hasSiteHistory
+                    ? database.FindPublishedReplacementByHash(siteId ?? -1, hash)
+                    : null;
 
                 if (isDraft)
                 {
@@ -140,6 +146,10 @@ namespace SRTimestampLib
                     {
                         report.UnpublishedDrafts.Add(CreateEntry(siteId, fullPath));
                     }
+                }
+                else if (isMissing && hasSiteHistory && replacement != null)
+                {
+                    report.Republished.Add(CreateEntry(siteId, fullPath, replacement));
                 }
                 else if (isMissing && hasSiteHistory)
                 {
@@ -170,10 +180,15 @@ namespace SRTimestampLib
             return report;
         }
 
-        private static MapAvailabilityEntry CreateEntry(int? siteId, string filePath) =>
+        private static MapAvailabilityEntry CreateEntry(
+            int? siteId,
+            string filePath,
+            ContentMetadataSnapshot? replacement = null) =>
             new()
             {
                 SiteId = siteId,
+                ReplacementSiteId = replacement?.SiteId,
+                ReplacementFileName = replacement?.Filename,
                 FilePath = filePath,
             };
 
