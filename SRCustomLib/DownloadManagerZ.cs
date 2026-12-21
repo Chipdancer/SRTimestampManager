@@ -1346,12 +1346,7 @@ namespace SRCustomLib
 
         private int MoveActiveRepublishedCopies(IReadOnlyDictionary<int, int> republished)
         {
-            if (republished.Count == 0)
-            {
-                return 0;
-            }
-
-            var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var activePaths = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (int mapId in republished.Keys)
             {
                 foreach (MapZMetadata map in customFileManager.db.GetLocalMapsByIdCopy(mapId))
@@ -1360,29 +1355,64 @@ namespace SRCustomLib
                         !MapVersionHelper.IsArchivePath(map.FilePath) &&
                         File.Exists(map.FilePath))
                     {
-                        activePaths.Add(Path.GetFullPath(map.FilePath));
+                        activePaths[Path.GetFullPath(map.FilePath)] = mapId;
                     }
                 }
             }
 
+            Dictionary<string, int> publishedReplacementByHash = BuildPublishedReplacementByHash();
+            HashSet<int> cachedApiIds = customFileManager.GetCachedApiMapMetadataFromCache()
+                .Where(map => map.id > 0)
+                .Select(map => map.id)
+                .ToHashSet();
+
             foreach (string filePath in Directory.GetFiles(FileUtils.CustomSongsPath, "*.synth"))
             {
-                int? mapId = GetMapIdFromFileName(filePath);
-                if (mapId.HasValue && republished.ContainsKey(mapId.Value))
+                MapZMetadata? localMap = customFileManager.db.GetFromPath(filePath);
+                int mapId = localMap?.id ?? 0;
+                string? hash = localMap?.hash;
+                if (mapId <= 0 || string.IsNullOrWhiteSpace(hash))
                 {
-                    activePaths.Add(Path.GetFullPath(filePath));
+                    SynthriderzMetadata? metadata = SynthArchiveReader.Read(filePath).SynthriderzMetadata;
+                    if (metadata != null)
+                    {
+                        if (mapId <= 0)
+                        {
+                            mapId = metadata.Id;
+                        }
+                        hash ??= metadata.Hash;
+                    }
+                    if (mapId <= 0)
+                    {
+                        mapId = GetMapIdFromFileName(filePath) ?? 0;
+                    }
+                }
+
+                bool shouldArchive = republished.ContainsKey(mapId);
+                if (!shouldArchive &&
+                    mapId > 0 &&
+                    !string.IsNullOrWhiteSpace(hash) &&
+                    publishedReplacementByHash.TryGetValue(hash, out int replacementId) &&
+                    replacementId != mapId)
+                {
+                    shouldArchive = customFileManager.db.IsContentRemoved(ContentType.Map, mapId) ||
+                        !cachedApiIds.Contains(mapId);
+                }
+
+                if (shouldArchive)
+                {
+                    activePaths[Path.GetFullPath(filePath)] = mapId;
                 }
             }
 
             int movedCount = 0;
-            foreach (string filePath in activePaths)
+            foreach ((string filePath, int mapId) in activePaths)
             {
                 if (!File.Exists(filePath) || MapVersionHelper.IsArchivePath(filePath))
                 {
                     continue;
                 }
 
-                int mapId = GetMapIdFromFileName(filePath) ?? 0;
                 string archiveFolder = IsDraftFileName(filePath)
                     ? ArchiveFolders.OldDrafts
                     : ArchiveFolders.OldVersions;
@@ -1404,6 +1434,39 @@ namespace SRCustomLib
             }
 
             return movedCount;
+        }
+
+        private Dictionary<string, int> BuildPublishedReplacementByHash()
+        {
+            var byHash = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (ContentMetadataSnapshot snapshot in customFileManager.db.GetContentMetadataCopy()
+                         .Where(snapshot =>
+                             snapshot.ContentType == ContentType.Map &&
+                             snapshot.Published &&
+                             !snapshot.IsDraft &&
+                             snapshot.SiteId > 0 &&
+                             !string.IsNullOrWhiteSpace(snapshot.SiteHash))
+                         .OrderBy(snapshot => snapshot.PublishedAtUtc ?? snapshot.FetchedAtUtc))
+            {
+                byHash[snapshot.SiteHash!] = snapshot.SiteId;
+            }
+
+            foreach (MapZMetadata map in customFileManager.db.GetLocalMapsCopy()
+                         .Where(map =>
+                             map.id > 0 &&
+                             map.Published &&
+                             !map.IsDraft &&
+                             !map.IsArchived &&
+                             !string.IsNullOrWhiteSpace(map.hash))
+                         .OrderBy(map => map.id))
+            {
+                if (!byHash.ContainsKey(map.hash))
+                {
+                    byHash[map.hash] = map.id;
+                }
+            }
+
+            return byHash;
         }
 
         public async Task<int> RemoveDownloadedDraftDuplicates(

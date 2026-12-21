@@ -71,7 +71,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, `track.data.json` timestamps for old versions, CDN `LastModified` fallback, highest-version fallback without the API timestamp, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
 | `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, content-file records with cached MD5, timestamp application |
 | `ApiContentArchiver` | ✅ | ✅ | ✅ | ➖ | `CdnArchiveTests`; avatar and playlist API collection reads, download routing, archive layout, response-name fallback |
-| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse and legacy JSON migration, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, active-copy cleanup for republished IDs, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
+| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse and legacy JSON migration, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, active-copy cleanup for republished IDs, including when no `REMOVED` copy remains, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
 | `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
@@ -129,10 +129,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 76.8% lines (11526/15000), 68.2% branches (5613/8226)
+Overall: 76.8% lines (11559/15041), 68.2% branches (5655/8286)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 535 tests, 76.8% lines / 68.2% branches). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 536 tests, 76.8% lines / 68.2% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -174,7 +174,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.15.1:
+Manual gates to run for 1.15.2:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
