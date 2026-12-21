@@ -9,7 +9,7 @@ srm download [directory] [options]     # download beatmaps, stages, avatars, or 
 srm cdn install [directory] [options]  # install missing CDN versions into a live library
 srm cdn mirror <directory> [options]   # mirror the CDN archive tree
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
-srm fix [directory] [--fix-song-names] [--archive-drafts] # apply saved timestamp corrections
+srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply saved timestamp corrections
 srm gen                                # legacy: generate sr_timestamp_mapping.json
 srm fake-times [directory]             # legacy: assign ordered timestamps from beatmap IDs
 srm policy [command]                   # inspect or edit download policy
@@ -510,6 +510,11 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.4
+
+- `srm fix` now accepts `--verbose`, which the shared help already advertised. The flag
+  enables detailed processing logs; `fix` continues to work without it.
 
 ## Version 1.15.3
 

@@ -29,10 +29,13 @@ namespace SRTimestampFixer
                 arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase));
             bool archiveDrafts = args.Any(arg =>
                 arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase));
+            bool verbose = args.Any(arg =>
+                arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase));
             args = args
                 .Where(arg =>
                     !arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase) &&
-                    !arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase))
+                    !arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase) &&
+                    !arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
 
             if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
@@ -42,7 +45,10 @@ namespace SRTimestampFixer
                 return;
             }
 
-            var logger = new SRLogHandler();
+            var logger = new SRLogHandler
+            {
+                Verbose = verbose,
+            };
             using var installLock = InstallLock.AcquireOrNull(logger);
             if (installLock == null)
             {
@@ -106,7 +112,7 @@ namespace SRTimestampFixer
         {
             ConsoleOutput.WriteHelpTitle("srm fix - apply saved timestamp corrections to local custom songs.");
             Console.WriteLine();
-            ConsoleOutput.WriteHelpLine("Usage: srm fix [SynthRidersUC-directory] [--fix-song-names] [--archive-drafts] [--synth-password <value>|--synth-password-file <path>]");
+            ConsoleOutput.WriteHelpLine("Usage: srm fix [SynthRidersUC-directory] [--fix-song-names] [--archive-drafts] [--verbose] [--synth-password <value>|--synth-password-file <path>]");
             ConsoleOutput.WriteHelpLine("       srm fix --help | -h");
             Console.WriteLine();
             ConsoleOutput.WriteHelpLine("If no directory is provided, the default Synth Riders custom content directory is used.");
@@ -116,6 +122,7 @@ namespace SRTimestampFixer
             ConsoleOutput.WriteHelpLine("that could not be validated against the API.");
             ConsoleOutput.WriteHelpLine("--archive-drafts moves older draft maps that have a newer published version");
             ConsoleOutput.WriteHelpLine("to OLD_DRAFTS. A newer draft stays active with its published version.");
+            ConsoleOutput.WriteHelpLine("--verbose shows detailed processing logs.");
         }
     }
 #endif

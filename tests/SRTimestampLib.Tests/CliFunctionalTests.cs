@@ -926,13 +926,15 @@ namespace SRTimestampLib.Tests
             Assert.Contains("srm fix", capture.Out);
             Assert.Contains("--fix-song-names", capture.Out);
             Assert.Contains("--archive-drafts", capture.Out);
+            Assert.Contains("--verbose", capture.Out);
 
             capture.Clear();
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--unknown" });
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
-            await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { _contentRoot });
+            await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { _contentRoot, "--verbose" });
+            Assert.DoesNotContain("Invalid arguments.", capture.Error);
             Assert.DoesNotContain("Unhandled exception", capture.Error);
         }
 
