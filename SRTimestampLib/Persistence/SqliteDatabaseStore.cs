@@ -671,8 +671,14 @@ namespace SRTimestampLib
                 "content_type TEXT NOT NULL, " +
                 "site_id INTEGER NOT NULL, " +
                 "title TEXT, " +
+                "artist TEXT, " +
                 "mapper TEXT, " +
+                "name TEXT, " +
+                "author TEXT, " +
                 "updated_at_utc TEXT NOT NULL)");
+            EnsureColumn(connection, "content_overrides", "artist", "TEXT");
+            EnsureColumn(connection, "content_overrides", "name", "TEXT");
+            EnsureColumn(connection, "content_overrides", "author", "TEXT");
             connection.Execute(
                 "CREATE TABLE IF NOT EXISTS settings (" +
                 "key TEXT PRIMARY KEY, " +
@@ -1093,7 +1099,10 @@ namespace SRTimestampLib
             ContentType = contentOverride.ContentType.ToString(),
             SiteId = contentOverride.SiteId,
             Title = contentOverride.Title,
+            Artist = contentOverride.Artist,
             Mapper = contentOverride.Mapper,
+            Name = contentOverride.Name,
+            Author = contentOverride.Author,
             UpdatedAtUtc = ToDb(contentOverride.UpdatedAtUtc)!,
         };
 
@@ -1105,7 +1114,10 @@ namespace SRTimestampLib
                 : ContentType.Map,
             SiteId = row.SiteId,
             Title = row.Title,
+            Artist = row.Artist,
             Mapper = row.Mapper,
+            Name = row.Name,
+            Author = row.Author,
             UpdatedAtUtc = FromDb(row.UpdatedAtUtc) ?? DateTime.MinValue,
         };
 
@@ -1519,8 +1531,14 @@ namespace SRTimestampLib
             public int SiteId { get; set; }
             [Column("title")]
             public string? Title { get; set; }
+            [Column("artist")]
+            public string? Artist { get; set; }
             [Column("mapper")]
             public string? Mapper { get; set; }
+            [Column("name")]
+            public string? Name { get; set; }
+            [Column("author")]
+            public string? Author { get; set; }
             [Column("updated_at_utc")]
             public string UpdatedAtUtc { get; set; } = "";
         }

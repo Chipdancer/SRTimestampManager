@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Threading.Tasks;
+using SQLite;
 using SRCustomLib;
 using SRDownloadAll;
 using SRTimestampFileGenerator;
@@ -783,7 +784,8 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[]
             {
-                "override", "map:42", "--title", "Correct Title", "--mapper", "Correct Mapper",
+                "override", "map:42", "--title", "Correct Title", "--artist", "Correct Artist",
+                "--mapper", "Correct Mapper",
             }));
             Assert.Contains("Saved override", capture.Out);
 
@@ -792,6 +794,7 @@ namespace SRTimestampLib.Tests
             ContentOverride? contentOverride = database.GetContentOverride(ContentType.Map, 42);
             Assert.NotNull(contentOverride);
             Assert.Equal("Correct Title", contentOverride!.Title);
+            Assert.Equal("Correct Artist", contentOverride.Artist);
             Assert.Equal("Correct Mapper", contentOverride.Mapper);
 
             capture.Clear();
@@ -812,6 +815,53 @@ namespace SRTimestampLib.Tests
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "override", "--help" }));
             Assert.Contains("srm override", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_OverrideDetectPromotesSynthDbMetadata()
+        {
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (" +
+                    "id INTEGER PRIMARY KEY, file_name TEXT, leaderboard_hash TEXT, song_name TEXT, " +
+                    "author TEXT, beatmapper TEXT)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (id, file_name, leaderboard_hash, song_name, author, beatmapper) " +
+                    "VALUES (42, '42-song.synth', 'hash-42', 'Manual Song', 'Manual Artist', 'Manual Mapper')");
+            }
+
+            string mapPath = Path.Combine(_contentRoot, "CustomSongs", "42-song.synth");
+            File.WriteAllText(mapPath, "map");
+            var manager = new CustomFileManager(new TestLogger());
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), new TestLogger());
+            var apiMap = new MapItem
+            {
+                id = 42,
+                hash = "hash-42",
+                filename = "42-song.synth",
+                title = "API Song",
+                artist = "API Artist",
+                mapper = "API Mapper",
+            };
+            manager.db.RecordContentMetadata(
+                ContentMetadataSnapshot.FromContentItem(apiMap, ContentType.Map, DateTime.UtcNow));
+            Assert.True(await manager.db.Save());
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "override", "--detect", _contentRoot, "--yes",
+            }));
+            Assert.Contains("Saved 1 metadata override", capture.Out);
+
+            var reloaded = new LocalDatabase(new TestLogger());
+            await reloaded.LoadExisting();
+            ContentOverride saved = Assert.IsType<ContentOverride>(
+                reloaded.GetContentOverride(ContentType.Map, 42));
+            Assert.Equal("Manual Song", saved.Title);
+            Assert.Equal("Manual Artist", saved.Artist);
+            Assert.Equal("Manual Mapper", saved.Mapper);
         }
 
         [Fact]

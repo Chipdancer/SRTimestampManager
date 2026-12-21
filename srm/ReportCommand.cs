@@ -116,12 +116,15 @@ internal static class ReportCommand
             foreach (MapZMetadata map in database.GetLocalMapsByIdCopy(id))
             {
                 Console.WriteLine($"  file:         {Path.GetFileName(map.FilePath)}");
+                Console.WriteLine(
+                    $"  file version: v{MapVersionHelper.GetVersionNumber(map.FilePath)}");
                 ArchiveDestination destination = GetArchiveDestination(map);
                 Console.WriteLine(
                     $"  archive:      folder={MapVersionHelper.GetArchiveFolder(map.FilePath)} " +
                     $"destination={destination.Folder} moveOnly={destination.MoveOnly}");
                 WriteTimestampState(map.Timestamp);
                 WriteArchiveEncryption(map.FilePath);
+                WriteSongMarker(database, map.FilePath);
             }
             WriteMapVersionHistory(database, id);
             return;
@@ -162,6 +165,20 @@ internal static class ReportCommand
             return MapArchiveClassifier.Classify(false, MapArchiveState.Unpublished);
         }
         return MapArchiveClassifier.Classify(false, MapArchiveState.Active);
+    }
+
+    private static void WriteSongMarker(LocalDatabase database, string filePath)
+    {
+        List<string> markers = database.GetSongMarkersForFileName(Path.GetFileName(filePath));
+        if (markers.Count == 0)
+        {
+            return;
+        }
+
+        Console.WriteLine($"  marker:       {string.Join(" ", markers)}");
+        Console.WriteLine(
+            "  marker key:   Z=published U=unpublished R=removed D=draft " +
+            "A=automapper BS=Beat Saber Convert");
     }
 
     private static void WriteArchiveEncryption(string filePath)

@@ -80,6 +80,7 @@ live in `docs/testing.md`.
 | D66 | API cache records CDN listing timestamps and old versions use track data before CDN and archive metadata | Fixed |
 | D67 | Newer drafts stay active with the latest published version, and old versions move only on an explicit flag or a newer download | Fixed |
 | D68 | Old-version timestamps prefer the newest `track.data.json` entry, and only an exact API filename match may use the current API timestamp | Fixed |
+| D69 | SynthDB metadata edits can be reviewed and promoted to local API-cache overrides per file | Fixed |
 
 ## Implementation status
 
@@ -163,6 +164,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D66 | CDN metadata in the API cache and track-data-first old-version timestamps | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
 | D67 | Draft retention and explicit old-version moves | Implemented | `ArchiveSummary`, `DownloadManagerZ`, `CdnRepositoryInstaller`, `srm download --move-old-versions`, `ReleaseEngineeringTests`, `DownloadManagerMaintenanceTests`, `CdnRepositoryInstallerTests` |
 | D68 | Track-data timestamp preference and API-current filename matching | Implemented | `SynthArchiveReader`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests`, `CdnRepositoryInstallerTests` |
+| D69 | SynthDB metadata review and per-file overrides | Implemented | `CustomFileManager.FindSynthDbMetadataChanges`, `srm override --detect`, `SynthDbMetadataReviewTests`, `CliFunctionalTests` |
 
 ## 1. Product and CLI
 
@@ -182,6 +184,8 @@ srm policy [command]
 srm report <type>:<id>
 srm report mapper [selector]
 srm report summary [directory]
+srm override <type>:<id> [options]
+srm override --detect [directory] [--yes]
 srm --version
 srm --help
 ```
@@ -1059,6 +1063,25 @@ placed as the active file, but it uses its own archive timestamp and computes it
 draft has no matching API record, it clears any stored site timestamp fields before selection,
 so `srm fix` uses that file's `track.data.json` time instead of a stale current-version time.
 
+### D69 — SynthDB metadata review and per-file overrides
+
+SynthDB can contain manual metadata edits made outside the manager. `srm override --detect`
+reads these columns:
+
+```text
+TracksCache.song_name, author, beatmapper
+StagesCache.normStageName, normStageAuthor, spinStageName, spinStageAuthor
+```
+
+It matches maps by leaderboard hash, filename, or map ID and stages by content-file ID or
+filename. Map titles are marker-stripped before comparison. Stage files use the normal fields
+for `.stage` files and the spin fields for `.spinstage` files; the other pair is shown but not
+preferred.
+
+A difference is presented one file at a time. Accepting it stores the SynthDB values in
+`content_overrides` in the API cache. SynthDB is only read, never written by this review.
+`--yes` accepts every detected file for non-interactive use.
+
 ### D33 — Storage capability belongs to the root
 
 Timestamp capability, atomic-rename support, and SQLite journal behavior are properties of
@@ -1470,6 +1493,15 @@ preserves existing data.
 - Unpublished copies go to `UNPUBLISHED`.
 - Byte-identical archived copies are removed only when a same-named copy exists in
   `CustomSongs`.
+- Song markers use one compact suffix with a leading space and no parentheses: ` <id>`
+  published, ` U-<id>` unpublished, ` R-<id>` removed, ` Dr<id>` draft, and ` !Z!` private
+  or unknown non-Z. Z-distributed maps whose status is unknown also use ` <id>`. Draft wins
+  over removed and unpublished. Private markers never include an ID, version, or flags. A
+  `U-`, `R-`, or `Dr` marker is omitted when no usable ID exists.
+- Add `vN` when the filename has a version suffix, when a draft filename carries a version,
+  or when more than one active version exists for the map ID. Add `-A`, `-BS`, or `-ABS`
+  after the version for Automapper and Beat Saber Convert. Examples: ` 12308`,
+  ` 12308v2-ABS`, ` U-12308`, ` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, and ` !Z!`.
 - Song markers use current or cached API state, including confirmed Automapper and Beat
   Saber Convert markers recovered from an existing SynthDB song name.
 - Song names prefer API metadata, including a local override, then the archive's
@@ -1480,8 +1512,9 @@ preserves existing data.
   not be validated against the API cache.
 - Beat Saber Convert and Automapper are immutable. A confirmed true value is preserved
   when a fallback API omits or reports a sparse false value, so markers do not disappear.
-- Known markers are replaced as a combined uppercase suffix rather than appended
-  repeatedly, so duplicate or mixed-case markers collapse to one marker.
+- Existing old parenthesized markers and current compact markers are stripped before one
+  new suffix is added. The marker cache is replaced, so migration and repeated runs are
+  idempotent.
 - Maps without a `TracksCache` row are not inserted into SynthDB.
 - Full scans delete `TracksCache` rows whose `file_name` no longer exists in the local
   content tree unless the caller disables deletion for a song-name repair run.
@@ -1725,10 +1758,10 @@ may be repeated. The category keys are `republished`, `removed`, `removed-drafts
 `unpublished`, `unconfirmed`, `unchecked`, `unpublished-drafts`, `drafts-with-published`,
 `private-drafts`, and `never-on-site`; `all` selects every category. Output prints the content root once and
 lists relative paths. Archived folders are not scanned. A file
-that cannot be read as a beatmap archive is skipped rather than guessed. SynthDB song names use `(REMOVED)` for maps that were once
-published and are now confirmed missing. Removed drafts use `(REMOVED DRAFT 12308 v3)`.
-Marker keywords are uppercase, duplicate markers collapse into one suffix, and full scans
-delete `TracksCache` rows whose files are no longer present.
+that cannot be read as a beatmap archive is skipped rather than guessed. SynthDB song names
+use ` R-12308` for maps that were once published and are now confirmed missing. Removed
+drafts keep ` Dr12308v3` because draft wins. Published Z maps use ` 12308`, private maps
+use ` !Z!`, and full scans delete `TracksCache` rows whose files are no longer present.
 
 ### Open test gates
 

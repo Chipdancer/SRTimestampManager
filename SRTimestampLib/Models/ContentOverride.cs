@@ -12,7 +12,10 @@ namespace SRTimestampLib.Models
         public ContentType ContentType { get; set; }
         public int SiteId { get; set; }
         public string? Title { get; set; }
+        public string? Artist { get; set; }
         public string? Mapper { get; set; }
+        public string? Name { get; set; }
+        public string? Author { get; set; }
         public DateTime UpdatedAtUtc { get; set; }
     }
 }

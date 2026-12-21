@@ -135,6 +135,7 @@ internal static class ArchiveSummary
             localDb,
             dryRun,
             plannedMoves,
+            plannedDeletes,
             verbose,
             progressLogger,
             synthDbManager);
@@ -331,6 +332,7 @@ internal static class ArchiveSummary
         LocalDatabase localDb,
         bool dryRun,
         HashSet<string> plannedMoves,
+        HashSet<string> plannedDeletes,
         bool verbose,
         ISRProgressLogHandler? progressLogger,
         CustomFileManager? synthDbManager)
@@ -365,16 +367,53 @@ internal static class ArchiveSummary
             var keep = new List<ArchiveFile>();
             if (published.Count > 0)
             {
-                keep.Add(published[0]);
+                ArchiveFile latestPublished = published[0];
+                keep.Add(latestPublished);
+                foreach (var duplicateCandidate in published.Skip(1))
+                {
+                    if (!FilesAreIdentical(latestPublished.Path, duplicateCandidate.Path))
+                    {
+                        continue;
+                    }
+
+                    string fullPath = Path.GetFullPath(duplicateCandidate.Path);
+                    if (dryRun)
+                    {
+                        plannedDeletes.Add(fullPath);
+                        WriteSummaryLine(
+                            progressLogger,
+                            $"Would remove byte-identical current version " +
+                            $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
+                            ConsoleColor.Yellow);
+                    }
+                    else
+                    {
+                        File.Delete(duplicateCandidate.Path);
+                        WriteSummaryLine(
+                            progressLogger,
+                            $"Removed byte-identical current version " +
+                            $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
+                            ConsoleColor.Green);
+                        databaseChanged |= localDb.RemoveMapByPath(duplicateCandidate.Path);
+                        synthDbManager?.DeleteSynthDbRowsForFileName(
+                            Path.GetFileName(duplicateCandidate.Path),
+                            duplicateCandidate.Hash);
+                    }
+                }
             }
+
+            long latestPublishedWrite = published.Count > 0
+                ? published.Max(map => map.LastWriteUtcTicks)
+                : 0;
             if (drafts.Count > 0 &&
-                (published.Count == 0 ||
-                 drafts[0].LastWriteUtcTicks > published[0].LastWriteUtcTicks))
+                (published.Count == 0 || drafts[0].LastWriteUtcTicks > latestPublishedWrite))
             {
                 keep.Add(drafts[0]);
             }
 
-            foreach (var oldFile in currentFiles.Where(map => !keep.Contains(map)))
+            foreach (var oldFile in currentFiles.Where(map =>
+                         !keep.Contains(map) &&
+                         !plannedDeletes.Contains(Path.GetFullPath(map.Path))))
             {
                 string fullPath = Path.GetFullPath(oldFile.Path);
                 if (!File.Exists(oldFile.Path))

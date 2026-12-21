@@ -189,7 +189,8 @@ internal static class Program
         Console.WriteLine("    report summary [directory]         List removed maps and maps never on the site.");
         Console.WriteLine();
         Console.WriteLine("  Metadata");
-        Console.WriteLine("    override <type>:<id> [options]     Replace API title or mapper text locally.");
+        Console.WriteLine("    override <type>:<id> [options]     Replace API metadata locally.");
+        Console.WriteLine("    override --detect [directory]      Review SynthDB edits against the API cache.");
         Console.WriteLine();
         Console.WriteLine("Common options");
         Console.WriteLine("  --help, -h    Show help. Use after a command for command-specific options.");

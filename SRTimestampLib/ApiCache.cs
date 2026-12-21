@@ -188,7 +188,10 @@ namespace SRTimestampLib
         {
             if (contentOverride.SiteId <= 0 ||
                 (string.IsNullOrWhiteSpace(contentOverride.Title) &&
-                 string.IsNullOrWhiteSpace(contentOverride.Mapper)))
+                 string.IsNullOrWhiteSpace(contentOverride.Artist) &&
+                 string.IsNullOrWhiteSpace(contentOverride.Mapper) &&
+                 string.IsNullOrWhiteSpace(contentOverride.Name) &&
+                 string.IsNullOrWhiteSpace(contentOverride.Author)))
             {
                 return false;
             }
@@ -209,7 +212,10 @@ namespace SRTimestampLib
                 else
                 {
                     existing.Title = contentOverride.Title ?? existing.Title;
+                    existing.Artist = contentOverride.Artist ?? existing.Artist;
                     existing.Mapper = contentOverride.Mapper ?? existing.Mapper;
+                    existing.Name = contentOverride.Name ?? existing.Name;
+                    existing.Author = contentOverride.Author ?? existing.Author;
                     existing.UpdatedAtUtc = contentOverride.UpdatedAtUtc;
                 }
                 MarkDirty();
@@ -258,9 +264,21 @@ namespace SRTimestampLib
             {
                 copy.Title = contentOverride.Title;
             }
+            if (!string.IsNullOrWhiteSpace(contentOverride.Artist))
+            {
+                copy.Artist = contentOverride.Artist;
+            }
             if (!string.IsNullOrWhiteSpace(contentOverride.Mapper))
             {
                 copy.Mapper = contentOverride.Mapper;
+            }
+            if (!string.IsNullOrWhiteSpace(contentOverride.Name))
+            {
+                copy.Name = contentOverride.Name;
+            }
+            if (!string.IsNullOrWhiteSpace(contentOverride.Author))
+            {
+                copy.Username = contentOverride.Author;
             }
             return copy;
         }

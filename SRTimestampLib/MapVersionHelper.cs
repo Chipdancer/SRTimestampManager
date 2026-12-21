@@ -13,16 +13,19 @@ namespace SRTimestampLib
             @"(?:^|[-_])v(?<version>\d+)(?:[-_.]|$)",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        public static int GetVersionNumber(string fileNameOrPath)
+        public static int? GetFileVersion(string fileNameOrPath)
         {
             Match match = VersionRegex.Match(Path.GetFileName(fileNameOrPath));
             return match.Success && int.TryParse(match.Groups["version"].Value, out int version)
                 ? version
-                : 1;
+                : null;
         }
 
+        public static int GetVersionNumber(string fileNameOrPath) =>
+            GetFileVersion(fileNameOrPath) ?? 1;
+
         public static bool HasVersionSuffix(string fileNameOrPath) =>
-            VersionRegex.IsMatch(Path.GetFileName(fileNameOrPath));
+            GetFileVersion(fileNameOrPath).HasValue;
 
         public static string GetVersionTag(string fileNameOrPath) =>
             HasVersionSuffix(fileNameOrPath)

@@ -25,6 +25,48 @@ namespace SRTimestampLib
         // unbounded allocation before any parsing happens.
         private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
 
+        private sealed class SynthDbMetadataTrackRow
+        {
+            [Column("id")]
+            public int Id { get; set; }
+
+            [Column("file_name")]
+            public string? FileName { get; set; }
+
+            [Column("leaderboard_hash")]
+            public string? Hash { get; set; }
+
+            [Column("song_name")]
+            public string? SongName { get; set; }
+
+            [Column("author")]
+            public string? Author { get; set; }
+
+            [Column("beatmapper")]
+            public string? Beatmapper { get; set; }
+        }
+
+        private sealed class SynthDbMetadataStageRow
+        {
+            [Column("id")]
+            public int Id { get; set; }
+
+            [Column("file_name")]
+            public string? FileName { get; set; }
+
+            [Column("normStageName")]
+            public string? NormStageName { get; set; }
+
+            [Column("normStageAuthor")]
+            public string? NormStageAuthor { get; set; }
+
+            [Column("spinStageName")]
+            public string? SpinStageName { get; set; }
+
+            [Column("spinStageAuthor")]
+            public string? SpinStageAuthor { get; set; }
+        }
+
         private sealed class DraftTrackSongName
         {
             public DraftTrackSongName()
@@ -58,12 +100,7 @@ namespace SRTimestampLib
         private static readonly Regex MapIdFromFileNameRegex = new(
             @"^(?:DRAFT-)?(?<id>\d+)-",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex SongMarkerRegex = new(
-            @"\((?:[^()]*\b(?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT|VERSION)\b[^()]*)\)",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        private static readonly Regex NumericIdMarkerRegex = new(
-            @"\s*\(\d+\)\s*$",
-            RegexOptions.Compiled);
+
 
         public bool _logVerbose = false;
 
@@ -145,6 +182,10 @@ namespace SRTimestampLib
             if (!string.IsNullOrWhiteSpace(contentOverride.Title))
             {
                 copy.title = contentOverride.Title;
+            }
+            if (!string.IsNullOrWhiteSpace(contentOverride.Artist))
+            {
+                copy.artist = contentOverride.Artist;
             }
             if (!string.IsNullOrWhiteSpace(contentOverride.Mapper))
             {
@@ -2281,6 +2322,340 @@ namespace SRTimestampLib
             }
         }
 
+        /// <summary>
+        /// Finds SynthDB metadata that no longer matches the cached API values. The caller
+        /// decides whether to promote each file's manual values into local overrides.
+        /// </summary>
+        public List<SynthDbMetadataReview> FindSynthDbMetadataChanges(
+            IEnumerable<MapItem>? apiMaps = null,
+            CancellationToken cancellationToken = default)
+        {
+            var reviews = new List<SynthDbMetadataReview>();
+            if (!File.Exists(FileUtils.SynthDBPath))
+            {
+                return reviews;
+            }
+
+            List<MapItem> apiMapList = (apiMaps ?? GetCachedApiMapMetadataFromCache())
+                .Where(map => map.id > 0)
+                .ToList();
+            var apiMapsById = apiMapList
+                .GroupBy(map => map.id)
+                .ToDictionary(group => group.Key, group => group.First());
+            var apiMapsByHash = apiMapList
+                .Where(map => !string.IsNullOrWhiteSpace(map.hash))
+                .GroupBy(map => map.hash!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var apiMapsByFileName = apiMapList
+                .Where(map => !string.IsNullOrWhiteSpace(map.filename))
+                .GroupBy(map => Path.GetFileName(map.filename!), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+            List<MapZMetadata> localMaps = db.GetLocalMapsCopy();
+            var localMapsByHash = localMaps
+                .Where(map => !string.IsNullOrWhiteSpace(map.hash))
+                .GroupBy(map => map.hash, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var localMapsById = localMaps
+                .Where(map => map.id > 0)
+                .GroupBy(map => map.id)
+                .ToDictionary(group => group.Key, group => group.First());
+            var localMapPathsByName = GetLocalMapFilePathsByName(out _);
+
+            List<ContentFileRecord> stageFiles = db.GetAllContentFilesCopy()
+                .Where(file => file.ContentType == ContentType.Stage)
+                .ToList();
+            var stageFilesByName = new Dictionary<string, ContentFileRecord>(StringComparer.OrdinalIgnoreCase);
+            foreach (ContentFileRecord file in stageFiles)
+            {
+                string name = Path.GetFileName(file.FilePath);
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    stageFilesByName.TryAdd(name, file);
+                }
+                string relative = Path.GetRelativePath(FileUtils.SynthCustomContentDir, file.FilePath);
+                stageFilesByName.TryAdd(relative.Replace(Path.DirectorySeparatorChar, '/'), file);
+            }
+
+            List<ContentMetadataSnapshot> stageSnapshots = db.GetContentMetadataCopy()
+                .Where(snapshot => snapshot.ContentType == ContentType.Stage)
+                .ToList();
+            var stageSnapshotsById = stageSnapshots
+                .Where(snapshot => snapshot.SiteId > 0)
+                .GroupBy(snapshot => snapshot.SiteId)
+                .ToDictionary(group => group.Key, group => group.First());
+            var stageSnapshotsByName = new Dictionary<string, ContentMetadataSnapshot>(StringComparer.OrdinalIgnoreCase);
+            foreach (ContentMetadataSnapshot snapshot in stageSnapshots)
+            {
+                foreach (string? name in new[] { snapshot.Filename, snapshot.FilenameOriginal })
+                {
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        stageSnapshotsByName.TryAdd(Path.GetFileName(name), snapshot);
+                    }
+                }
+            }
+
+            try
+            {
+                using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+                if (TableExists(connection, "TracksCache"))
+                {
+                    foreach (SynthDbMetadataTrackRow row in connection.Query<SynthDbMetadataTrackRow>(
+                                 "SELECT id, file_name, leaderboard_hash, song_name, author, beatmapper FROM TracksCache"))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string fileName = Path.GetFileName(row.FileName ?? "");
+                        if (string.IsNullOrWhiteSpace(fileName))
+                        {
+                            continue;
+                        }
+
+                        int mapId = GetMapIdFromFileName(fileName);
+                        localMapsByHash.TryGetValue(row.Hash ?? "", out MapZMetadata? localMap);
+                        if (localMap == null)
+                        {
+                            localMapsById.TryGetValue(mapId, out localMap);
+                        }
+
+                        MapItem? apiMap = null;
+                        if (!string.IsNullOrWhiteSpace(row.Hash) &&
+                            apiMapsByHash.TryGetValue(row.Hash, out MapItem? byHash))
+                        {
+                            apiMap = byHash;
+                        }
+                        else if (apiMapsByFileName.TryGetValue(fileName, out MapItem? byFileName))
+                        {
+                            apiMap = byFileName;
+                        }
+                        else if (mapId > 0 &&
+                                 apiMapsById.TryGetValue(mapId, out MapItem? byId) &&
+                                 (localMap == null ||
+                                  string.IsNullOrWhiteSpace(localMap.hash) ||
+                                  string.Equals(localMap.hash, byId.hash, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            apiMap = byId;
+                        }
+
+                        if (apiMap == null)
+                        {
+                            continue;
+                        }
+
+                        var changes = new List<SynthDbMetadataChange>();
+                        AddSynthDbMetadataChange(
+                            changes,
+                            "song_name",
+                            "title",
+                            SongMarker.Strip(row.SongName ?? ""),
+                            apiMap.title);
+                        AddSynthDbMetadataChange(changes, "author", "artist", row.Author, apiMap.artist);
+                        AddSynthDbMetadataChange(changes, "beatmapper", "mapper", row.Beatmapper, apiMap.mapper);
+                        if (changes.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        reviews.Add(new SynthDbMetadataReview
+                        {
+                            ContentType = ContentType.Map,
+                            ContentId = localMap?.id > 0 ? localMap.id : apiMap.id,
+                            FileName = fileName,
+                            FilePath = localMapPathsByName.TryGetValue(fileName, out string? path) ? path : null,
+                            Changes = changes,
+                        });
+                    }
+                }
+
+                if (TableExists(connection, "StagesCache"))
+                {
+                    foreach (SynthDbMetadataStageRow row in connection.Query<SynthDbMetadataStageRow>(
+                                 "SELECT id, file_name, normStageName, normStageAuthor, " +
+                                 "spinStageName, spinStageAuthor FROM StagesCache"))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string fileName = Path.GetFileName(row.FileName ?? "");
+                        if (string.IsNullOrWhiteSpace(fileName))
+                        {
+                            continue;
+                        }
+
+                        stageFilesByName.TryGetValue(fileName, out ContentFileRecord? stageFile);
+                        if (stageFile == null && !string.IsNullOrWhiteSpace(row.FileName))
+                        {
+                            stageFilesByName.TryGetValue(
+                                row.FileName.Replace('\\', '/'),
+                                out stageFile);
+                        }
+
+                        ContentMetadataSnapshot? snapshot = null;
+                        if (stageFile != null)
+                        {
+                            stageSnapshotsById.TryGetValue(stageFile.ContentId, out snapshot);
+                        }
+                        if (snapshot == null)
+                        {
+                            stageSnapshotsByName.TryGetValue(fileName, out snapshot);
+                        }
+                        if (snapshot == null)
+                        {
+                            continue;
+                        }
+
+                        string extension = Path.GetExtension(fileName);
+                        bool isSpinFile =
+                            string.Equals(extension, ".spinstage", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(extension, ".spinstagequest", StringComparison.OrdinalIgnoreCase);
+                        bool hasNorm = !string.IsNullOrWhiteSpace(row.NormStageName) ||
+                                       !string.IsNullOrWhiteSpace(row.NormStageAuthor);
+                        bool hasSpin = !string.IsNullOrWhiteSpace(row.SpinStageName) ||
+                                       !string.IsNullOrWhiteSpace(row.SpinStageAuthor);
+                        bool preferSpin = isSpinFile || (!hasNorm && hasSpin);
+
+                        var changes = new List<SynthDbMetadataChange>();
+                        AddSynthDbMetadataChange(
+                            changes,
+                            "normStageName",
+                            "name",
+                            row.NormStageName,
+                            snapshot.Name,
+                            preferred: !preferSpin);
+                        AddSynthDbMetadataChange(
+                            changes,
+                            "normStageAuthor",
+                            "author",
+                            row.NormStageAuthor,
+                            snapshot.Username,
+                            preferred: !preferSpin);
+                        AddSynthDbMetadataChange(
+                            changes,
+                            "spinStageName",
+                            "name",
+                            row.SpinStageName,
+                            snapshot.Name,
+                            preferred: preferSpin);
+                        AddSynthDbMetadataChange(
+                            changes,
+                            "spinStageAuthor",
+                            "author",
+                            row.SpinStageAuthor,
+                            snapshot.Username,
+                            preferred: preferSpin);
+                        if (changes.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        reviews.Add(new SynthDbMetadataReview
+                        {
+                            ContentType = ContentType.Stage,
+                            ContentId = snapshot.SiteId,
+                            FileName = fileName,
+                            FilePath = stageFile?.FilePath,
+                            Changes = changes,
+                        });
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e) when (e is IOException || e is SQLiteException || e is UnauthorizedAccessException)
+            {
+                logger.ErrorLog($"Failed to read SynthDB metadata: {e.Message}");
+            }
+
+            return reviews;
+        }
+
+        /// <summary>
+        /// Stores the preferred SynthDB values from one review as local API-cache overrides.
+        /// </summary>
+        public bool ApplySynthDbMetadataReview(SynthDbMetadataReview review)
+        {
+            if (review.ContentId <= 0 || !review.HasChanges)
+            {
+                return false;
+            }
+
+            List<SynthDbMetadataChange> changes = review.Changes
+                .Where(change => change.Preferred)
+                .ToList();
+            if (changes.Count == 0)
+            {
+                changes = review.Changes;
+            }
+
+            var contentOverride = new ContentOverride
+            {
+                ContentType = review.ContentType,
+                SiteId = review.ContentId,
+            };
+            foreach (SynthDbMetadataChange change in changes)
+            {
+                string value = (change.SynthDbValue ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    continue;
+                }
+
+                switch (change.ApiField)
+                {
+                    case "title":
+                        contentOverride.Title = value;
+                        break;
+                    case "artist":
+                        contentOverride.Artist = value;
+                        break;
+                    case "mapper":
+                        contentOverride.Mapper = value;
+                        break;
+                    case "name":
+                        contentOverride.Name = value;
+                        break;
+                    case "author":
+                        contentOverride.Author = value;
+                        break;
+                }
+            }
+
+            return db.SetContentOverride(contentOverride);
+        }
+
+        private static void AddSynthDbMetadataChange(
+            List<SynthDbMetadataChange> changes,
+            string synthDbColumn,
+            string apiField,
+            string? synthDbValue,
+            string? apiValue,
+            bool preferred = true)
+        {
+            if (string.IsNullOrWhiteSpace(synthDbValue))
+            {
+                return;
+            }
+
+            string normalizedSynthDbValue = NormalizeMetadataValue(synthDbValue);
+            string normalizedApiValue = NormalizeMetadataValue(apiValue);
+            if (string.Equals(normalizedSynthDbValue, normalizedApiValue, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            changes.Add(new SynthDbMetadataChange
+            {
+                SynthDbColumn = synthDbColumn,
+                ApiField = apiField,
+                SynthDbValue = normalizedSynthDbValue,
+                ApiValue = normalizedApiValue,
+                Preferred = preferred,
+            });
+        }
+
+        private static string NormalizeMetadataValue(string? value) =>
+            Regex.Replace((value ?? "").Trim(), @"\s+", " ");
+
         public Task FixSynthDBSongNames(
             IEnumerable<MapItem>? apiMaps,
             CancellationToken cancellationToken = default) =>
@@ -2596,14 +2971,13 @@ namespace SRTimestampLib
                                   isCachedUnpublished));
                             bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
                             var cachedMarkers = db.GetSongMarkersForFileName(fileName);
-                            bool markerAutomapper = cachedMarkers.Any(marker =>
-                                marker.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase)) ||
-                                SongMarkerRegex.Matches(track.SongName ?? "").Cast<Match>().Any(match =>
-                                    match.Value.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase));
-                            bool markerBeatSaberConvert = cachedMarkers.Any(marker =>
-                                marker.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase)) ||
-                                SongMarkerRegex.Matches(track.SongName ?? "").Cast<Match>().Any(match =>
-                                    match.Value.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase));
+                            string cachedMarkerText = string.Join(" ", cachedMarkers);
+                            bool markerAutomapper =
+                                SongMarker.ContainsAutomapper(cachedMarkerText) ||
+                                SongMarker.ContainsAutomapper(track.SongName);
+                            bool markerBeatSaberConvert =
+                                SongMarker.ContainsBeatSaberConvert(cachedMarkerText) ||
+                                SongMarker.ContainsBeatSaberConvert(track.SongName);
                             bool isAutomapper = apiMap?.automapper == true ||
                                 localMap?.Automapper == true ||
                                 markerAutomapper;
@@ -2612,82 +2986,106 @@ namespace SRTimestampLib
                                 localMap?.BeatSaberConvert == true ||
                                 markerBeatSaberConvert;
 
-                            var markerTokens = new List<string>();
-                            var activePublishedVersions = mapId > 0
+                            var activeMaps = mapId > 0
                                 ? db.GetLocalMapsByIdCopy(mapId)
                                     .Where(candidate =>
                                         File.Exists(candidate.FilePath) &&
-                                        !MapVersionHelper.IsArchivePath(candidate.FilePath) &&
-                                        !IsDraftMapFileName(Path.GetFileName(candidate.FilePath)) &&
-                                        (candidate.Published ||
-                                         candidate.WasEverPublished ||
-                                         (candidate.PublicationStatusUnknown && candidate.IsZDistributed)))
+                                        !MapVersionHelper.IsArchivePath(candidate.FilePath))
                                     .ToList()
                                 : new List<MapZMetadata>();
-                            if (isRemoved)
+                            var activePublishedVersions = activeMaps
+                                .Where(candidate =>
+                                    !IsDraftMapFileName(Path.GetFileName(candidate.FilePath)) &&
+                                    (candidate.Published ||
+                                     candidate.WasEverPublished ||
+                                     (candidate.PublicationStatusUnknown && candidate.IsZDistributed)))
+                                .ToList();
+
+                            ContentMetadataSnapshot? apiSnapshot = mapId > 0
+                                ? db.GetContentMetadata(
+                                    DownloadPolicy.FormatContentKey(ContentType.Map, mapId))
+                                : null;
+                            bool apiMapMatchesFile = ApiMetadataMatchesFile(
+                                apiMap?.hash ?? apiSnapshot?.SiteHash,
+                                apiMap?.filename ?? apiSnapshot?.Filename,
+                                hash,
+                                fileMetadata?.Hash,
+                                fileName);
+                            int? siteVersion = apiMapMatchesFile
+                                ? (apiMap != null && apiMap.version > 0
+                                    ? apiMap.version
+                                    : apiSnapshot?.SiteVersion)
+                                : null;
+                            MapVersionResolution versionResolution = MapVersionResolver.Resolve(
+                                siteVersion,
+                                fileName,
+                                isCurrentApiFile: apiMapMatchesFile);
+
+                            bool hasZMetadata = apiMap != null ||
+                                localMap?.IsZDistributed == true ||
+                                localMap?.HasApiStatus == true ||
+                                localMap?.WasEverPublished == true ||
+                                fileMetadata?.Id > 0 ||
+                                !string.IsNullOrWhiteSpace(fileMetadata?.Hash) ||
+                                (!string.IsNullOrWhiteSpace(hash) && mapId > 0);
+                            SongMarkerStatus? markerStatus = null;
+                            if (isDraft)
                             {
-                                markerTokens.Add("REMOVED");
+                                markerStatus = SongMarkerStatus.Draft;
                             }
-                            if (isRemovedDraft)
+                            else if (isRemoved)
                             {
-                                markerTokens.Add("REMOVED");
-                                markerTokens.Add("DRAFT");
+                                markerStatus = SongMarkerStatus.Removed;
                             }
-                            if (isUnpublished)
+                            else if (isUnpublished)
                             {
-                                markerTokens.Add("UNPUBLISHED");
+                                markerStatus = SongMarkerStatus.Unpublished;
                             }
-                            if (isDraft && !isRemovedDraft)
+                            else if (activePublishedVersions.Count > 0)
                             {
-                                markerTokens.Add("DRAFT");
+                                markerStatus = SongMarkerStatus.Published;
                             }
-                            if ((isRemoved || isRemovedDraft || isUnpublished || isDraft) &&
-                                mapId > 0)
+                            else if (!hasZMetadata)
                             {
-                                markerTokens.Add(mapId.ToString());
+                                markerStatus = SongMarkerStatus.NotOnSite;
                             }
-                            var draftVersion = isDraft ? DraftFilenameVersionRegex.Match(fileName) : Match.Empty;
-                            if (draftVersion.Success && draftVersion.Groups["version"].Success)
+                            else
                             {
-                                markerTokens.Add($"v{draftVersion.Groups["version"].Value}");
-                            }
-                            if (!isRemoved &&
-                                !isRemovedDraft &&
-                                !isUnpublished &&
-                                !isDraft &&
-                                mapId > 0 &&
-                                activePublishedVersions.Count > 0)
-                            {
-                                bool needsVersion = activePublishedVersions.Count > 1 ||
-                                    MapVersionHelper.HasVersionSuffix(fileName);
-                                markerTokens.Add(needsVersion
-                                    ? $"{mapId} VERSION {MapVersionHelper.GetVersionNumber(fileName)}"
-                                    : mapId.ToString());
-                            }
-                            if (isAutomapper)
-                            {
-                                markerTokens.Add("AUTOMAPPER");
-                            }
-                            if (isBeatSaberConvert)
-                            {
-                                markerTokens.Add("BEAT SABER CONVERT");
+                                markerStatus = SongMarkerStatus.Published;
                             }
 
-                            string marker = markerTokens.Count > 0
-                                ? $"({string.Join(" ", markerTokens)})"
+                            bool needsVersion = activeMaps.Count > 1 ||
+                                MapVersionHelper.HasVersionSuffix(fileName) ||
+                                (isDraft && DraftFilenameVersionRegex.Match(fileName).Success);
+                            int? markerVersion = markerStatus.HasValue &&
+                                markerStatus != SongMarkerStatus.Published &&
+                                markerStatus != SongMarkerStatus.NotOnSite &&
+                                needsVersion
+                                ? versionResolution.EffectiveVersion ??
+                                  MapVersionHelper.GetVersionNumber(fileName)
+                                : null;
+                            string marker = markerStatus.HasValue
+                                ? new SongMarker(
+                                    markerStatus.Value,
+                                    mapId,
+                                    markerVersion,
+                                    isAutomapper,
+                                    isBeatSaberConvert).Format()
                                 : "";
-                            var existingMarkers = SongMarkerRegex.Matches(track.SongName ?? "")
-                                .Cast<Match>()
-                                .Concat(NumericIdMarkerRegex.Matches(track.SongName ?? "").Cast<Match>())
-                                .OrderBy(match => match.Index)
-                                .Select(match => Regex.Replace(match.Value.Trim(), @"\s+", " "))
-                                .ToList();
-                            bool markerChanged = marker.Length == 0
+                            if (marker.Length > 13)
+                            {
+                                logger.DebugLog(
+                                    $"Song marker '{marker.Trim()}' for '{fileName}' is " +
+                                    $"{marker.Length} characters; identity values were not truncated.");
+                            }
+                            string markerCacheValue = marker.Trim();
+                            var existingMarkers = SongMarker.GetMarkers(track.SongName);
+                            bool markerChanged = markerCacheValue.Length == 0
                                 ? existingMarkers.Count > 0
                                 : existingMarkers.Count != 1 ||
                                   !string.Equals(
                                       existingMarkers[0],
-                                      marker,
+                                      markerCacheValue,
                                       StringComparison.Ordinal);
 
                             string? apiTitle = IsUsableSongName(apiMap?.title)
@@ -2711,7 +3109,7 @@ namespace SRTimestampLib
                             }
 
                             string updatedSongName = marker.Length > 0
-                                ? $"{baseTitle} {marker}"
+                                ? $"{baseTitle}{marker}"
                                 : baseTitle;
                             bool songNameChanged = !string.Equals(
                                 track.SongName,
@@ -2721,7 +3119,9 @@ namespace SRTimestampLib
                             {
                                 cacheChanged |= db.SetSongMarkersForFileName(
                                     fileName,
-                                    marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                                    markerCacheValue.Length > 0
+                                        ? new[] { markerCacheValue }
+                                        : Array.Empty<string>());
                                 TrackProcessed();
                                 continue;
                             }
@@ -2735,7 +3135,9 @@ namespace SRTimestampLib
 
                             cacheChanged |= db.SetSongMarkersForFileName(
                                 fileName,
-                                marker.Length > 0 ? new[] { marker } : Array.Empty<string>());
+                                markerCacheValue.Length > 0
+                                    ? new[] { markerCacheValue }
+                                    : Array.Empty<string>());
                             TrackProcessed();
                         }
 
@@ -2883,10 +3285,29 @@ namespace SRTimestampLib
                 return null;
             }
 
-            string stripped = SongMarkerRegex.Replace(songName, " ");
-            stripped = NumericIdMarkerRegex.Replace(stripped, " ");
-            stripped = Regex.Replace(stripped, @"\s+", " ").Trim();
+            string stripped = SongMarker.Strip(songName);
             return IsUsableSongName(stripped) ? stripped : null;
+        }
+
+        private static bool ApiMetadataMatchesFile(
+            string? apiHash,
+            string? apiFileName,
+            string? trackHash,
+            string? metadataHash,
+            string fileName)
+        {
+            if (!string.IsNullOrWhiteSpace(apiHash) &&
+                (string.Equals(apiHash, trackHash, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(apiHash, metadataHash, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            return !string.IsNullOrWhiteSpace(apiFileName) &&
+                string.Equals(
+                    Path.GetFileName(apiFileName),
+                    fileName,
+                    StringComparison.OrdinalIgnoreCase);
         }
 
         private static int GetMapIdFromFileName(string fileName)

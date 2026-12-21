@@ -16,7 +16,8 @@ srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
 srm report mapper [selector]           # show cached mapper history or refresh it
 srm report summary [directory]         # list removed, republished, and never-on-site maps
-srm override <type>:<id> [options]     # replace cached API title or mapper text
+srm override <type>:<id> [options]     # replace cached API metadata
+srm override --detect [directory]      # review SynthDB metadata edits against the API cache
 srm help [command]                     # show general or command-specific help
 srm --version
 ```
@@ -179,15 +180,27 @@ flags. `srm report mapper <selector>` prints the current snapshot and its daily 
 
 ### Metadata overrides
 
-Use `srm override` when the site title or mapper name is wrong for one item. The original
-API value stays in the cache, so `--clear` restores it. Overrides are applied wherever
-cached API metadata is read, including downloads, reports, and song-name repair.
+Use `srm override` when the site metadata is wrong for one item. The original API value
+stays in the cache, so `--clear` restores it. Overrides are applied wherever cached API
+metadata is read, including downloads, reports, and song-name repair. Map overrides cover
+`--title`, `--artist`, and `--mapper`; stage overrides cover `--name` and `--author`.
 
 ```text
 srm override <type>:<id> --title "Correct Title"
-srm override <type>:<id> --mapper "Correct Mapper"
-srm override <type>:<id> --title "Correct Title" --mapper "Correct Mapper"
+srm override <type>:<id> --artist "Correct Artist" --mapper "Correct Mapper"
+srm override stage:<id> --name "Correct Stage" --author "Correct Author"
 srm override <type>:<id> --clear
+```
+
+SynthDB can also contain manual edits made in another tool. `srm override --detect`
+compares `TracksCache.song_name`, `author`, and `beatmapper`, plus
+`StagesCache.normStageName`, `normStageAuthor`, `spinStageName`, and `spinStageAuthor`,
+with the cached API metadata. It asks per file whether to keep the SynthDB values as
+overrides. `--yes` accepts every detected file without prompting.
+
+```text
+srm override --detect
+srm override --detect "C:\...\SynthRidersUC" --yes
 ```
 
 ### Maintenance
@@ -228,34 +241,29 @@ differs.
 
 On non-dry-run `--scan-all`/`--ids` and `--reconcile` runs, song-name markers are checked
 for every installed map tracked by SynthDB. Regular incremental downloads check only maps
-present in that run's API results. In the full-scan modes, filenames beginning with
-`DRAFT-` receive a DRAFT marker, including when that map exists on SynthRiderz; a filename
-like `DRAFT-12308-v3-...` gets `(DRAFT 12308 v3)`, while placeholder IDs such as `XXXX` are
-omitted. A DRAFT filename that exists on the API gets only its DRAFT marker, even if the
-API reports `published: false`. A draft with a site ID, no published version, and no cached
-site availability gets `(REMOVED DRAFT 12308 v3)` instead. A draft with a published version
-remains a DRAFT marker because it is an archive candidate. For non-DRAFT filenames, a map
-that was published and is now confirmed missing gets a `REMOVED` marker, e.g.
-`(REMOVED 12308)`. Unpublished markers use cached API publication status, local
-unpublished status, or `UNPUBLISHED` folder placement when no API result is known. A known
-`published: true` result suppresses the marker; `published: false` qualifies. Once a map is
-confirmed published, that history survives a later removal so the REMOVED marker can be
-applied. `--reconcile` uses cached data without requests by default, while
+present in that run's API results. Published Z maps get a bare ID suffix, and unpublished,
+removed, or draft maps get one compact suffix after the title: ` <id>` for published,
+` U-<id>` for unpublished, ` R-<id>` for removed, ` Dr<id>` for drafts, and ` !Z!` for
+private or unknown non-Z maps. A draft marker wins over removed or unpublished status.
+Z-distributed maps whose status is unknown also get the bare ID suffix. Add `vN` when the
+filename has a version suffix, when a draft filename carries a version, or when more than
+one active version exists for the map ID. Add `-A`, `-BS`, or `-ABS` after the version for
+Automapper and Beat Saber Convert. Examples: ` 12308`, ` 12308v2-ABS`, ` U-12308`,
+` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, and ` !Z!`. Private maps never include an
+ID, version, or flags. A `U-`, `R-`, or `Dr` marker is omitted when the map has no usable
+ID. `--reconcile` uses cached data without requests by default, while
 `--reconcile --refresh` rechecks every active map ID, cached missing ID, and DRAFT ID. A
 confirmed missing ID that has no active file is reported separately as `Confirmed missing
 with no active copy`. Confirmed API availability and absence are cached in `api-cache.sqlite`.
-Applicable markers are combined into one suffix, e.g. `(REMOVED 12308 AUTOMAPPER)`,
-`(REMOVED DRAFT 12308 v3)`, or `(UNPUBLISHED DRAFT 12308 v3 AUTOMAPPER BEAT SABER CONVERT)`.
-Marker keywords are uppercase. Existing known markers are removed before the combined marker
-is added, so duplicate or mixed-case markers are collapsed to one canonical suffix. The base
-title comes from API metadata (including an `srm override`), then `Name` in the local
-`beatmap.meta.json`, then the existing SynthDB title. API metadata is checked first because
-a rescan can leave a placeholder or `.ogg`-derived title in SynthDB. Beat Saber Convert and
-Automapper markers use current, cached API,
-or existing marker state; once a source confirms either flag, a sparse fallback response
-cannot clear it. The marker cache is replaced to reflect the current marker set. Maps
-without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache` rows whose
-`file_name` no longer exists under `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, or
+Existing old parenthesized markers and current compact markers are removed before exactly one
+new suffix is added, so migration and repeated runs are idempotent. The base title comes from
+API metadata (including an `srm override`), then `Name` in the local `beatmap.meta.json`, then
+the existing SynthDB title. API metadata is checked first because a rescan can leave a
+placeholder or `.ogg`-derived title in SynthDB. Beat Saber Convert and Automapper markers use
+current, cached API, or existing marker state; once a source confirms either flag, a sparse
+fallback response cannot clear it. The marker cache is replaced to reflect the current marker
+set. Maps without a `TracksCache` row are not inserted. In full-scan modes, `TracksCache`
+rows whose `file_name` no longer exists under `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, or
 `UNPUBLISHED` are deleted. `--reconcile --dry-run` skips all SynthDB updates.
 
 Examples:
@@ -494,6 +502,25 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.15.0
+
+- Replaced SynthDB song-name markers with compact no-parentheses suffixes: ` <id>` for
+  published Z maps, ` U-<id>` unpublished, ` R-<id>` removed, ` Dr<id>` draft, and ` !Z!`
+  private or unknown non-Z, with optional `vN` and `-A`/`-BS`/`-ABS` flags.
+- `srm fix --fix-song-names` now replaces current-format markers when a map changes status,
+  preserves confirmed type flags, updates the marker cache, and stays idempotent across
+  repeated runs.
+- Added SynthDB metadata review and per-file overrides for map title, artist, and mapper and
+  for stage names and authors, including `srm override --detect` and `--yes`.
+- Retained published versions when a newer published download arrives, installing the new
+  file under the next free version and removing only byte-identical current-version
+  duplicates.
+- Added pinned timestamp resolution and `track.data.json`-first timestamp selection for
+  archived versions and drafts; current API timestamps apply only to exact current
+  filenames.
+- Added map version helpers that distinguish an absent file version from version 1 and use
+  the next free version when retaining files.
+
 ## Version 1.14.10
 
 - Old versions and drafts now take their timestamp from the newest
@@ -694,6 +721,7 @@ flag aliases.
 - Added `ContentRootResolver` so commands accept a parent folder, a `SynthRidersUC` root, or a `CustomSongs` folder and detect modern or classic layout automatically.
 - Removed maps now use the newest other JSON/BIN archive timestamp when `synthriderz.meta.json` is more than one day away from it.
 - Release verification now checks the packaged help for `cdn`, `policy`, `content`, and `report`.
+- Added `srm override --detect` to compare SynthDB track and stage metadata with the API cache and optionally save per-file overrides.
 - Added timestamp provenance: every map and content file records the site timestamps, local mapping, archive metadata and fallback, filesystem value, SynthDB value, source, and state.
 - `srm report <content-key>` prints the timestamp provenance, publication uncertainty, archive metadata source and API match, archive fallback entry, and the SynthDB table, column, and key used for a write.
 - Stage downloads and `--update-existing-timestamps` write `StagesCache.date_created` by `file_name` when the table and row exist. Avatars and playlists have no approved SynthDB table and stay tracked locally.

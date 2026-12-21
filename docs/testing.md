@@ -40,7 +40,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 and one-pass SHA-256/MD5 output and missing-file handling |
 | `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, legacy SQLite JSON-state round trip and backup recovery, restore opt-out, invalid parent |
 | `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `ReleaseEngineeringTests`, `LocalDatabaseTests`, `ContentOverrideTests`, `TimestampResolverTests`; normalized tables, schema v7, cached content-file MD5 and modification time, timestamp provenance JSON, content metadata snapshots, resolved timestamps, metadata overrides, map version history, backup restore, old JSON-state migration |
-| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `ContentOverrideTests`, `TimestampResolverTests`; shared cache, single load on startup, content metadata snapshots including CDN listing metadata, resolved timestamps, title and mapper overrides, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
+| `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `ContentOverrideTests`, `TimestampResolverTests`; shared cache, single load on startup, content metadata snapshots including CDN listing metadata, resolved timestamps, title, artist, mapper, stage name, and stage author overrides, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
 | `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records and MD5 cache invalidation by length and modification time, same-ID duplicate-hash replacement across archive folders, multiple IDs sharing one hash, duplicate version-key dedupe, timestamps, map versions, tombstones, shared/per-installation root selection |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
 | `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
@@ -54,7 +54,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
 | `ContentRootResolver` | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `ContentRootResolverTests`; modern parent, `SynthRidersUC`, classic root, `CustomSongs`, game-root rebasing, and trailing-quote normalization |
 | `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
-| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`; uppercase and duplicate-marker cleanup, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, API title precedence over corrupt archive titles, encrypted-metadata repair, unvalidated-track reporting, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
+| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`, `SongMarkerTests`; published ID markers, ` U-`/` R-`/` Dr`/` !Z!` formatting, version and `-A`/`-BS`/`-ABS` flags, current marker replacement when a map changes status and idempotency, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, API title precedence over corrupt archive titles, encrypted-metadata repair, unvalidated-track reporting, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
+| `CustomFileManager` SynthDB metadata review | ✅ | ✅ | ➖ | ✅ | `SynthDbMetadataReviewTests`, `CliFunctionalTests`; map `song_name`/`author`/`beatmapper` and stage norm/spin name and author differences, marker stripping, spin-stage preference, per-file override persistence, `srm override --detect --yes` |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
 ### SRCustomLib
@@ -128,10 +129,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 74.9% lines (9201/12278), 65.5% branches (4421/6748)
+Overall: 76.8% lines (11476/14942), 68.0% branches (5567/8182)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 422 tests, 74.9% lines / 65.5% branches). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 534 tests, 76.8% lines / 68.0% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -173,7 +174,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.14.10:
+Manual gates to run for 1.15.0:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`

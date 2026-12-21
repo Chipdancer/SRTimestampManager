@@ -640,6 +640,23 @@ namespace SRCustomLib
             (!string.IsNullOrEmpty(currentMap.filename) &&
              !string.Equals(Path.GetFileName(existingMap.FilePath), currentMap.filename, StringComparison.OrdinalIgnoreCase));
 
+        private static bool IsRetainedPublishedVersion(MapZMetadata map) =>
+            !IsDraftFileName(map.FilePath) &&
+            (map.Published ||
+             map.WasEverPublished ||
+             (map.PublicationStatusUnknown && map.IsZDistributed));
+
+        private static int NextFreeVersionForMap(int mapId)
+        {
+            string[] names = Directory.GetFiles(FileUtils.CustomSongsPath, "*.synth")
+                .Where(path => GetMapIdFromFileName(path) == mapId)
+                .Select(Path.GetFileName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name!)
+                .ToArray();
+            return MapVersionHelper.NextFreeVersion(names);
+        }
+
         /// <summary>
         /// Downloads beatmaps in an inclusive ID range.
         /// </summary>
@@ -876,20 +893,12 @@ namespace SRCustomLib
                     }
 
                     MapItem currentMap = lookup.Map;
-                    supersededMaps = installedMaps.Where(map => IsMapUpdated(map, currentMap)).ToList();
+                    supersededMaps = installedMaps
+                        .Where(map => IsMapUpdated(map, currentMap))
+                        .Where(map => !IsRetainedPublishedVersion(map))
+                        .ToList();
                     bool currentVersionInstalled =
                         installedMaps.Any(map => !IsMapUpdated(map, currentMap));
-                    if (supersededMaps.Count == 0)
-                    {
-                        missingCacheDirty |= missingIds.Remove(id);
-                        skippedCount++;
-                        if (ShouldReportWalkStatus(id))
-                        {
-                            ReportWalkStatus(id);
-                        }
-                        continue;
-                    }
-
                     if (currentVersionInstalled)
                     {
                         missingCacheDirty |= missingIds.Remove(id);
@@ -1962,6 +1971,34 @@ namespace SRCustomLib
 
                 var destinationMap = customFileManager.db.GetFromPath(destinationPath);
 
+                bool keepExistingPublishedDestination = false;
+                string installFileName = fileName;
+                if (map != null &&
+                    map.id > 0 &&
+                    map.published &&
+                    !map.is_draft &&
+                    destinationMap != null &&
+                    IsRetainedPublishedVersion(destinationMap) &&
+                    File.Exists(destinationPath) &&
+                    !FilesAreIdentical(tempPath, destinationPath))
+                {
+                    int nextVersion = NextFreeVersionForMap(map.id);
+                    installFileName = Path.GetFileName(
+                        MapVersionHelper.CreateVersionedFileName(fileName, nextVersion));
+                    destinationPath = Path.GetFullPath(Path.Combine(customSongsRoot, installFileName));
+                    if (!IsPathInside(customSongsRoot, destinationPath))
+                    {
+                        logger.ErrorLog(
+                            $"Refusing retained-version destination outside CustomSongs: {installFileName}");
+                        return false;
+                    }
+
+                    keepExistingPublishedDestination = true;
+                    logger.DebugLog(
+                        $"Keeping published version {PathDisplay.Relative(destinationMap.FilePath)} " +
+                        $"and installing the new version as {installFileName}.");
+                }
+
                 if (mapPathsToRemove.Count == 0 &&
                     File.Exists(destinationPath) &&
                     map != null &&
@@ -2004,7 +2041,8 @@ namespace SRCustomLib
                     return true;
                 }
 
-                if (destinationMap != null &&
+                if (!keepExistingPublishedDestination &&
+                    destinationMap != null &&
                     !mapPathsToRemove.Any(path => string.Equals(
                         Path.GetFullPath(path),
                         destinationPath,
@@ -2012,7 +2050,8 @@ namespace SRCustomLib
                 {
                     mapPathsToRemove.Add(destinationMap.FilePath);
                 }
-                if (File.Exists(destinationPath) &&
+                if (!keepExistingPublishedDestination &&
+                    File.Exists(destinationPath) &&
                     !mapPathsToArchive.Any(path => string.Equals(
                         Path.GetFullPath(path),
                         destinationPath,
@@ -2027,7 +2066,7 @@ namespace SRCustomLib
                 }
 
                 DateTime? apiTimestampUtc = map?.GetBestAvailableTimestampUtc();
-                string finalPath = customFileManager.MoveCustomSong(tempPath, apiTimestampUtc, fileName);
+                string finalPath = customFileManager.MoveCustomSong(tempPath, apiTimestampUtc, installFileName);
                 if (mapPathsToRemove.Count > 0)
                 {
                     foreach (var supersededMapPath in mapPathsToRemove)
@@ -2044,7 +2083,7 @@ namespace SRCustomLib
 
                 if (!await customFileManager.AddLocalMap(finalPath, map))
                 {
-                    logger.ErrorLog($"Failed to register downloaded beatmap {map?.id}: {fileName}");
+                    logger.ErrorLog($"Failed to register downloaded beatmap {map?.id}: {installFileName}");
                     return false;
                 }
 
@@ -2556,6 +2595,7 @@ namespace SRCustomLib
 
                 var supersededMapPaths = customFileManager.db.GetLocalMapsByIdCopy(map.id)
                     .Where(existingMap => IsMapUpdated(existingMap, map))
+                    .Where(existingMap => !IsRetainedPublishedVersion(existingMap))
                     .Select(existingMap => existingMap.FilePath)
                     .ToList();
                 return await InstallDownloadedMap(

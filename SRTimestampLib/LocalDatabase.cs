@@ -110,6 +110,14 @@ namespace SRTimestampLib
             }
         }
 
+        public List<ContentFileRecord> GetAllContentFilesCopy()
+        {
+            lock (_sync)
+            {
+                return new List<ContentFileRecord>(contentFiles);
+            }
+        }
+
         public List<ContentFileRecord> GetContentFilesForVoteIdentity(string voteIdentityId)
         {
             if (string.IsNullOrWhiteSpace(voteIdentityId))

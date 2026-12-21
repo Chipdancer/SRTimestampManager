@@ -61,8 +61,9 @@ database, so SRM must not invent rows for those types.
 - `StagesCache`: 70 rows; all sampled `date_created` values are Unix seconds.
 - `TracksCache` contains duplicate `leaderboard_hash` values and archive-path rows; the
   fixture includes a duplicate hash and an `OLD_VERSIONS/` row for regression tests.
-- `song_name` currently has no version annotation. The new marker rules are documented in
-  `docs/design.md`.
+- `song_name` uses ` <id>` for published Z maps, ` U-<id>`, ` R-<id>`, ` Dr<id>`, or
+  ` !Z!` otherwise, with optional `vN` and `-A`/`-BS`/`-ABS` flags. See `docs/design.md`
+  for the full marker rules.
 
 ## Writable fields
 
@@ -73,6 +74,10 @@ Approved for this change:
 - `StagesCache.date_created`
 
 No other timestamp column is written without explicit approval.
+
+`srm override --detect` reads `TracksCache.song_name`, `author`, and `beatmapper` and
+`StagesCache.normStageName`, `normStageAuthor`, `spinStageName`, and `spinStageAuthor`.
+It never writes those columns; accepted differences become local API-cache overrides.
 
 `StagesCache` writes match `file_name` against the stage file's path relative to the
 content root (for example `CustomStages/Test.stage`) or its basename. A missing table or

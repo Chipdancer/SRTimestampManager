@@ -66,42 +66,42 @@ namespace SRTimestampLib.Tests
                         hash = "hash-42",
                         filename = "42-song.synth",
                         title = "Song",
-                        published = true,
+                        published = false,
                         automapper = true
                     }
-                });
+                },
+                updateAllMaps: true);
 
-            Assert.Equal("Song (42 AUTOMAPPER)", ReadSongName());
+            Assert.Equal("Song U-42-A", ReadSongName());
             Assert.Contains(
-                "(42 AUTOMAPPER)",
+                "U-42-A",
                 manager.db.GetSongMarkersForFileName("42-song.synth"));
         }
 
+
         [Fact]
-        public async Task UpdateSynthDBMapSongNames_DoesNotDuplicateCombinedMarker()
+        public async Task UpdateSynthDBMapSongNames_ReplacesCurrentUnpublishedMarkerWhenMapIsRemoved()
         {
             string mapPath = CreateMap("42-song.synth", 42, "hash-42");
-            CreateSynthDb("42-song.synth", "hash-42", "Song (42 AUTOMAPPER)");
+            CreateSynthDb("42-song.synth", "hash-42", "Song U-42-A");
             var manager = new CustomFileManager(_logger);
             manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            manager.db.SetApiMapAvailability(42, isAvailable: false);
 
             await manager.UpdateSynthDBMapSongNames(
-                new[]
-                {
-                    new MapItem
-                    {
-                        id = 42,
-                        hash = "hash-42",
-                        filename = "42-song.synth",
-                        title = "Song",
-                        published = true,
-                        automapper = true
-                    }
-                });
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
 
-            Assert.Equal("Song (42 AUTOMAPPER)", ReadSongName());
+            Assert.Equal("Song R-42-A", ReadSongName());
+            Assert.Contains(
+                "R-42-A",
+                manager.db.GetSongMarkersForFileName("42-song.synth"));
         }
-
         [Fact]
         public async Task UpdateSynthDBMapSongNames_AddsUnpublishedMarkerWhenUpdatingAllMaps()
         {
@@ -124,7 +124,7 @@ namespace SRTimestampLib.Tests
                 },
                 updateAllMaps: true);
 
-            Assert.Equal("Song (UNPUBLISHED 44)", ReadSongName());
+            Assert.Equal("Song U-44", ReadSongName());
         }
 
         [Fact]
@@ -149,13 +149,14 @@ namespace SRTimestampLib.Tests
                         hash = "hash-47",
                         filename = "47-song.synth",
                         title = "Song",
-                        published = true,
+                        published = false,
                         beat_saber_convert = false,
                         automapper = false
                     }
-                });
+                },
+                updateAllMaps: true);
 
-            Assert.Equal("Song (47 AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
+            Assert.Equal("Song U-47-ABS", ReadSongName());
             MapZMetadata map = manager.db.GetFromPath(mapPath)!;
             Assert.True(map.BeatSaberConvert);
             Assert.True(map.Automapper);
@@ -179,9 +180,9 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (REMOVED 48)", ReadSongName());
+            Assert.Equal("Song R-48", ReadSongName());
             Assert.Contains(
-                "(REMOVED 48)",
+                "R-48",
                 manager.db.GetSongMarkersForFileName("48-song.synth"));
         }
 
@@ -204,9 +205,9 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (REMOVED DRAFT 49 v1)", ReadSongName());
+            Assert.Equal("Song Dr49v1", ReadSongName());
             Assert.Contains(
-                "(REMOVED DRAFT 49 v1)",
+                "Dr49v1",
                 manager.db.GetSongMarkersForFileName("DRAFT-49-v1-song.synth"));
         }
 
@@ -229,7 +230,7 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (DRAFT 50 v1)", ReadSongName());
+            Assert.Equal("Song Dr50v1", ReadSongName());
             Assert.DoesNotContain("REMOVED", ReadSongName());
         }
 
@@ -261,36 +262,40 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (DRAFT 51 v1)", ReadSongName());
+            Assert.Equal("Song Dr51v1", ReadSongName());
             Assert.DoesNotContain("REMOVED", ReadSongName());
         }
 
+
         [Fact]
-        public async Task UpdateSynthDBMapSongNames_RecoversTypeMarkersFromExistingSongName()
+        public async Task UpdateSynthDBMapSongNames_KeepsCurrentTypeFlagsWhenMapIsRemoved()
         {
             string mapPath = CreateMap("53-song.synth", 53, "hash-53");
-            CreateSynthDb(
-                "53-song.synth",
-                "hash-53",
-                "Song (Automapper Beat Saber Convert)");
+            CreateSynthDb("53-song.synth", "hash-53", "Song U-53-ABS");
             var manager = new CustomFileManager(_logger);
             manager.db.TryAddMap(new MapZMetadata(53, "hash-53", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            manager.db.SetApiMapAvailability(53, isAvailable: false);
 
             await manager.UpdateSynthDBMapSongNames(
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (53 AUTOMAPPER BEAT SABER CONVERT)", ReadSongName());
+            Assert.Equal("Song R-53-ABS", ReadSongName());
         }
 
         [Fact]
-        public async Task UpdateSynthDBMapSongNames_CollapsesDuplicateMarkers()
+        public async Task UpdateSynthDBMapSongNames_ReplacesCurrentMarkerWhenMapBecomesDraft()
         {
             string mapPath = CreateMap("DRAFT-52-v1-song.synth", 52, "hash-52");
             CreateSynthDb(
                 "DRAFT-52-v1-song.synth",
                 "hash-52",
-                "Song (Removed Draft 52 v1) (UNPUBLISHED DRAFT 52 v1)");
+                "Song U-52v1");
             var manager = new CustomFileManager(_logger);
             manager.db.TryAddMap(new MapZMetadata(52, "hash-52", mapPath), _logger);
             manager.db.SetApiMapStatus(
@@ -305,9 +310,8 @@ namespace SRTimestampLib.Tests
                 Array.Empty<MapItem>(),
                 updateAllMaps: true);
 
-            Assert.Equal("Song (REMOVED DRAFT 52 v1)", ReadSongName());
+            Assert.Equal("Song Dr52v1", ReadSongName());
         }
-
         [Fact]
         public async Task UpdateSynthDBMapSongNames_DeletesRowsForMissingFiles()
         {
@@ -387,9 +391,9 @@ namespace SRTimestampLib.Tests
             try
             {
                 await manager.UpdateSynthDBMapSongNames(
-                    new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth" } });
+                    new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth" } }, updateAllMaps: true);
 
-                Assert.Equal("Song (42)", ReadSongName());
+                Assert.Equal("Song U-42", ReadSongName());
             }
             finally
             {
@@ -430,9 +434,9 @@ namespace SRTimestampLib.Tests
             }, _logger);
 
             await manager.UpdateSynthDBMapSongNames(
-                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", title = "Song", published = true } });
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", title = "Song", published = false } }, updateAllMaps: true);
 
-            Assert.Equal("Song (42)", ReadSongName());
+            Assert.Equal("Song U-42", ReadSongName());
         }
 
         [Fact]
@@ -449,9 +453,9 @@ namespace SRTimestampLib.Tests
             }, _logger);
 
             await manager.UpdateSynthDBMapSongNames(
-                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-v2-song.synth", title = "Song", published = true } });
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-v2-song.synth", title = "Song", published = false } }, updateAllMaps: true);
 
-            Assert.Equal("Song (42 VERSION 2)", ReadSongName());
+            Assert.Equal("Song U-42v2", ReadSongName());
         }
 
         [Fact]
@@ -489,10 +493,10 @@ namespace SRTimestampLib.Tests
             }, _logger);
 
             await manager.UpdateSynthDBMapSongNames(
-                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-v2-song.synth", title = "Song", published = true } });
+                new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-v2-song.synth", title = "Song", published = false } }, updateAllMaps: true);
 
-            Assert.Equal("Song (42 VERSION 1)", ReadSongName("42-v1-song.synth"));
-            Assert.Equal("Song (42 VERSION 2)", ReadSongName("42-v2-song.synth"));
+            Assert.Equal("Song U-42v1", ReadSongName("42-v1-song.synth"));
+            Assert.Equal("Song U-42v2", ReadSongName("42-v2-song.synth"));
         }
 
         [Fact]
@@ -511,7 +515,7 @@ namespace SRTimestampLib.Tests
             await manager.UpdateSynthDBMapSongNames(
                 new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", title = "Song (500 Miles)", published = true } });
 
-            Assert.Equal("Song (500 Miles) (42)", ReadSongName());
+            Assert.Equal("Song (500 Miles) 42", ReadSongName());
         }
 
         [Fact]
@@ -540,7 +544,7 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("API Title (42)", ReadSongName());
+            Assert.Equal("API Title 42", ReadSongName());
         }
 
         [Fact]
@@ -579,7 +583,7 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("API Title (42)", ReadSongName());
+            Assert.Equal("API Title 42", ReadSongName());
         }
 
         [Fact]
@@ -616,12 +620,94 @@ namespace SRTimestampLib.Tests
                 SynthPasswordStore.Reset();
             }
 
-            Assert.Equal("Encrypted Title (42)", ReadSongName());
+            Assert.Equal("Encrypted Title 42", ReadSongName());
             Assert.Contains(
                 _logger.DebugMessages,
                 message => message.Contains("not validated", StringComparison.OrdinalIgnoreCase));
         }
 
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_AddsNotOnSiteMarkerForPrivateMap()
+        {
+            string mapPath = CreatePrivateMap("Private Song.synth", "Song");
+            CreateSynthDb("Private Song.synth", "", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(-1, "", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song !Z!", ReadSongName());
+            Assert.Contains(
+                "!Z!",
+                manager.db.GetSongMarkersForFileName("Private Song.synth"));
+        }
+
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_RemovesCurrentMarkerWhenMapBecomesPublished()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", "Song U-42");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "Song",
+                        published = true
+                    }
+                },
+                updateAllMaps: true);
+
+            Assert.Equal("Song 42", ReadSongName());
+            Assert.Equal(
+                new[] { "42" },
+                manager.db.GetSongMarkersForFileName("42-song.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_ReplacesCurrentMarkerWhenMapIsRemovedAndIsIdempotent()
+        {
+            string mapPath = CreateMap("44-song.synth", 44, "hash-44");
+            CreateSynthDb("44-song.synth", "hash-44", "Song U-44-A");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(44, "hash-44", mapPath), _logger);
+            manager.db.SetApiMapStatus(
+                mapPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+            manager.db.SetApiMapAvailability(44, isAvailable: false);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song R-44-A", ReadSongName());
+            Assert.Equal(
+                new[] { "R-44-A" },
+                manager.db.GetSongMarkersForFileName("44-song.synth"));
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song R-44-A", ReadSongName());
+            Assert.Single(manager.db.GetSongMarkersForFileName("44-song.synth"));
+        }
         [Fact]
         public void DeleteSynthDbRowsForFileName_RemovesMoveOnlyArchiveRows()
         {
@@ -792,6 +878,16 @@ namespace SRTimestampLib.Tests
                 1,
                 read.ExecuteScalar<int>(
                     "SELECT date_created IS NULL FROM StagesCache WHERE id = 1"));
+        }
+
+        private string CreatePrivateMap(string fileName, string songName)
+        {
+            string path = Path.Combine(_songsDirectory, fileName);
+            using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
+            var beatmap = archive.CreateEntry("beatmap.meta.json");
+            using var writer = new StreamWriter(beatmap.Open());
+            writer.Write($"{{\"Name\":\"{songName}\"}}");
+            return path;
         }
 
         private string CreateMap(string fileName, int id, string hash, string songName = "Song")
