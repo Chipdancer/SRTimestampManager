@@ -502,6 +502,14 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.15.1
+
+- Fixed republished maps leaving the old ID in `CustomSongs` when an active duplicate
+  existed alongside the `REMOVED` copy. The old ID is now archived with the republished
+  map, and an identical archive destination is reused instead of creating another copy.
+- Added a regression test for a republished map whose old and replacement IDs are both
+  present in `CustomSongs`.
+
 ## Version 1.15.0
 
 - Replaced SynthDB song-name markers with compact no-parentheses suffixes: ` <id>` for

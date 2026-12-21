@@ -5,7 +5,7 @@
     release; scripts/Publish-Release.ps1 refuses a version that does not match it.
   -->
   <PropertyGroup>
-    <Version>1.15.0</Version>
+    <Version>1.15.1</Version>
     <Authors>bookdude13</Authors>
     <Company>SynthRiderzManager</Company>
     <Product>SynthRiderzManager</Product>
