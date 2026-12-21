@@ -69,6 +69,25 @@ namespace SRTimestampLib.Models
             @"|(?-i:(?<!\S)DRAFT$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+        public const int MaxSongNameLength = 21;
+
+        public static string AppendToTitle(string title, string marker)
+        {
+            if (string.IsNullOrEmpty(marker))
+            {
+                return title;
+            }
+
+            int available = Math.Max(0, MaxSongNameLength - marker.Length);
+            string trimmedTitle = title.Length > available
+                ? title[..available].TrimEnd()
+                : title;
+            string result = trimmedTitle + marker;
+            return result.Length > MaxSongNameLength
+                ? result[..MaxSongNameLength]
+                : result;
+        }
+
         public string Format()
         {
             if (Status == SongMarkerStatus.NotOnSite)

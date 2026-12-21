@@ -42,6 +42,34 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void AppendToTitle_KeepsTheMarkerAndLimitsTheTotalLength()
+        {
+            string published = new SongMarker(
+                SongMarkerStatus.Published,
+                12308,
+                null,
+                false,
+                false).Format();
+            Assert.Equal(
+                "This Is A Ver Z-12308",
+                SongMarker.AppendToTitle("This Is A Very Long Song Title", published));
+
+            string draft = new SongMarker(
+                SongMarkerStatus.Draft,
+                0,
+                null,
+                false,
+                false).Format();
+            Assert.Equal(
+                "A Very Long Dra DRAFT",
+                SongMarker.AppendToTitle("A Very Long Draft Song", draft));
+
+            Assert.Equal(
+                "Song Z-42",
+                SongMarker.AppendToTitle("Song", " Z-42"));
+        }
+
+        [Fact]
         public void Format_OmitsMarkersWithoutAUsableId()
         {
             Assert.Equal(

@@ -1499,7 +1499,8 @@ preserves existing data.
   unidentified draft, and ` !Z!` private or unknown non-Z. Z-distributed maps whose status
   is unknown also use ` Z-<id>`. Draft wins over removed and unpublished. Private markers
   never include an ID, version, or flags. A `U-`, `R-`, or `Dr` marker is omitted when no
-  usable ID exists; an unidentified draft gets ` DRAFT`.
+  usable ID exists; an unidentified draft gets ` DRAFT`. The complete song name is limited
+  to 21 characters; the end of the title is truncated when needed so the marker is preserved.
 - Add `vN` when the filename has a version suffix, when a draft filename carries a version,
   or when more than one active version exists for the map ID. Add `-A`, `-BS`, or `-ABS`
   after the version for Automapper and Beat Saber Convert. Examples: ` Z-12308`,

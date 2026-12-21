@@ -129,6 +129,28 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_TruncatesLongTitleToKeepTheMarker()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "This Is A Very Long Song Title");
+            CreateSynthDb("42-song.synth", "hash-42", "This Is A Very Long Song Title");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            string songName = ReadSongName();
+            Assert.Equal(SongMarker.MaxSongNameLength, songName.Length);
+            Assert.Equal("This Is A Very L Z-42", songName);
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_AddsDraftMarkerForUnidentifiedDraft()
         {
             string mapPath = CreateMap("DRAFT-XXXX-v1-song.synth", 0, "hash-draft");

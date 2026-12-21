@@ -3142,7 +3142,7 @@ namespace SRTimestampLib
                             }
 
                             string updatedSongName = marker.Length > 0
-                                ? $"{baseTitle}{marker}"
+                                ? SongMarker.AppendToTitle(baseTitle, marker)
                                 : baseTitle;
                             bool songNameChanged = !string.Equals(
                                 track.SongName,

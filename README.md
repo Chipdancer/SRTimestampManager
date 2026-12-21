@@ -254,6 +254,8 @@ version, or when more than one active version exists for the map ID. Add `-A`, `
 ` Z-12308v2-ABS`, ` U-12308`, ` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, ` DRAFT`,
 and ` !Z!`. Private maps never include an ID, version, or flags. A `U-`, `R-`, or `Dr`
 marker is omitted when the map has no usable ID; an unidentified draft gets ` DRAFT`.
+The complete song name is limited to 21 characters. When the title plus marker is longer,
+the end of the title is truncated so the marker is preserved.
 `--reconcile` uses cached data without requests by default, while
 `--reconcile --refresh` rechecks every active map ID, cached missing ID, and DRAFT ID. A
 confirmed missing ID that has no active file is reported separately as `Confirmed missing
@@ -512,6 +514,11 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.6
+
+- SynthDB song names are now limited to 21 characters. When the title plus marker is
+  longer, the end of the title is truncated so the full marker is preserved.
 
 ## Version 1.15.5
 
