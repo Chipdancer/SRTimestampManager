@@ -392,7 +392,7 @@ public class SRDownloadAll
         {
             WriteInfo(
                 $"Moved {Pluralize.Count(reclassifiedRepublished, "republished map")} " +
-                $"from {ArchiveFolders.Removed} to {ArchiveFolders.OldVersions}.");
+                "to the archive.");
         }
 
         List<MapZMetadata>? unpublishedMapsForMarkers = null;

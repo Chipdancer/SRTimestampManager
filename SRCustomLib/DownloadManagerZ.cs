@@ -1294,49 +1294,112 @@ namespace SRCustomLib
             string removedDirectory = Path.Combine(
                 FileUtils.CustomSongsPath,
                 ArchiveFolders.Removed);
-            if (!Directory.Exists(removedDirectory))
+            int movedCount = 0;
+            var republished = new Dictionary<int, int>();
+            if (Directory.Exists(removedDirectory))
+            {
+                foreach (string filePath in Directory.GetFiles(removedDirectory, "*.synth"))
+                {
+                    SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
+                    SynthriderzMetadata? metadata = archiveInfo.SynthriderzMetadata;
+                    int metadataId = metadata?.Id ?? 0;
+                    int mapId = metadataId > 0
+                        ? metadataId
+                        : GetMapIdFromFileName(filePath) ?? -1;
+                    string? hash = metadata?.Hash;
+                    if (mapId <= 0 || string.IsNullOrWhiteSpace(hash))
+                    {
+                        continue;
+                    }
+
+                    ContentMetadataSnapshot? replacement =
+                        customFileManager.db.FindPublishedReplacementByHash(mapId, hash);
+                    if (replacement == null)
+                    {
+                        continue;
+                    }
+
+                    republished[mapId] = replacement.SiteId;
+                    if (customFileManager.DryRun)
+                    {
+                        logger.DebugLog(
+                            $"Dry run: would move republished map ID {mapId} " +
+                            $"({PathDisplay.Relative(filePath)}) to {ArchiveFolders.OldVersions} " +
+                            $"because it is published as ID {replacement.SiteId}.");
+                        movedCount++;
+                        continue;
+                    }
+
+                    if (MoveFileToArchive(filePath, ArchiveFolders.OldVersions))
+                    {
+                        movedCount++;
+                        logger.DebugLog(
+                            $"Moved republished map ID {mapId} to {ArchiveFolders.OldVersions} " +
+                            $"because it is published as ID {replacement.SiteId}.");
+                    }
+                }
+            }
+
+            movedCount += MoveActiveRepublishedCopies(republished);
+            return movedCount;
+        }
+
+        private int MoveActiveRepublishedCopies(IReadOnlyDictionary<int, int> republished)
+        {
+            if (republished.Count == 0)
             {
                 return 0;
             }
 
-            int movedCount = 0;
-            foreach (string filePath in Directory.GetFiles(removedDirectory, "*.synth"))
+            var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (int mapId in republished.Keys)
             {
-                SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(filePath);
-                SynthriderzMetadata? metadata = archiveInfo.SynthriderzMetadata;
-                int metadataId = metadata?.Id ?? 0;
-                int mapId = metadataId > 0
-                    ? metadataId
-                    : GetMapIdFromFileName(filePath) ?? -1;
-                string? hash = metadata?.Hash;
-                if (mapId <= 0 || string.IsNullOrWhiteSpace(hash))
+                foreach (MapZMetadata map in customFileManager.db.GetLocalMapsByIdCopy(mapId))
+                {
+                    if (!map.IsArchived &&
+                        !MapVersionHelper.IsArchivePath(map.FilePath) &&
+                        File.Exists(map.FilePath))
+                    {
+                        activePaths.Add(Path.GetFullPath(map.FilePath));
+                    }
+                }
+            }
+
+            foreach (string filePath in Directory.GetFiles(FileUtils.CustomSongsPath, "*.synth"))
+            {
+                int? mapId = GetMapIdFromFileName(filePath);
+                if (mapId.HasValue && republished.ContainsKey(mapId.Value))
+                {
+                    activePaths.Add(Path.GetFullPath(filePath));
+                }
+            }
+
+            int movedCount = 0;
+            foreach (string filePath in activePaths)
+            {
+                if (!File.Exists(filePath) || MapVersionHelper.IsArchivePath(filePath))
                 {
                     continue;
                 }
 
-                ContentMetadataSnapshot? replacement =
-                    customFileManager.db.FindPublishedReplacementByHash(mapId, hash);
-                if (replacement == null)
-                {
-                    continue;
-                }
-
+                int mapId = GetMapIdFromFileName(filePath) ?? 0;
+                string archiveFolder = IsDraftFileName(filePath)
+                    ? ArchiveFolders.OldDrafts
+                    : ArchiveFolders.OldVersions;
                 if (customFileManager.DryRun)
                 {
                     logger.DebugLog(
-                        $"Dry run: would move republished map ID {mapId} " +
-                        $"({PathDisplay.Relative(filePath)}) to {ArchiveFolders.OldVersions} " +
-                        $"because it is published as ID {replacement.SiteId}.");
+                        $"Dry run: would move active republished map ID {mapId} " +
+                        $"({PathDisplay.Relative(filePath)}) to {archiveFolder}.");
                     movedCount++;
                     continue;
                 }
 
-                if (MoveFileToArchive(filePath, ArchiveFolders.OldVersions))
+                if (MoveFileToArchive(filePath, archiveFolder))
                 {
                     movedCount++;
                     logger.DebugLog(
-                        $"Moved republished map ID {mapId} to {ArchiveFolders.OldVersions} " +
-                        $"because it is published as ID {replacement.SiteId}.");
+                        $"Moved active republished map ID {mapId} to {archiveFolder}.");
                 }
             }
 
@@ -2165,11 +2228,54 @@ namespace SRCustomLib
 
                 Directory.CreateDirectory(archiveDirectory);
                 bool copyOnly = ArchiveFolders.IsCopyOnly(folderName);
+                bool destinationAlreadyIdentical = false;
                 if (File.Exists(destinationPath) && !copyOnly)
                 {
-                    string name = Path.GetFileNameWithoutExtension(destinationPath);
-                    string extension = Path.GetExtension(destinationPath);
-                    destinationPath = Path.Combine(archiveDirectory, $"{name}-{Guid.NewGuid():N}{extension}");
+                    if (FilesAreIdentical(fullSourcePath, destinationPath))
+                    {
+                        destinationAlreadyIdentical = true;
+                    }
+                    else
+                    {
+                        string name = Path.GetFileNameWithoutExtension(destinationPath);
+                        string extension = Path.GetExtension(destinationPath);
+                        destinationPath = Path.Combine(archiveDirectory, $"{name}-{Guid.NewGuid():N}{extension}");
+                    }
+                }
+
+                if (destinationAlreadyIdentical)
+                {
+                    var duplicateMap = customFileManager.db.GetFromPath(sourcePath) ??
+                        customFileManager.db.GetFromPath(fullSourcePath);
+                    if (duplicateMap != null && !customFileManager.db.RemoveMapByPath(duplicateMap.FilePath))
+                    {
+                        logger.ErrorLog(
+                            $"Failed to remove duplicate map database entry: " +
+                            $"{PathDisplay.Relative(duplicateMap.FilePath)}");
+                        return false;
+                    }
+
+                    try
+                    {
+                        File.Delete(fullSourcePath);
+                    }
+                    catch (Exception e)
+                    {
+                        logger.ErrorLog(
+                            $"Failed to remove duplicate map {PathDisplay.Relative(fullSourcePath)}: {e.Message}");
+                        return false;
+                    }
+
+                    if (duplicateMap != null && ArchiveFolders.IsMoveOnly(folderName))
+                    {
+                        customFileManager.DeleteSynthDbRowsForFileName(
+                            Path.GetFileName(fullSourcePath),
+                            duplicateMap.hash);
+                    }
+                    logger.DebugLog(
+                        $"Removed duplicate {Path.GetFileName(fullSourcePath)}; " +
+                        $"an identical copy is already in {folderName}.");
+                    return true;
                 }
 
                 logger.DebugLog(

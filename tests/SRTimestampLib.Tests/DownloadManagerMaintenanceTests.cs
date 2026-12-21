@@ -233,6 +233,47 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public void ReclassifyRepublishedRemovedMaps_MovesActiveCopyToOldVersions()
+        {
+            string activePath = CreateMap("1-v1-old.synth", 1, "shared-hash");
+            string replacementPath = CreateMap("2-v1-new.synth", 2, "shared-hash");
+            string removedDirectory = Path.Combine(_songsDirectory, "REMOVED");
+            Directory.CreateDirectory(removedDirectory);
+            string removedPath = Path.Combine(removedDirectory, "1-v1-old.synth");
+            File.Copy(activePath, removedPath);
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(
+                new MapZMetadata(1, "shared-hash", activePath),
+                _logger);
+            manager.customFileManager.db.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 2),
+                ContentType = ContentType.Map,
+                SiteId = 2,
+                SiteHash = "shared-hash",
+                Published = true,
+                Filename = "2-v1-new.synth",
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            int moved = manager.ReclassifyRepublishedRemovedMaps();
+
+            Assert.Equal(2, moved);
+            Assert.False(File.Exists(activePath));
+            Assert.False(File.Exists(removedPath));
+            string archivedPath = Path.Combine(_songsDirectory, "OLD_VERSIONS", "1-v1-old.synth");
+            Assert.True(File.Exists(archivedPath));
+            Assert.Single(Directory.GetFiles(Path.Combine(_songsDirectory, "OLD_VERSIONS"), "*.synth"));
+            Assert.True(File.Exists(replacementPath));
+            Assert.Null(manager.customFileManager.db.GetFromPath(activePath));
+
+            manager.RemoveIdenticalArchivedVersions();
+
+            Assert.True(File.Exists(archivedPath));
+            Assert.True(File.Exists(replacementPath));
+        }
+
+        [Fact]
         public async Task DownloadBeatmapsByIdWalk_ArchivesRepublishedMapAsOldVersion()
         {
             string oldPath = CreateMap("1-v1-old.synth", 1, "shared-hash");

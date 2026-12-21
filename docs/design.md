@@ -1444,7 +1444,8 @@ the final reported page.
   older copy to `OLD_VERSIONS`. If publication dates are missing or equal, keep both and
   log the shared hash at debug level.
 - A removed copy that was archived before its replacement ID was known is moved from
-  `REMOVED` to `OLD_VERSIONS` once a published same-hash ID appears.
+  `REMOVED` to `OLD_VERSIONS` once a published same-hash ID appears. Any active copy of
+  that original ID is archived too, so the replacement ID is the only active file.
 - Both unavailable: warn and change neither files nor database.
 - Transient API failures are unknown, never proof of unavailability.
 
