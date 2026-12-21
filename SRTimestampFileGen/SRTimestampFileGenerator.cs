@@ -23,7 +23,7 @@ namespace SRTimestampFileGenerator
 
             if (args.Length > 0)
             {
-                Console.Error.WriteLine("This tool does not accept arguments.");
+                ConsoleOutput.WriteErrorLine("This tool does not accept arguments.");
                 PrintHelp();
                 return;
             }
@@ -44,13 +44,13 @@ namespace SRTimestampFileGenerator
 
         private static void PrintHelp()
         {
-            Console.WriteLine("srm gen - generate sr_timestamp_mapping.json from local custom songs.");
+            ConsoleOutput.WriteHelpTitle("srm gen (legacy) - generate sr_timestamp_mapping.json from local custom songs.");
             Console.WriteLine();
-            Console.WriteLine("Usage: srm gen");
-            Console.WriteLine("       srm gen --help | -h");
+            ConsoleOutput.WriteHelpLine("Usage: srm gen");
+            ConsoleOutput.WriteHelpLine("       srm gen --help | -h");
             Console.WriteLine();
-            Console.WriteLine("Reads timestamps from the default Synth Riders custom content directory.");
-            Console.WriteLine("Writes sr_timestamp_mapping.json to the current working directory.");
+            ConsoleOutput.WriteHelpLine("Reads timestamps from the default Synth Riders custom content directory.");
+            ConsoleOutput.WriteHelpLine("Writes sr_timestamp_mapping.json to the current working directory.");
         }
     }
 #endif

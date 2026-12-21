@@ -77,6 +77,30 @@ namespace SRTimestampLib.Tests
             Assert.Equal(beatSaberConvert, marker.BeatSaberConvert);
         }
 
+        [Theory]
+        [InlineData("0")]
+        [InlineData("U-0")]
+        [InlineData("R-0")]
+        [InlineData("Dr0")]
+        [InlineData("(Z0)")]
+        [InlineData("(0)")]
+        public void TryParse_RejectsInvalidMapIdsWithoutThrowing(string text)
+        {
+            Assert.False(SongMarker.TryParse(text, out SongMarker? marker));
+            Assert.Null(marker);
+            Assert.False(SongMarker.ContainsAutomapper(text));
+            Assert.False(SongMarker.ContainsBeatSaberConvert(text));
+            Assert.Empty(SongMarker.GetMarkers(text));
+        }
+
+        [Fact]
+        public void Flags_IgnoreNumberZeroThatIsNotAMarker()
+        {
+            Assert.False(SongMarker.ContainsAutomapper("Song 0"));
+            Assert.False(SongMarker.ContainsBeatSaberConvert("Song 0"));
+            Assert.Empty(SongMarker.GetMarkers("Song 0"));
+        }
+
         [Fact]
         public void Flags_AreRecoveredFromCurrentMarkers()
         {
@@ -100,6 +124,7 @@ namespace SRTimestampLib.Tests
             Assert.Equal("Song", SongMarker.Strip("Song R-42"));
             Assert.Equal("Song", SongMarker.Strip("Song Dr42v1"));
             Assert.Equal("Song", SongMarker.Strip("Song !Z!"));
+            Assert.Equal("Song 0", SongMarker.Strip("Song 0"));
         }
 
         [Fact]

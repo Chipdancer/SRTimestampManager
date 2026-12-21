@@ -9,9 +9,9 @@ srm download [directory] [options]     # download beatmaps, stages, avatars, or 
 srm cdn install [directory] [options]  # install missing CDN versions into a live library
 srm cdn mirror <directory> [options]   # mirror the CDN archive tree
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
-srm fix [directory] [--fix-song-names] # apply saved timestamp corrections
-srm gen                                # generate sr_timestamp_mapping.json
-srm fake-times [directory]             # assign ordered timestamps from beatmap IDs
+srm fix [directory] [--fix-song-names] [--archive-drafts] # apply saved timestamp corrections
+srm gen                                # legacy: generate sr_timestamp_mapping.json
+srm fake-times [directory]             # legacy: assign ordered timestamps from beatmap IDs
 srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
 srm report mapper [selector]           # show cached mapper history or refresh it
@@ -94,7 +94,7 @@ first run, it starts at the Unix epoch. Use `--since` to choose a fixed time win
 ### Content downloads
 
 ```text
-srm download --type <stage|avatar|playlist> [directory] [options]
+srm download --type <beatmap|stage|avatar|playlist>[,...] [directory] [options]
 ```
 
 Content downloads use the bare-array Synthriderz collections (`/api/models/stages`,
@@ -156,18 +156,20 @@ tombstone when one exists.
 `srm report summary` scans the current `CustomSongs` folder and prints separate lists for
 maps republished under a new ID, maps no longer available on the site, unpublished
 beatmaps, unconfirmed previously published beatmaps, maps whose availability has not been
-checked, unpublished draft beatmaps, drafts with a published version (archive candidates),
-private drafts with no Z properties, and local maps that were never available on the site. Without `--refresh`, the
-report uses cached availability and tombstones and makes no network requests. With
-`--refresh`, it rechecks every current map ID, including files that are not in the local
-database, and updates the cache before reporting. `--verbose` enables detailed request and
-scan logs. The report prints the scanned directory once, lists filenames under each
-category, and sorts entries numerically by Z ID.
+checked, removed draft beatmaps, unpublished draft beatmaps, drafts with a published
+version (archive candidates), private drafts with no Z properties, and local maps that
+were never available on the site. Without `--refresh`, the report uses cached availability
+and tombstones and makes no network requests. With `--refresh`, it rechecks every current
+map ID, including files that are not in the local database, and updates the cache before
+reporting. `--verbose` enables detailed request and scan logs. The report prints the
+scanned directory once, then each category heading includes the `CustomSongs` folder once
+and lists paths relative to it. Entries are sorted numerically by Z ID.
 
 Use `--only` to select categories and `--exclude` to suppress them. Both accept
 comma-separated names and may be repeated. Category names are `republished`, `removed`,
-`unpublished`, `unconfirmed`, `unchecked`, `unpublished-drafts`, `drafts-with-published`,
-`private-drafts`, and `never-on-site`; `all` selects every category.
+`unpublished`, `removed-drafts`, `unconfirmed`, `unchecked`, `unpublished-drafts`,
+`drafts-with-published`, `private-drafts`, and `never-on-site`; `all` selects every
+category. `srm report summary --help` lists every category, its aliases, and its meaning.
 
 ```text
 srm report summary --only removed,unchecked
@@ -275,7 +277,8 @@ srm download --ids 5000-6000
 srm download --ids 5000-6000 --include-drafts --include-unpublished --all-versions
 srm download --reconcile --dry-run --verbose
 srm download --type stage --dry-run
-srm download --type playlist --all
+srm download --type stage,avatar --all
+srm download --type beatmap,playlist
 srm policy block uploader 4958 --types maps --reason "broken maps"
 srm download --allow-uploader 4958
 srm download --override-policy --reason "manual review"
@@ -466,7 +469,7 @@ the Synth Riders content directory and updates the Synth Riders database. Both t
 filesystem timestamps and the database entries are updated.
 
 ```text
-srm fix [directory] [--fix-song-names] [--synth-password <value>|--synth-password-file <path>]
+srm fix [directory] [--fix-song-names] [--archive-drafts] [--synth-password <value>|--synth-password-file <path>]
 ```
 
 `--fix-song-names` repairs SynthDB `song_name` values after a full rescan in Synth
@@ -476,14 +479,20 @@ API cache has no entry, an encrypted `beatmap.meta.json` title is used if a pass
 supplied. Tracks that still cannot be validated are listed in verbose output. Missing
 files are not deleted by this mode.
 
+`--archive-drafts` moves draft maps to `OLD_DRAFTS` when the same map ID has a published
+version whose timestamp is newer than the draft. A newer draft stays in `CustomSongs`
+beside its published version. Run it after timestamp repair so the comparison uses the
+corrected times.
+
 Example:
 
 ```powershell
 srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
+srm fix --archive-drafts
 ```
 
-## Generate mapping (`srm gen`)
+## Generate mapping (`srm gen`, legacy)
 
 Generates `sr_timestamp_mapping.json` from locally installed custom songs and writes it to
 the current working directory. It uses the platform's default Synth Riders custom content
@@ -493,7 +502,7 @@ directory.
 srm gen
 ```
 
-## Fake times (`srm fake-times`)
+## Fake times (`srm fake-times`, legacy)
 
 Legacy workaround that assigns ordered timestamps based on beatmap IDs and updates the
 Synth Riders database. It skips songs whose filename starts with `DRAFT`.
@@ -501,6 +510,23 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.3
+
+- Added progress reporting for the archive fallback pass in `srm fix`, including a
+  `Checked n/N fallback maps` counter, so a long scan no longer looks stalled.
+- Fixed `srm fix --fix-song-names` aborting when a SynthDB song name ended in `0`; a
+  zero value is no longer parsed as a song marker, and invalid marker IDs are ignored.
+- `srm report summary` now lists every category, including `removed-drafts`, and its help
+  shows aliases and descriptions. Category headings include `CustomSongs` once and list
+  paths relative to it.
+- Added `srm fix --archive-drafts`, which moves older drafts to `OLD_DRAFTS` when the same
+  map ID has a newer published version.
+- `srm download --type` now accepts multiple comma-separated or repeated types, including
+  `beatmap`. Beatmaps remain the default when `--type` is omitted.
+- Help and runtime output now use the shared `ConsoleOutput` color rules consistently.
+  `srm gen` and `srm fake-times` are marked legacy; the normal repair flow is `download`
+  and `fix`.
 
 ## Version 1.15.2
 

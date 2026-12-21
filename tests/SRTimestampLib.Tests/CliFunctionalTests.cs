@@ -412,6 +412,27 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Usage: srm content recheck", capture.Out);
         }
 
+        [Theory]
+        [InlineData("beatmap", 1)]
+        [InlineData("maps", 1)]
+        [InlineData("beatmap,stage,avatar,playlist", 4)]
+        [InlineData("maps;stages;avatars;playlists", 4)]
+        [InlineData("map,map,stage", 2)]
+        public void ContentCommand_ParsesMultipleContentTypes(string value, int expectedCount)
+        {
+            var types = new List<SRTimestampLib.Models.ContentType>();
+            Assert.True(ContentCommand.TryParseContentTypes(value, types));
+            Assert.Equal(expectedCount, types.Count);
+        }
+
+        [Fact]
+        public void ContentCommand_RejectsUnknownContentTypes()
+        {
+            Assert.False(ContentCommand.TryParseContentTypes(
+                "stage,bogus",
+                new List<SRTimestampLib.Models.ContentType>()));
+        }
+
         [Fact]
         public async Task Srm_ContentDownloadHelpAndInvalidArgumentsReturnWithoutNetwork()
         {
@@ -420,13 +441,27 @@ namespace SRTimestampLib.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "download", "--type", "stage", "--help" }));
             Assert.Contains("srm download", capture.Out);
             Assert.Contains("--refresh-timestamps", capture.Out);
+            Assert.Contains("beatmap", capture.Out);
+            Assert.Contains("comma-separated", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(new[] { "download", "--type", "stage,avatar", "--help" }));
+            Assert.Contains("beatmap", capture.Out);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type" }));
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
-            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type", "map" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type", "unknown" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(
+                2,
+                await Program.RunAsync(new[] { "download", "--type", "stage,unknown" }));
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
@@ -632,6 +667,23 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "--help" }));
             Assert.Contains("srm report", capture.Out);
+            foreach (string category in new[]
+                     {
+                         "republished",
+                         "removed",
+                         "unpublished",
+                         "removed-drafts",
+                         "unconfirmed",
+                         "unchecked",
+                         "unpublished-drafts",
+                         "drafts-with-published",
+                         "private-drafts",
+                         "never-on-site",
+                         "all",
+                     })
+            {
+                Assert.Contains(category, capture.Out);
+            }
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "report", "bad" }));
@@ -728,6 +780,7 @@ namespace SRTimestampLib.Tests
             Assert.Contains("--synplicity", capture.Out);
             Assert.Contains("--torrent", capture.Out);
             Assert.Contains("--move-old-versions", capture.Out);
+            Assert.Contains("beatmap|stage|avatar|playlist", capture.Out);
 
             capture.Clear();
             await SRDownloadAll.SRDownloadAll.RunAsync(new[] { "--reconcile", "--scan-all" });
@@ -872,6 +925,7 @@ namespace SRTimestampLib.Tests
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--help" });
             Assert.Contains("srm fix", capture.Out);
             Assert.Contains("--fix-song-names", capture.Out);
+            Assert.Contains("--archive-drafts", capture.Out);
 
             capture.Clear();
             await SRTimestampFixer.SRTimestampFixer.RunAsync(new[] { "--unknown" });
@@ -1256,39 +1310,40 @@ namespace SRTimestampLib.Tests
                 $"Content root: {_contentRoot}",
                 capture.Out);
             Assert.Contains("Beatmaps no longer available on the site: 2", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(removedZ))}", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(removedWithoutMetadata))}", capture.Out);
+            Assert.Contains($"(CustomSongs{Path.DirectorySeparatorChar})", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(removedZ)}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(removedWithoutMetadata)}", capture.Out);
             Assert.Contains("Removed draft beatmaps: 1", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draft))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(draft)}", capture.Out);
             Assert.True(
-                capture.Out.IndexOf($"  {Path.Combine("CustomSongs", Path.GetFileName(removedZ))}", StringComparison.Ordinal) <
+                capture.Out.IndexOf($"  {Path.GetFileName(removedZ)}", StringComparison.Ordinal) <
                 capture.Out.IndexOf(
-                    $"  {Path.Combine("CustomSongs", Path.GetFileName(removedWithoutMetadata))}",
+                    $"  {Path.GetFileName(removedWithoutMetadata)}",
                     StringComparison.Ordinal));
             Assert.True(
                 capture.Out.IndexOf("Removed draft beatmaps:", StringComparison.Ordinal) <
-                capture.Out.IndexOf($"  {Path.Combine("CustomSongs", Path.GetFileName(draft))}", StringComparison.Ordinal));
+                capture.Out.IndexOf($"  {Path.GetFileName(draft)}", StringComparison.Ordinal));
             Assert.Contains("Unpublished beatmaps: 2", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(unpublished))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(unpublished)}", capture.Out);
             Assert.Contains(
-                $"  {Path.Combine("CustomSongs", Path.GetFileName(unpublishedWithoutAvailability))}",
+                $"  {Path.GetFileName(unpublishedWithoutAvailability)}",
                 capture.Out);
             Assert.Contains(
                 "Unconfirmed previously published beatmaps: 1",
                 capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(unconfirmed))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(unconfirmed)}", capture.Out);
             Assert.Contains("Availability not checked: 1", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(unknownZ))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(unknownZ)}", capture.Out);
             Assert.Contains(
                 "Draft beatmaps with a published version (archive): 1",
                 capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draftWithPublishedVersion))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(draftWithPublishedVersion)}", capture.Out);
             Assert.Contains("Unpublished draft beatmaps: 1", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draftOnSite))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(draftOnSite)}", capture.Out);
             Assert.Contains("Private drafts (no Z properties): 1", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(draftWithoutId))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(draftWithoutId)}", capture.Out);
             Assert.Contains("Beatmaps never available on the site (not Z): 1", capture.Out);
-            Assert.Contains($"  {Path.Combine("CustomSongs", Path.GetFileName(nonZ))}", capture.Out);
+            Assert.Contains($"  {Path.GetFileName(nonZ)}", capture.Out);
             Assert.DoesNotContain("ID 10:", capture.Out);
             Assert.DoesNotContain("ID 15:", capture.Out);
             Assert.DoesNotContain(removedZ, capture.Out);
@@ -1344,6 +1399,8 @@ namespace SRTimestampLib.Tests
             Assert.Contains("--verbose", capture.Out);
             Assert.Contains("--only", capture.Out);
             Assert.Contains("--exclude", capture.Out);
+            Assert.Contains("removed-drafts", capture.Out);
+            Assert.Contains("never-on-site", capture.Out);
         }
 
         private static void WriteZipEntry(

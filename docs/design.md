@@ -1696,14 +1696,16 @@ Remaining P2 work:
 Content downloads use the same `download` verb as beatmaps:
 
 ```text
-srm download --type <stage|avatar|playlist> [SynthRidersUC-directory] [options]
+srm download --type <beatmap|stage|avatar|playlist>[,...] [SynthRidersUC-directory] [options]
 ```
 
-The type comes from `ContentApiSource`, so stages, avatars, and playlists use their
-bare-array endpoints. Maps stay on the paged map path and keep their policy rules.
+The type list accepts comma-separated or repeated values, including `beatmap`. When
+`--type` is omitted, beatmaps are downloaded. The type comes from `ContentApiSource`, so
+stages, avatars, and playlists use their bare-array endpoints. Maps stay on the paged map
+path and keep their policy rules.
 
 - Published items are downloaded by default. `--all` includes unpublished items.
-- Files go to `CustomStages`, `CustomAvatars` (or legacy `Avatars`), and
+- Files go to `CustomSongs`, `CustomStages`, `CustomAvatars` (or legacy `Avatars`), and
   `CustomPlaylists`.
 - A response filename or item filename is reduced to a safe basename. Only known
   extensions are accepted: `.stage`, `.stagequest`, `.spinstagequest`, `.stagedroid` for

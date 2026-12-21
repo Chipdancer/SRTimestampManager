@@ -103,6 +103,32 @@ namespace SRTimestampLib.Tests
                 manager.db.GetSongMarkersForFileName("42-song.synth"));
         }
         [Fact]
+        public async Task UpdateSynthDBMapSongNames_IgnoresZeroThatLooksLikeAMarker()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "Song 0");
+            CreateSynthDb("42-song.synth", "hash-42", "Song 0");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "Song 0",
+                        published = true
+                    }
+                },
+                updateAllMaps: true);
+
+            Assert.Equal("Song 0 42", ReadSongName());
+            Assert.Empty(_logger.ErrorMessages);
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_AddsUnpublishedMarkerWhenUpdatingAllMaps()
         {
             string mapPath = CreateMap("44-song.synth", 44, "hash-44");
@@ -582,6 +608,34 @@ namespace SRTimestampLib.Tests
                         published = true
                     }
                 });
+
+            Assert.Equal("API Title 42", ReadSongName());
+        }
+
+        [Fact]
+        public async Task FixSynthDBSongNames_AppliesPublishedMarkerFromApiTitle()
+        {
+            string mapPath = CreateEncryptedMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", ".");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.FixSynthDBSongNames(new[]
+            {
+                new MapItem
+                {
+                    id = 42,
+                    hash = "hash-42",
+                    filename = "42-song.synth",
+                    title = "API Title",
+                    published = true,
+                },
+            });
 
             Assert.Equal("API Title 42", ReadSongName());
         }

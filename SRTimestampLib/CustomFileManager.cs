@@ -1104,6 +1104,20 @@ namespace SRTimestampLib
             var progressLogger = logger as ISRProgressLogHandler;
             bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
             var progressTimer = Stopwatch.StartNew();
+            int fallbackProcessed = 0;
+            int fallbackTotal = 0;
+            void ReportStatus(string phase, string status)
+            {
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog(phase, 0);
+                    progressLogger.ProgressLog(status, 1);
+                }
+                else
+                {
+                    logger.DebugLog(status);
+                }
+            }
 
             void ReportProgress(bool force = false)
             {
@@ -1112,16 +1126,22 @@ namespace SRTimestampLib
                     return;
                 }
 
-                string status = $"Applied {numProcessed}/{totalMappings} timestamp mappings | Updated {numUpdated}";
-                if (useLiveProgress && progressLogger != null)
+                ReportStatus(
+                    "Applying local timestamp mappings...",
+                    $"Applied {numProcessed}/{totalMappings} timestamp mappings | Updated {numUpdated}");
+                progressTimer.Restart();
+            }
+
+            void ReportFallbackProgress(bool force = false)
+            {
+                if (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1))
                 {
-                    progressLogger.ProgressLog("Applying local timestamp mappings...", 0);
-                    progressLogger.ProgressLog(status, 1);
+                    return;
                 }
-                else
-                {
-                    logger.DebugLog(status);
-                }
+
+                ReportStatus(
+                    "Applying archive fallback timestamps...",
+                    $"Checked {fallbackProcessed}/{fallbackTotal} fallback maps | Updated {numUpdated}");
                 progressTimer.Restart();
             }
 
@@ -1268,7 +1288,14 @@ namespace SRTimestampLib
 
                 // Draft and unpublished maps often have no mapping entry, and may live in
                 // subdirectories. Fall back to the API cache and then to archive metadata.
-                foreach (string mapPath in GetAllCustomMapPaths())
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Scanning local files for timestamp fallback...", 0);
+                }
+                List<string> fallbackPaths = GetAllCustomMapPaths().ToList();
+                fallbackTotal = fallbackPaths.Count;
+                ReportFallbackProgress(force: true);
+                foreach (string mapPath in fallbackPaths)
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {
@@ -1276,8 +1303,10 @@ namespace SRTimestampLib
                         return;
                     }
 
+                    fallbackProcessed++;
                     if (mappedPaths.Contains(Path.GetFullPath(mapPath)))
                     {
+                        ReportFallbackProgress();
                         continue;
                     }
 
@@ -1316,6 +1345,7 @@ namespace SRTimestampLib
                         archive: archiveTimestamp);
                     if (!selectedTimestamp.HasValue)
                     {
+                        ReportFallbackProgress();
                         continue;
                     }
 
@@ -1343,8 +1373,11 @@ namespace SRTimestampLib
                             localMap.Timestamp = timestampState;
                         }
                     }
+
+                    ReportFallbackProgress();
                 }
 
+                ReportFallbackProgress(force: true);
                 ReportProgress(force: true);
                 string summary =
                     $"Finished applying local timestamp mappings: updated {numUpdated} " +

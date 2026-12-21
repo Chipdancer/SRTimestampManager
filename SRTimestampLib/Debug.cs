@@ -1,9 +1,36 @@
+using System.Text.RegularExpressions;
+
 namespace SRTimestampLib
 {
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
     public static class ConsoleOutput
     {
         private static readonly object OutputLock = new();
+        private static readonly Regex HelpTokenRegex =
+            new(@"--[A-Za-z0-9-]+|-h|<[^>]+>|\[(?:directory|options)\]", RegexOptions.Compiled);
+
+        public static void WriteHelpTitle(string message) =>
+            WriteLine(message, ConsoleColor.Cyan);
+
+        public static void WriteHelpSection(string message) =>
+            WriteLine(message, ConsoleColor.Yellow);
+
+        public static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray)
+        {
+            int start = 0;
+            foreach (Match match in HelpTokenRegex.Matches(text))
+            {
+                Write(text.Substring(start, match.Index - start), defaultColor);
+                Write(
+                    match.Value,
+                    match.Value.StartsWith("<", StringComparison.Ordinal) ||
+                    match.Value.StartsWith("[", StringComparison.Ordinal)
+                        ? ConsoleColor.Yellow
+                        : ConsoleColor.Cyan);
+                start = match.Index + match.Length;
+            }
+            WriteLine(text.Substring(start), defaultColor);
+        }
 
         public static ConsoleColor GetLogColor(string? message)
         {
@@ -15,7 +42,9 @@ namespace SRTimestampLib
 
             if (text.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Failed", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("Invalid", StringComparison.OrdinalIgnoreCase))
+                text.StartsWith("Invalid", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Recheck of", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Could not", StringComparison.OrdinalIgnoreCase))
             {
                 return ConsoleColor.Red;
             }
@@ -23,6 +52,25 @@ namespace SRTimestampLib
             if (text.StartsWith("Would ", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Dry run", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Warning", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("No ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Keeping ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Skipping ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Skipped:", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Refusing ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Thresholds", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Blocked uploaders", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Blocked content", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Cached mappers", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Beatmaps republished", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Beatmaps no longer available", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Unpublished beatmaps", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Removed draft beatmaps", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Unconfirmed previously", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Availability not checked", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Unpublished draft beatmaps", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Draft beatmaps with", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Private drafts", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Beatmaps never available", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Duplicate map hash", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Map with hash already exists", StringComparison.OrdinalIgnoreCase))
             {
@@ -32,10 +80,19 @@ namespace SRTimestampLib
             if (text.StartsWith("Done", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Finished", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Downloaded", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Downloads complete", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Moved", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Removed", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Read", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Scanned", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Checked SynthRiderz", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Refreshed ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Cleared removed tombstone", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Rechecked map", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Saved ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Archived ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Policy thresholds updated", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("SynthDB ", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Summary complete", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Update complete", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("DB loaded", StringComparison.OrdinalIgnoreCase) ||
@@ -64,6 +121,11 @@ namespace SRTimestampLib
                 text.StartsWith("Rebuilding", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Preparing", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Metadata scan", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Content root", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Return to", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("The next download", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Policy file", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("local files:", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Archive comparison scan", StringComparison.OrdinalIgnoreCase))
             {
                 return ConsoleColor.Cyan;
@@ -104,6 +166,9 @@ namespace SRTimestampLib
         {
             Write(message + Environment.NewLine, color, isError);
         }
+
+        public static void WriteErrorLine(string? message) =>
+            WriteLine(message ?? "", ConsoleColor.Red, isError: true);
     }
 
     /// <summary>

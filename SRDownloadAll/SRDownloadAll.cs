@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using SRCustomLib;
 using SRTimestampLib;
 using SRTimestampLib.Models;
@@ -11,9 +10,6 @@ namespace SRDownloadAll;
 /// </summary>
 public class SRDownloadAll
 {
-    private static readonly Regex HelpTokenRegex =
-        new(@"--[A-Za-z0-9-]+|-h|<[^>]+>|\[(?:directory|options)\]", RegexOptions.Compiled);
-
     static async Task Main(string[] args) => await RunAsync(args);
 
     public static async Task RunAsync(string[] args)
@@ -612,7 +608,7 @@ public class SRDownloadAll
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
         WriteHelpLine("  srm download [directory] [options]");
-        WriteHelpLine("  srm download --type <stage|avatar|playlist> [options] [directory]");
+        WriteHelpLine("  srm download --type <beatmap|stage|avatar|playlist>[,...] [options] [directory]");
         WriteHelpLine("  srm download --help | -h");
         Console.WriteLine();
 
@@ -656,10 +652,11 @@ public class SRDownloadAll
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Content downloads", ConsoleColor.Cyan);
-        WriteHelpLine("--type <stage|avatar|playlist> [--all] [--recheck-removed] [--refresh-timestamps]");
-        WriteHelpLine("  Download stages, avatars, or playlists from their API collections.");
+        WriteHelpLine("--type <beatmap|stage|avatar|playlist>[,...] [--all] [--recheck-removed] [--refresh-timestamps]");
+        WriteHelpLine("  Download one or more content types. Default: beatmap when --type is omitted.");
+        WriteHelpLine("  Values may be comma-separated or repeated. Plural names are accepted.");
         WriteHelpLine("  --all includes unpublished items and bypasses policy.");
-        WriteHelpLine("  Content goes to CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
+        WriteHelpLine("  Content goes to CustomSongs, CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
         Console.WriteLine();
 
         ConsoleOutput.WriteLine("Maintenance", ConsoleColor.Cyan);
@@ -679,21 +676,8 @@ public class SRDownloadAll
         WriteHelpLine("  Read encrypted .synth metadata with a runtime-only password. Use one option.");
     }
 
-    private static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray)
-    {
-        int start = 0;
-        foreach (Match match in HelpTokenRegex.Matches(text))
-        {
-            ConsoleOutput.Write(text.Substring(start, match.Index - start), defaultColor);
-            ConsoleOutput.Write(match.Value, match.Value.StartsWith("<", StringComparison.Ordinal) ||
-                match.Value.StartsWith("[", StringComparison.Ordinal)
-                ? ConsoleColor.Yellow
-                : ConsoleColor.Cyan);
-            start = match.Index + match.Length;
-        }
-
-        ConsoleOutput.WriteLine(text.Substring(start), defaultColor);
-    }
+    private static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray) =>
+        ConsoleOutput.WriteHelpLine(text, defaultColor);
 
     private static void WriteInfo(string message) =>
         ConsoleOutput.WriteLine(message, ConsoleColor.Cyan);

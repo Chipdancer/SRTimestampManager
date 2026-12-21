@@ -1,5 +1,6 @@
 using System.IO;
 using System.Threading.Tasks;
+using SRCustomLib;
 using SRTimestampLib;
 
 namespace SRTimestampFixer
@@ -13,7 +14,7 @@ namespace SRTimestampFixer
         {
             if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
             {
-                Console.Error.WriteLine(passwordError);
+                ConsoleOutput.WriteErrorLine(passwordError);
                 return;
             }
             args = commandArgs;
@@ -26,13 +27,17 @@ namespace SRTimestampFixer
 
             bool fixSongNames = args.Any(arg =>
                 arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase));
+            bool archiveDrafts = args.Any(arg =>
+                arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase));
             args = args
-                .Where(arg => !arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase))
+                .Where(arg =>
+                    !arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase) &&
+                    !arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
 
             if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
             {
-                Console.Error.WriteLine("Invalid arguments.");
+                ConsoleOutput.WriteErrorLine("Invalid arguments.");
                 PrintHelp();
                 return;
             }
@@ -70,14 +75,26 @@ namespace SRTimestampFixer
             // Apply saved timestamp values to all local files
             await customFileManager.ApplyLocalMappings(localMappings, cancellation.Token);
 
+            if (archiveDrafts)
+            {
+                logger.DebugLog("Archiving draft maps that have a published version...");
+                var downloadManager = new DownloadManagerZ(logger, customFileManager);
+                await downloadManager.ArchiveDraftsWithPublishedVersions(cancellation.Token);
+                logger.DebugLog("Draft archive pass complete.");
+            }
+
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
+            logger.DebugLog("Updating SynthDB timestamps...");
             await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
+            logger.DebugLog("SynthDB timestamp update complete.");
 
             if (fixSongNames)
             {
+                logger.DebugLog("Updating SynthDB song names...");
                 await customFileManager.FixSynthDBSongNames(
                     customFileManager.GetCachedApiMapMetadataFromCache(),
                     cancellation.Token);
+                logger.DebugLog("SynthDB song-name update complete.");
             }
         }
 
@@ -87,16 +104,18 @@ namespace SRTimestampFixer
 
         private static void PrintHelp()
         {
-            Console.WriteLine("srm fix - apply saved timestamp corrections to local custom songs.");
+            ConsoleOutput.WriteHelpTitle("srm fix - apply saved timestamp corrections to local custom songs.");
             Console.WriteLine();
-            Console.WriteLine("Usage: srm fix [SynthRidersUC-directory] [--fix-song-names] [--synth-password <value>|--synth-password-file <path>]");
-            Console.WriteLine("       srm fix --help | -h");
+            ConsoleOutput.WriteHelpLine("Usage: srm fix [SynthRidersUC-directory] [--fix-song-names] [--archive-drafts] [--synth-password <value>|--synth-password-file <path>]");
+            ConsoleOutput.WriteHelpLine("       srm fix --help | -h");
             Console.WriteLine();
-            Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
-            Console.WriteLine("The tool updates .synth file timestamps and the Synth Riders database.");
-            Console.WriteLine("--fix-song-names repairs SynthDB song names from API cache data (or from");
-            Console.WriteLine("encrypted beatmap metadata when a password is supplied) and reports tracks");
-            Console.WriteLine("that could not be validated against the API.");
+            ConsoleOutput.WriteHelpLine("If no directory is provided, the default Synth Riders custom content directory is used.");
+            ConsoleOutput.WriteHelpLine("The tool updates .synth file timestamps and the Synth Riders database.");
+            ConsoleOutput.WriteHelpLine("--fix-song-names repairs SynthDB song names from API cache data (or from");
+            ConsoleOutput.WriteHelpLine("encrypted beatmap metadata when a password is supplied) and reports tracks");
+            ConsoleOutput.WriteHelpLine("that could not be validated against the API.");
+            ConsoleOutput.WriteHelpLine("--archive-drafts moves older draft maps that have a newer published version");
+            ConsoleOutput.WriteHelpLine("to OLD_DRAFTS. A newer draft stays active with its published version.");
         }
     }
 #endif

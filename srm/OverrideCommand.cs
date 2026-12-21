@@ -36,7 +36,7 @@ internal static class OverrideCommand
                 case "--author":
                     if (i + 1 >= args.Length || args[i + 1].StartsWith("-", StringComparison.Ordinal))
                     {
-                        Console.Error.WriteLine($"{arg} needs a value.");
+                        ConsoleOutput.WriteErrorLine($"{arg} needs a value.");
                         return 2;
                     }
                     string value = args[++i];
@@ -70,21 +70,21 @@ internal static class OverrideCommand
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
-                        Console.Error.WriteLine($"Unexpected argument: {arg}");
+                        ConsoleOutput.WriteErrorLine($"Unexpected argument: {arg}");
                         return 2;
                     }
                     if (detect)
                     {
                         if (detectDirectory != null)
                         {
-                            Console.Error.WriteLine("Detect accepts at most one content directory.");
+                            ConsoleOutput.WriteErrorLine("Detect accepts at most one content directory.");
                             return 2;
                         }
                         detectDirectory = arg;
                     }
                     else if (contentKey != null)
                     {
-                        Console.Error.WriteLine($"Unexpected argument: {arg}");
+                        ConsoleOutput.WriteErrorLine($"Unexpected argument: {arg}");
                         return 2;
                     }
                     else
@@ -105,7 +105,7 @@ internal static class OverrideCommand
                 author != null ||
                 clear)
             {
-                Console.Error.WriteLine("--detect cannot be combined with a content key or metadata values.");
+                ConsoleOutput.WriteErrorLine("--detect cannot be combined with a content key or metadata values.");
                 return 2;
             }
             return await RunDetectAsync(detectDirectory, acceptAll);
@@ -113,14 +113,14 @@ internal static class OverrideCommand
 
         if (acceptAll)
         {
-            Console.Error.WriteLine("--yes is only valid with --detect.");
+            ConsoleOutput.WriteErrorLine("--yes is only valid with --detect.");
             return 2;
         }
 
         if (contentKey == null ||
             !DownloadPolicy.TryParseContentKey(contentKey, out ContentType type, out int id))
         {
-            Console.Error.WriteLine("Override needs a content key such as map:11556.");
+            ConsoleOutput.WriteErrorLine("Override needs a content key such as map:11556.");
             return 2;
         }
 
@@ -131,7 +131,7 @@ internal static class OverrideCommand
             string.IsNullOrWhiteSpace(name) &&
             string.IsNullOrWhiteSpace(author))
         {
-            Console.Error.WriteLine("Provide --title, --artist, --mapper, --name, --author, or --clear.");
+            ConsoleOutput.WriteErrorLine("Provide --title, --artist, --mapper, --name, --author, or --clear.");
             return 2;
         }
 
@@ -146,7 +146,7 @@ internal static class OverrideCommand
             {
                 await database.Save();
             }
-            Console.WriteLine(removed
+            ConsoleOutput.WriteLogLine(removed
                 ? $"Cleared override for {DownloadPolicy.FormatContentKey(type, id)}."
                 : $"No override exists for {DownloadPolicy.FormatContentKey(type, id)}.");
             return 0;
@@ -163,7 +163,7 @@ internal static class OverrideCommand
             Author = string.IsNullOrWhiteSpace(author) ? null : author.Trim(),
         });
         await database.Save();
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"Saved override for {DownloadPolicy.FormatContentKey(type, id)}" +
             (title == null ? "" : $" title '{title.Trim()}'") +
             (artist == null ? "" : $" artist '{artist.Trim()}'") +
@@ -181,7 +181,7 @@ internal static class OverrideCommand
             string synthDir = ContentRootResolver.Normalize(directory);
             if (!Directory.Exists(synthDir))
             {
-                Console.Error.WriteLine($"Content directory '{synthDir}' doesn't exist.");
+                ConsoleOutput.WriteErrorLine($"Content directory '{synthDir}' doesn't exist.");
                 return 2;
             }
             FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
@@ -196,7 +196,7 @@ internal static class OverrideCommand
             .Any(snapshot => snapshot.ContentType == ContentType.Stage);
         if (apiMaps.Count == 0 && !hasStageCache)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 "No cached API metadata to compare against. Run a download or report refresh first.");
             return 0;
         }
@@ -204,14 +204,14 @@ internal static class OverrideCommand
         List<SynthDbMetadataReview> reviews = manager.FindSynthDbMetadataChanges(apiMaps);
         if (reviews.Count == 0)
         {
-            Console.WriteLine("SynthDB metadata matches the cached API metadata.");
+            ConsoleOutput.WriteLogLine("SynthDB metadata matches the cached API metadata.");
             return 0;
         }
 
         int accepted = 0;
         foreach (SynthDbMetadataReview review in reviews)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"{DownloadPolicy.FormatContentKey(review.ContentType, review.ContentId)} " +
                 $"{review.FileName}");
             foreach (SynthDbMetadataChange change in review.Changes)
@@ -220,11 +220,11 @@ internal static class OverrideCommand
                 string apiValue = string.IsNullOrWhiteSpace(change.ApiValue)
                     ? "<empty>"
                     : $"'{change.ApiValue}'";
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"  {marker} {change.SynthDbColumn}: SynthDB '{change.SynthDbValue}' " +
                     $"vs API {apiValue} ({change.ApiField})");
             }
-            Console.WriteLine("  * = value used when this file is accepted.");
+            ConsoleOutput.WriteLogLine("  * = value used when this file is accepted.");
 
             bool accept;
             if (acceptAll)
@@ -233,7 +233,7 @@ internal static class OverrideCommand
             }
             else if (Console.IsInputRedirected)
             {
-                Console.WriteLine("  Skipped: stdin is not interactive. Re-run with --yes to accept all.");
+                ConsoleOutput.WriteLogLine("  Skipped: stdin is not interactive. Re-run with --yes to accept all.");
                 continue;
             }
             else
@@ -251,11 +251,11 @@ internal static class OverrideCommand
         if (accepted > 0)
         {
             await manager.db.Save();
-            Console.WriteLine($"Saved {accepted} metadata override(s).");
+            ConsoleOutput.WriteLogLine($"Saved {accepted} metadata override(s).");
         }
         else
         {
-            Console.WriteLine("No metadata overrides were saved.");
+            ConsoleOutput.WriteLogLine("No metadata overrides were saved.");
         }
         return 0;
     }
@@ -271,19 +271,19 @@ internal static class OverrideCommand
 
     private static void PrintHelp()
     {
-        Console.WriteLine("srm override - replace API metadata for one content item or detect SynthDB edits.");
+        ConsoleOutput.WriteHelpTitle("srm override - replace API metadata for one content item or detect SynthDB edits.");
         Console.WriteLine();
-        Console.WriteLine("Usage: srm override <type>:<id> [--title <text>] [--artist <text>]");
-        Console.WriteLine("                              [--mapper <text>] [--name <text>] [--author <text>]");
-        Console.WriteLine("       srm override <type>:<id> --clear");
-        Console.WriteLine("       srm override --detect [content-directory] [--yes]");
-        Console.WriteLine("       srm override --help | -h");
+        ConsoleOutput.WriteHelpLine("Usage: srm override <type>:<id> [--title <text>] [--artist <text>]");
+        ConsoleOutput.WriteHelpLine("                              [--mapper <text>] [--name <text>] [--author <text>]");
+        ConsoleOutput.WriteHelpLine("       srm override <type>:<id> --clear");
+        ConsoleOutput.WriteHelpLine("       srm override --detect [content-directory] [--yes]");
+        ConsoleOutput.WriteHelpLine("       srm override --help | -h");
         Console.WriteLine();
-        Console.WriteLine("--detect compares SynthDB TracksCache and StagesCache metadata with the API");
-        Console.WriteLine("cache and asks, per file, whether to keep the SynthDB values as overrides.");
-        Console.WriteLine("--yes accepts every detected file without prompting.");
+        ConsoleOutput.WriteHelpLine("--detect compares SynthDB TracksCache and StagesCache metadata with the API");
+        ConsoleOutput.WriteHelpLine("cache and asks, per file, whether to keep the SynthDB values as overrides.");
+        ConsoleOutput.WriteHelpLine("--yes accepts every detected file without prompting.");
         Console.WriteLine();
-        Console.WriteLine("The override is stored in the API cache and used everywhere the cached");
-        Console.WriteLine("API metadata is read. Clear it to return to the original API values.");
+        ConsoleOutput.WriteHelpLine("The override is stored in the API cache and used everywhere the cached");
+        ConsoleOutput.WriteHelpLine("API metadata is read. Clear it to return to the original API values.");
     }
 }

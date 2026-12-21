@@ -414,6 +414,55 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task ArchiveDraftsWithPublishedVersions_MovesOlderDraft()
+        {
+            string draftPath = CreateMap("DRAFT-1-v1-song.synth", 1, "draft-hash");
+            string publishedPath = CreateMap("1-v2-song.synth", 1, "published-hash");
+            File.SetLastWriteTimeUtc(draftPath, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(publishedPath, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "draft-hash", draftPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "published-hash", publishedPath), _logger);
+            manager.customFileManager.db.SetApiMapStatus(
+                publishedPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+
+            await manager.ArchiveDraftsWithPublishedVersions();
+
+            Assert.False(File.Exists(draftPath));
+            Assert.True(File.Exists(publishedPath));
+            Assert.True(File.Exists(Path.Combine(
+                _songsDirectory,
+                ArchiveFolders.OldDrafts,
+                "DRAFT-1-v1-song.synth")));
+        }
+
+        [Fact]
+        public async Task ArchiveDraftsWithPublishedVersions_KeepsNewerDraft()
+        {
+            string draftPath = CreateMap("DRAFT-1-v2-song.synth", 1, "draft-hash");
+            string publishedPath = CreateMap("1-v1-song.synth", 1, "published-hash");
+            File.SetLastWriteTimeUtc(draftPath, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(publishedPath, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "draft-hash", draftPath), _logger);
+            manager.customFileManager.db.TryAddMap(new MapZMetadata(1, "published-hash", publishedPath), _logger);
+            manager.customFileManager.db.SetApiMapStatus(
+                publishedPath,
+                published: true,
+                beatSaberConvert: false,
+                automapper: false);
+
+            await manager.ArchiveDraftsWithPublishedVersions();
+
+            Assert.True(File.Exists(draftPath));
+            Assert.True(File.Exists(publishedPath));
+            Assert.False(Directory.Exists(Path.Combine(_songsDirectory, ArchiveFolders.OldDrafts)));
+        }
+
+        [Fact]
         public async Task ArchiveSupersededInstalledVersions_MovesOldDraftToOldDrafts()
         {
             string oldDraftPath = CreateMap("DRAFT-1-v1-song.synth", 1, "old-hash");

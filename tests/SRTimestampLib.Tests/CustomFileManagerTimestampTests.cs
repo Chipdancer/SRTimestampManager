@@ -178,6 +178,9 @@ namespace SRTimestampLib.Tests
             }
 
             Assert.Equal(archiveTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Checked 1/1 fallback maps", StringComparison.Ordinal));
         }
 
         [Fact]

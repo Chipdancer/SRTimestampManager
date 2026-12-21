@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SRTimestampLib\SRTimestampLib.csproj" />
+    <ProjectReference Include="..\SRCustomLib\SRCustomLib.csproj" />
   </ItemGroup>
 
   <ItemGroup>

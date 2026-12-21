@@ -19,7 +19,7 @@ namespace SRTimestampFixerFakeTimes
 
             if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
             {
-                Console.Error.WriteLine("Invalid arguments.");
+                ConsoleOutput.WriteErrorLine("Invalid arguments.");
                 PrintHelp();
                 return;
             }
@@ -65,13 +65,13 @@ namespace SRTimestampFixerFakeTimes
 
         private static void PrintHelp()
         {
-            Console.WriteLine("srm fake-times - set ordered fake timestamps from beatmap IDs.");
+            ConsoleOutput.WriteHelpTitle("srm fake-times (legacy) - set ordered fake timestamps from beatmap IDs.");
             Console.WriteLine();
-            Console.WriteLine("Usage: srm fake-times [SynthRidersUC-directory]");
-            Console.WriteLine("       srm fake-times --help | -h");
+            ConsoleOutput.WriteHelpLine("Usage: srm fake-times [SynthRidersUC-directory]");
+            ConsoleOutput.WriteHelpLine("       srm fake-times --help | -h");
             Console.WriteLine();
-            Console.WriteLine("If no directory is provided, the default Synth Riders custom content directory is used.");
-            Console.WriteLine("This legacy workaround skips songs whose filename starts with DRAFT.");
+            ConsoleOutput.WriteHelpLine("If no directory is provided, the default Synth Riders custom content directory is used.");
+            ConsoleOutput.WriteHelpLine("This legacy workaround skips songs whose filename starts with DRAFT.");
         }
     }
 #endif

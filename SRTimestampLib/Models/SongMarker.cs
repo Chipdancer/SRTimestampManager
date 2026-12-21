@@ -57,9 +57,9 @@ namespace SRTimestampLib.Models
 
         internal static readonly Regex MarkerRegex = new(
             @"\((?:[^()]*\b(?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT|VERSION)\b[^()]*" +
-            @"|[ZURD]\d+(?:v\d+)?(?:A)?(?: BS)?|\d+)\)" +
-            @"|(?<!\S)(?:U-\d+|R-\d+|Dr\d+)(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
-            @"|(?<!\S)\d+(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
+            @"|[ZURD][1-9]\d*(?:v\d+)?(?:A)?(?: BS)?|[1-9]\d*)\)" +
+            @"|(?<!\S)(?:U-[1-9]\d*|R-[1-9]\d*|Dr[1-9]\d*)(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
+            @"|(?<!\S)[1-9]\d*(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
             @"|(?<!\S)!Z!(?!\S)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -116,7 +116,7 @@ namespace SRTimestampLib.Models
                     newId.Groups["id"].Value,
                     newId.Groups["version"].Value,
                     newId.Groups["flags"].Value);
-                return true;
+                return marker != null;
             }
 
             Match published = PublishedIdRegex.Match(text);
@@ -127,7 +127,7 @@ namespace SRTimestampLib.Models
                     published.Groups["id"].Value,
                     published.Groups["version"].Value,
                     published.Groups["flags"].Value);
-                return true;
+                return marker != null;
             }
 
             Match compact = CompactRegex.Match(text);
@@ -139,14 +139,14 @@ namespace SRTimestampLib.Models
                     compact.Groups["version"].Value,
                     compact.Groups["a"].Success,
                     text.Contains(" BS)", StringComparison.Ordinal));
-                return true;
+                return marker != null;
             }
 
             Match numeric = NumericRegex.Match(text);
             if (numeric.Success)
             {
                 marker = Create("Z", numeric.Groups["id"].Value, "", false, false);
-                return true;
+                return marker != null;
             }
 
             Match versioned = VersionedNumericRegex.Match(text);
@@ -159,7 +159,7 @@ namespace SRTimestampLib.Models
                     versioned.Groups["version"].Value,
                     flags.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase),
                     flags.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase));
-                return true;
+                return marker != null;
             }
 
             Match legacy = LegacyRegex.Match(text);
@@ -181,7 +181,7 @@ namespace SRTimestampLib.Models
                     legacy.Groups["version"].Value,
                     flags.Contains("AUTOMAPPER", StringComparison.OrdinalIgnoreCase),
                     flags.Contains("BEAT SABER CONVERT", StringComparison.OrdinalIgnoreCase));
-                return true;
+                return marker != null;
             }
 
             return false;
@@ -199,6 +199,7 @@ namespace SRTimestampLib.Models
 
         public static List<string> GetMarkers(string? songName) =>
             Matches(songName)
+                .Where(match => TryParse(match, out _))
                 .Select(match => Regex.Replace(match.Trim(), @"\s+", " "))
                 .ToList();
 
@@ -218,7 +219,7 @@ namespace SRTimestampLib.Models
                 .Cast<Match>()
                 .Select(match => match.Value);
 
-        private static SongMarker CreateNew(
+        private static SongMarker? CreateNew(
             string status,
             string id,
             string version,
@@ -226,7 +227,7 @@ namespace SRTimestampLib.Models
         {
             if (!int.TryParse(id, out int mapId) || mapId <= 0)
             {
-                throw new FormatException($"Invalid song marker map ID '{id}'.");
+                return null;
             }
 
             int? parsedVersion = int.TryParse(version, out int value) && value > 0
@@ -250,7 +251,7 @@ namespace SRTimestampLib.Models
                 beatSaberConvert);
         }
 
-        private static SongMarker Create(
+        private static SongMarker? Create(
             string status,
             string id,
             string version,
@@ -259,7 +260,7 @@ namespace SRTimestampLib.Models
         {
             if (!int.TryParse(id, out int mapId) || mapId <= 0)
             {
-                throw new FormatException($"Invalid song marker map ID '{id}'.");
+                return null;
             }
 
             int? parsedVersion = int.TryParse(version, out int value) && value > 0

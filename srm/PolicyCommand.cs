@@ -32,21 +32,21 @@ internal static class PolicyCommand
 
     private static int Show(DownloadPolicyStore store)
     {
-        Console.WriteLine($"Policy file: {store.Path}");
+        ConsoleOutput.WriteLogLine($"Policy file: {store.Path}");
         Console.WriteLine();
-        Console.WriteLine("Thresholds");
+        ConsoleOutput.WriteLogLine("Thresholds");
         WriteThreshold("minimum upvotes", store.Settings.MinimumUpvoteCount);
         WriteThreshold("minimum vote difference", store.Settings.MinimumVoteDiff);
         WriteThreshold("minimum downloads", store.Settings.MinimumDownloadCount);
         WriteThreshold("minimum rating (0-1)", store.Settings.MinimumRating);
         WriteThreshold("maximum downvote ratio (%)", store.Settings.MaximumDownvoteRatioPercent);
-        Console.WriteLine($"  require star mapper: {(store.Settings.RequireStarMapper ? "yes" : "no")}");
-        Console.WriteLine($"  require hot mapper:  {(store.Settings.RequireHotMapper ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"  require star mapper: {(store.Settings.RequireStarMapper ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"  require hot mapper:  {(store.Settings.RequireHotMapper ? "yes" : "no")}");
         Console.WriteLine();
-        Console.WriteLine("Blocked uploaders");
+        ConsoleOutput.WriteLogLine("Blocked uploaders");
         if (store.Settings.BlockedUploaders.Count == 0)
         {
-            Console.WriteLine("  none");
+            ConsoleOutput.WriteLogLine("  none");
         }
         else
         {
@@ -61,21 +61,21 @@ internal static class PolicyCommand
                     ? "all"
                     : string.Join(", ", entry.ContentTypes.Select(type => type.ToString().ToLowerInvariant()));
                 string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
-                Console.WriteLine($"  {identity}; types: {types}{reason}");
+                ConsoleOutput.WriteLogLine($"  {identity}; types: {types}{reason}");
             }
         }
         Console.WriteLine();
-        Console.WriteLine("Blocked content");
+        ConsoleOutput.WriteLogLine("Blocked content");
         if (store.Settings.BlockedContent.Count == 0)
         {
-            Console.WriteLine("  none");
+            ConsoleOutput.WriteLogLine("  none");
         }
         else
         {
             foreach (ContentBlockEntry entry in store.Settings.BlockedContent)
             {
                 string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"  {DownloadPolicy.FormatContentKey(entry.ContentType, entry.ContentId)}{reason}");
             }
         }
@@ -142,7 +142,7 @@ internal static class PolicyCommand
             {
                 return 1;
             }
-            Console.WriteLine(changed
+            ConsoleOutput.WriteLogLine(changed
                 ? $"{(block ? "Blocked" : "Unblocked")} uploader {userId}."
                 : "No policy change.");
             return 0;
@@ -161,7 +161,7 @@ internal static class PolicyCommand
             {
                 return 1;
             }
-            Console.WriteLine(changed
+            ConsoleOutput.WriteLogLine(changed
                 ? $"{(block ? "Blocked" : "Unblocked")} {DownloadPolicy.FormatContentKey(type, id)}."
                 : "No policy change.");
             return 0;
@@ -252,7 +252,7 @@ internal static class PolicyCommand
         {
             return 1;
         }
-        Console.WriteLine(changed ? "Policy thresholds updated." : "No policy change.");
+        ConsoleOutput.WriteLogLine(changed ? "Policy thresholds updated." : "No policy change.");
         return 0;
     }
 
@@ -360,20 +360,20 @@ internal static class PolicyCommand
         {
             return true;
         }
-        Console.Error.WriteLine("Failed to save the policy file.");
+        ConsoleOutput.WriteErrorLine("Failed to save the policy file.");
         return false;
     }
 
     private static void WriteThreshold(string label, int? value) =>
-        Console.WriteLine($"  {label}: {(value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : "disabled")}");
+        ConsoleOutput.WriteLogLine($"  {label}: {(value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : "disabled")}");
 
     private static void WriteThreshold(string label, double? value) =>
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"  {label}: {(value.HasValue ? value.Value.ToString("0.##", CultureInfo.InvariantCulture) : "disabled")}");
 
     private static int Invalid(string message)
     {
-        Console.Error.WriteLine(message);
+        ConsoleOutput.WriteErrorLine(message);
         PrintHelp();
         return 2;
     }
@@ -384,27 +384,27 @@ internal static class PolicyCommand
 
     private static void PrintHelp()
     {
-        Console.WriteLine("srm policy - inspect and edit the local download policy.");
+        ConsoleOutput.WriteHelpTitle("srm policy - inspect and edit the local download policy.");
         Console.WriteLine();
-        Console.WriteLine("Usage");
-        Console.WriteLine("  srm policy show");
-        Console.WriteLine("  srm policy block uploader <id> [--username <name>] [--types <list>] [--reason <text>]");
-        Console.WriteLine("  srm policy unblock uploader <id> [--types <list>]");
-        Console.WriteLine("  srm policy block content <type>:<id> [--reason <text>]");
-        Console.WriteLine("  srm policy unblock content <type>:<id>");
-        Console.WriteLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
-        Console.WriteLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
-        Console.WriteLine("                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]");
+        ConsoleOutput.WriteHelpSection("Usage");
+        ConsoleOutput.WriteHelpLine("  srm policy show");
+        ConsoleOutput.WriteHelpLine("  srm policy block uploader <id> [--username <name>] [--types <list>] [--reason <text>]");
+        ConsoleOutput.WriteHelpLine("  srm policy unblock uploader <id> [--types <list>]");
+        ConsoleOutput.WriteHelpLine("  srm policy block content <type>:<id> [--reason <text>]");
+        ConsoleOutput.WriteHelpLine("  srm policy unblock content <type>:<id>");
+        ConsoleOutput.WriteHelpLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
+        ConsoleOutput.WriteHelpLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
+        ConsoleOutput.WriteHelpLine("                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]");
         Console.WriteLine();
-        Console.WriteLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
-        Console.WriteLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
-        Console.WriteLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
-        Console.WriteLine("one block, and --override-policy --reason bypasses policy for a single download run.");
+        ConsoleOutput.WriteHelpLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
+        ConsoleOutput.WriteHelpLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
+        ConsoleOutput.WriteHelpLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
+        ConsoleOutput.WriteHelpLine("one block, and --override-policy --reason bypasses policy for a single download run.");
         Console.WriteLine();
-        Console.WriteLine("Examples");
-        Console.WriteLine("  srm policy show");
-        Console.WriteLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
-        Console.WriteLine("  srm policy block content map:342 --reason \"removed\"");
-        Console.WriteLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
+        ConsoleOutput.WriteHelpSection("Examples");
+        ConsoleOutput.WriteHelpLine("  srm policy show");
+        ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
+        ConsoleOutput.WriteHelpLine("  srm policy block content map:342 --reason \"removed\"");
+        ConsoleOutput.WriteHelpLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
     }
 }

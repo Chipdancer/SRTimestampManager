@@ -10,7 +10,7 @@ internal static class ContentCommand
     {
         if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
         {
-            Console.Error.WriteLine(passwordError);
+            ConsoleOutput.WriteErrorLine(passwordError);
             return 2;
         }
         args = commandArgs;
@@ -31,7 +31,15 @@ internal static class ContentCommand
             return 0;
         }
 
-        string? typeText = null;
+        List<ContentType>? requestedTypes = TryGetRequestedTypes(args);
+        if (requestedTypes is { Count: 1 } && requestedTypes[0] == ContentType.Map)
+        {
+            await SRDownloadAll.SRDownloadAll.RunAsync(RemoveTypeOptions(args));
+            return 0;
+        }
+
+        bool typeSpecified = false;
+        var contentTypes = new List<ContentType>();
         string? synthDir = null;
         bool includeUnpublished = false;
         bool bypassPolicy = false;
@@ -46,21 +54,22 @@ internal static class ContentCommand
             string arg = args[i];
             if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
             {
-                if (typeText != null || i + 1 >= args.Length)
+                if (i + 1 >= args.Length ||
+                    !TryParseContentTypes(args[++i], contentTypes))
                 {
                     invalidArguments = true;
                     break;
                 }
-                typeText = args[++i];
+                typeSpecified = true;
             }
             else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
             {
-                if (typeText != null)
+                if (!TryParseContentTypes(arg["--type=".Length..], contentTypes))
                 {
                     invalidArguments = true;
                     break;
                 }
-                typeText = arg["--type=".Length..];
+                typeSpecified = true;
             }
             else if (arg.Equals("--all", StringComparison.OrdinalIgnoreCase))
             {
@@ -71,7 +80,7 @@ internal static class ContentCommand
             {
                 if (policyError != null)
                 {
-                    Console.Error.WriteLine(policyError);
+                    ConsoleOutput.WriteErrorLine(policyError);
                     invalidArguments = true;
                     break;
                 }
@@ -104,24 +113,37 @@ internal static class ContentCommand
         }
 
         if (invalidArguments ||
-            typeText == null ||
-            !TryParseContentType(typeText, out ContentType contentType) ||
+            !typeSpecified ||
+            contentTypes.Count == 0 ||
             !DownloadPolicyArguments.IsValid(policyOptions))
         {
-            Console.Error.WriteLine("Invalid arguments.");
+            ConsoleOutput.WriteErrorLine("Invalid arguments.");
             PrintHelp();
             return 2;
         }
+        contentTypes = contentTypes.Distinct().ToList();
 
         if (synthDir != null)
         {
             synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
             {
-                Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
+                ConsoleOutput.WriteErrorLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
             FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
+        }
+
+        if (contentTypes.Contains(ContentType.Map))
+        {
+            await SRDownloadAll.SRDownloadAll.RunAsync(RemoveTypeOptions(args));
+        }
+        List<ContentType> nonMapTypes = contentTypes
+            .Where(type => type != ContentType.Map)
+            .ToList();
+        if (nonMapTypes.Count == 0)
+        {
+            return 0;
         }
 
         var logger = new SRLogHandler
@@ -136,7 +158,8 @@ internal static class ContentCommand
 
         if (dryRun)
         {
-            Console.WriteLine($"Dry run: checking {contentType} downloads without writing files.");
+            ConsoleOutput.WriteLogLine(
+                $"Dry run: checking {string.Join(", ", nonMapTypes.Select(ContentTypeName))} downloads without writing files.");
         }
 
         using var cancellation = ConsoleCancellationScope.Create();
@@ -153,39 +176,48 @@ internal static class ContentCommand
             policyOptions: policyOptions,
             database: database,
             customFileManager: customFileManager);
-        ContentDownloadResult result = await manager.DownloadAsync(
-            contentType,
-            includeUnpublished,
-            dryRun,
-            cancellation.Token,
-            bypassPolicy: bypassPolicy,
-            recheckRemoved: recheckRemoved,
-            updateExistingTimestamps: updateExistingTimestamps);
+        int exitCode = 0;
+        foreach (ContentType contentType in nonMapTypes)
+        {
+            ContentDownloadResult result = await manager.DownloadAsync(
+                contentType,
+                includeUnpublished,
+                dryRun,
+                cancellation.Token,
+                bypassPolicy: bypassPolicy,
+                recheckRemoved: recheckRemoved,
+                updateExistingTimestamps: updateExistingTimestamps);
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLogLine(
+                    $"Dry run: {Pluralize.Count(result.Found, $"{ContentTypeName(contentType)} item")}; " +
+                    $"{result.Planned} would be downloaded; {result.Skipped} unpublished skipped; " +
+                    $"{result.PolicySkipped} policy skipped.");
+            }
+            else
+            {
+                ConsoleOutput.WriteLogLine(
+                    $"Downloaded {result.Downloaded} of {result.Found} " +
+                    $"{Pluralize.Word(result.Found, $"{ContentTypeName(contentType)} item")}; " +
+                    $"{result.Failed} failed; {result.Skipped} unpublished skipped; " +
+                    $"{result.PolicySkipped} policy skipped; " +
+                    $"{Pluralize.Count(result.Refreshed, "timestamp")} refreshed.");
+            }
+            if (!result.Success)
+            {
+                exitCode = 1;
+            }
+        }
         if (!dryRun)
         {
             await database.Save();
         }
-
-        if (dryRun)
+        if (exitCode == 0 && !dryRun && nonMapTypes.Count > 0)
         {
-            Console.WriteLine(
-                $"Dry run: {Pluralize.Count(result.Found, $"{contentType} item")}; " +
-                $"{result.Planned} would be downloaded; {result.Skipped} unpublished skipped; " +
-                $"{result.PolicySkipped} policy skipped.");
+            ConsoleOutput.WriteLogLine("Downloads complete.");
+            ConsoleOutput.WriteLogLine("Return to Synth Riders and refresh custom content.");
         }
-        else
-        {
-            Console.WriteLine(
-                $"Downloaded {result.Downloaded} of {result.Found} {Pluralize.Word(result.Found, $"{contentType} item")}; " +
-                $"{result.Failed} failed; {result.Skipped} unpublished skipped; " +
-                $"{result.PolicySkipped} policy skipped; {Pluralize.Count(result.Refreshed, "timestamp")} refreshed.");
-            if (result.Downloaded > 0)
-            {
-                Console.WriteLine("Downloads complete.");
-                Console.WriteLine("Return to Synth Riders and refresh custom content.");
-            }
-        }
-        return result.Success ? 0 : 1;
+        return exitCode;
     }
 
     private static async Task<int> RunRecheckAsync(string[] args)
@@ -236,7 +268,7 @@ internal static class ContentCommand
             synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
             {
-                Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
+                ConsoleOutput.WriteErrorLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
             FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
@@ -255,14 +287,14 @@ internal static class ContentCommand
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
         bool cleared = database.ClearContentTombstone(contentType, contentId);
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             cleared
                 ? $"Cleared removed tombstone for {contentType}:{contentId}."
                 : $"No removed tombstone for {contentType}:{contentId}.");
 
         if (contentType != ContentType.Map)
         {
-            Console.WriteLine("The next download for this content type will check the item again.");
+            ConsoleOutput.WriteLogLine("The next download for this content type will check the item again.");
             await database.Save();
             return 0;
         }
@@ -278,7 +310,7 @@ internal static class ContentCommand
             cancellation.Token,
             recheckRemoved: true);
         await database.Save();
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             result.Success
                 ? $"Rechecked map {contentId}: {result.NewMapsDownloaded} downloaded."
                 : $"Recheck of map {contentId} failed; review the errors above.");
@@ -287,17 +319,17 @@ internal static class ContentCommand
 
     private static int InvalidRecheckArguments()
     {
-        Console.Error.WriteLine("Invalid arguments.");
+        ConsoleOutput.WriteErrorLine("Invalid arguments.");
         PrintRecheckHelp();
         return 2;
     }
 
     private static void PrintRecheckHelp()
     {
-        Console.WriteLine("Usage: srm content recheck <map|stage|avatar|playlist>:<id> [directory] [--verbose]");
+        ConsoleOutput.WriteHelpLine("Usage: srm content recheck <map|stage|avatar|playlist>:<id> [directory] [--verbose]");
         Console.WriteLine();
-        Console.WriteLine("Clears a confirmed-removed tombstone and checks the item again.");
-        Console.WriteLine("Maps are probed immediately; other content types are checked by the next download.");
+        ConsoleOutput.WriteHelpLine("Clears a confirmed-removed tombstone and checks the item again.");
+        ConsoleOutput.WriteHelpLine("Maps are probed immediately; other content types are checked by the next download.");
     }
 
     internal static bool IsContentRequest(string[] args) =>
@@ -305,9 +337,65 @@ internal static class ContentCommand
             arg.Equals("--type", StringComparison.OrdinalIgnoreCase) ||
             arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase));
 
+    private static List<ContentType>? TryGetRequestedTypes(string[] args)
+    {
+        var types = new List<ContentType>();
+        bool found = false;
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length || !TryParseContentTypes(args[++i], types))
+                {
+                    return null;
+                }
+                found = true;
+            }
+            else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryParseContentTypes(arg["--type=".Length..], types))
+                {
+                    return null;
+                }
+                found = true;
+            }
+        }
+        return found ? types.Distinct().ToList() : null;
+    }
+
+    internal static bool TryParseContentTypes(string value, List<ContentType> types)
+    {
+        string[] tokens = value.Split(
+            new[] { ',', ';' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (tokens.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (string token in tokens)
+        {
+            if (!TryParseContentType(token, out ContentType contentType))
+            {
+                return false;
+            }
+            if (!types.Contains(contentType))
+            {
+                types.Add(contentType);
+            }
+        }
+        return true;
+    }
+
     private static bool TryParseContentType(string value, out ContentType contentType)
     {
         string normalized = value.Trim().TrimEnd('s').ToLowerInvariant();
+        if (normalized is "beatmap" or "map")
+        {
+            contentType = ContentType.Map;
+            return true;
+        }
         if (normalized == "stage")
         {
             contentType = ContentType.Stage;
@@ -327,40 +415,67 @@ internal static class ContentCommand
         return false;
     }
 
+    private static string ContentTypeName(ContentType contentType) =>
+        contentType.ToString().ToLowerInvariant();
+
+    private static string[] RemoveTypeOptions(string[] args)
+    {
+        var result = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
+            {
+                i++;
+                continue;
+            }
+            if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            result.Add(arg);
+        }
+        return result.ToArray();
+    }
+
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
     private static void PrintHelp()
     {
-        Console.WriteLine("srm download - download Synth Riders stages, avatars, and playlists.");
+        ConsoleOutput.WriteHelpTitle("srm download - download Synth Riders beatmaps, stages, avatars, and playlists.");
         Console.WriteLine();
-        Console.WriteLine("Usage");
-        Console.WriteLine("  srm download --type <stage|avatar|playlist> [options] [directory]");
-        Console.WriteLine("  srm download --type <stage|avatar|playlist> --help");
+        ConsoleOutput.WriteHelpSection("Usage");
+        ConsoleOutput.WriteHelpLine("  srm download [directory] [options]");
+        ConsoleOutput.WriteHelpLine("  srm download --type <beatmap|stage|avatar|playlist>[,...] [options] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm download --type <beatmap|stage|avatar|playlist>[,...] --help");
         Console.WriteLine();
-        Console.WriteLine("Options");
-        Console.WriteLine("  --all");
-        Console.WriteLine("      Include unpublished items and bypass policy. The default downloads published items only.");
-        Console.WriteLine("  --dry-run");
-        Console.WriteLine("      List what would be downloaded without writing files.");
-        Console.WriteLine("  --allow-uploader <id> [--types <list>], --allow-content <type>:<id>");
-        Console.WriteLine("      Allow one blocked uploader or content item for this run.");
-        Console.WriteLine("  --override-policy --reason \"text\"");
-        Console.WriteLine("      Bypass policy for this run and record why.");
-        Console.WriteLine("  --recheck-removed");
-        Console.WriteLine("      Check items that were previously confirmed removed.");
-        Console.WriteLine("  --refresh-timestamps");
-        Console.WriteLine("      Refresh filesystem and SynthDB timestamps for installed content.");
-        Console.WriteLine("  --verbose");
-        Console.WriteLine("      Show request and file details.");
-        Console.WriteLine("  --synth-password <value> | --synth-password-file <path>");
-        Console.WriteLine("      Read encrypted .synth metadata with a runtime-only password. Use one option.");
-        Console.WriteLine("  [directory]");
-        Console.WriteLine("      SynthRidersUC content root. Defaults to the detected installation.");
+        ConsoleOutput.WriteHelpLine("  Without --type, srm downloads beatmaps. --type accepts comma-separated");
+        ConsoleOutput.WriteHelpLine("  values and may be repeated.");
         Console.WriteLine();
-        Console.WriteLine("Content goes to CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
-        Console.WriteLine("Downloads are staged in a partial file and moved into place only after they complete.");
-        Console.WriteLine("Use 'srm content recheck <type>:<id>' to clear a tombstone without downloading.");
+        ConsoleOutput.WriteHelpSection("Options");
+        ConsoleOutput.WriteHelpLine("  --all");
+        ConsoleOutput.WriteHelpLine("      Include unpublished items and bypass policy. The default downloads published items only.");
+        ConsoleOutput.WriteHelpLine("  --dry-run");
+        ConsoleOutput.WriteHelpLine("      List what would be downloaded without writing files.");
+        ConsoleOutput.WriteHelpLine("  --allow-uploader <id> [--types <list>], --allow-content <type>:<id>");
+        ConsoleOutput.WriteHelpLine("      Allow one blocked uploader or content item for this run.");
+        ConsoleOutput.WriteHelpLine("  --override-policy --reason \"text\"");
+        ConsoleOutput.WriteHelpLine("      Bypass policy for this run and record why.");
+        ConsoleOutput.WriteHelpLine("  --recheck-removed");
+        ConsoleOutput.WriteHelpLine("      Check items that were previously confirmed removed.");
+        ConsoleOutput.WriteHelpLine("  --refresh-timestamps");
+        ConsoleOutput.WriteHelpLine("      Refresh filesystem and SynthDB timestamps for installed content.");
+        ConsoleOutput.WriteHelpLine("  --verbose");
+        ConsoleOutput.WriteHelpLine("      Show request and file details.");
+        ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
+        ConsoleOutput.WriteHelpLine("      Read encrypted .synth metadata with a runtime-only password. Use one option.");
+        ConsoleOutput.WriteHelpLine("  [directory]");
+        ConsoleOutput.WriteHelpLine("      SynthRidersUC content root. Defaults to the detected installation.");
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpLine("Content goes to CustomSongs, CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
+        ConsoleOutput.WriteHelpLine("Downloads are staged in a partial file and moved into place only after they complete.");
+        ConsoleOutput.WriteHelpLine("Use 'srm content recheck <type>:<id>' to clear a tombstone without downloading.");
     }
 }

@@ -185,13 +185,13 @@ internal static class CdnCommand
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"Invalid output path: {e.Message}");
+            ConsoleOutput.WriteErrorLine($"Invalid output path: {e.Message}");
             return 2;
         }
 
         if (File.Exists(fullOutput))
         {
-            Console.Error.WriteLine($"Output path is a file: {fullOutput}");
+            ConsoleOutput.WriteErrorLine($"Output path is a file: {fullOutput}");
             return 2;
         }
 
@@ -225,12 +225,12 @@ internal static class CdnCommand
             }
             catch (OperationCanceledException)
             {
-                Console.Error.WriteLine("CDN mirror cancelled.");
+                ConsoleOutput.WriteErrorLine("CDN mirror cancelled.");
                 return 1;
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine($"CDN mirror failed: {e.Message}");
+                ConsoleOutput.WriteErrorLine($"CDN mirror failed: {e.Message}");
                 return 1;
             }
 
@@ -268,12 +268,12 @@ internal static class CdnCommand
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("CDN mirror cancelled.");
+            ConsoleOutput.WriteErrorLine("CDN mirror cancelled.");
             return 1;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"CDN mirror failed: {e.Message}");
+            ConsoleOutput.WriteErrorLine($"CDN mirror failed: {e.Message}");
             return 1;
         }
     }
@@ -301,7 +301,7 @@ internal static class CdnCommand
         string customSongsRoot = FileUtils.CustomSongsPath;
         if (File.Exists(customSongsRoot))
         {
-            Console.Error.WriteLine($"CustomSongs path is a file: {customSongsRoot}");
+            ConsoleOutput.WriteErrorLine($"CustomSongs path is a file: {customSongsRoot}");
             return 2;
         }
 
@@ -351,7 +351,7 @@ internal static class CdnCommand
                     ConsoleColor.Yellow);
                 if (result.FilesIgnored > 0)
                 {
-                    Console.WriteLine(
+                    ConsoleOutput.WriteLogLine(
                         $"Ignored {Pluralize.Count(result.FilesIgnored, "existing file")} whose size or ETag " +
                         "does not match the CDN.");
                 }
@@ -360,17 +360,17 @@ internal static class CdnCommand
                 {
                     if (result.RemovedMapIds is { Count: > 0 })
                     {
-                        Console.WriteLine(
+                        ConsoleOutput.WriteLogLine(
                             $"Confirmed missing map IDs ({result.RemovedMapIds.Count:N0}): " +
                             string.Join(", ", result.RemovedMapIds));
                     }
 
                     if (result.MissingFiles is { Count: > 0 })
                     {
-                        Console.WriteLine($"Missing files ({result.MissingFiles.Count:N0}):");
+                        ConsoleOutput.WriteLogLine($"Missing files ({result.MissingFiles.Count:N0}):");
                         foreach (string file in result.MissingFiles)
                         {
-                            Console.WriteLine($"  {file}");
+                            ConsoleOutput.WriteLogLine($"  {file}");
                         }
                     }
                 }
@@ -386,7 +386,7 @@ internal static class CdnCommand
             }
             else
             {
-                Console.Error.WriteLine(
+                ConsoleOutput.WriteErrorLine(
                     $"CDN install incomplete: {result.Downloaded:N0} downloaded, " +
                     $"{result.FilesReused:N0} reused, {result.FilesMoved:N0} moved, " +
                     $"{result.FilesCopied:N0} copied, {result.Failed:N0} failed, " +
@@ -397,12 +397,12 @@ internal static class CdnCommand
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("CDN install cancelled.");
+            ConsoleOutput.WriteErrorLine("CDN install cancelled.");
             return 1;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"CDN install failed: {e.Message}");
+            ConsoleOutput.WriteErrorLine($"CDN install failed: {e.Message}");
             return 1;
         }
     }
@@ -431,7 +431,7 @@ internal static class CdnCommand
         string targetDirectory = FileUtils.CustomStagesPath;
         if (File.Exists(targetDirectory))
         {
-            Console.Error.WriteLine($"CustomStages path is a file: {targetDirectory}");
+            ConsoleOutput.WriteErrorLine($"CustomStages path is a file: {targetDirectory}");
             return 2;
         }
 
@@ -480,7 +480,7 @@ internal static class CdnCommand
             }
             else
             {
-                Console.Error.WriteLine(
+                ConsoleOutput.WriteErrorLine(
                     $"CDN stage install incomplete: {result.Downloaded:N0} downloaded, " +
                     $"{result.Skipped:N0} skipped, {result.Failed:N0} failed, " +
                     $"{Pluralize.Count(result.Unknown, "unresolved stage")}. Review the errors above.");
@@ -490,12 +490,12 @@ internal static class CdnCommand
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("CDN stage install cancelled.");
+            ConsoleOutput.WriteErrorLine("CDN stage install cancelled.");
             return 1;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"CDN stage install failed: {e.Message}");
+            ConsoleOutput.WriteErrorLine($"CDN stage install failed: {e.Message}");
             return 1;
         }
     }
@@ -525,7 +525,7 @@ internal static class CdnCommand
         };
         if (File.Exists(targetDirectory))
         {
-            Console.Error.WriteLine($"Content path is a file: {targetDirectory}");
+            ConsoleOutput.WriteErrorLine($"Content path is a file: {targetDirectory}");
             return 2;
         }
 
@@ -566,7 +566,7 @@ internal static class CdnCommand
             }
             else
             {
-                Console.Error.WriteLine(
+                ConsoleOutput.WriteErrorLine(
                     $"CDN {contentType.ToString().ToLowerInvariant()} install incomplete: " +
                     $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped, " +
                     $"{result.Failed:N0} failed. Review the errors above.");
@@ -576,12 +576,12 @@ internal static class CdnCommand
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("CDN content install cancelled.");
+            ConsoleOutput.WriteErrorLine("CDN content install cancelled.");
             return 1;
         }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"CDN content install failed: {e.Message}");
+            ConsoleOutput.WriteErrorLine($"CDN content install failed: {e.Message}");
             return 1;
         }
     }
@@ -612,7 +612,7 @@ internal static class CdnCommand
         }
         else
         {
-            Console.Error.WriteLine(
+            ConsoleOutput.WriteErrorLine(
                 $"CDN {label} mirror incomplete: {result.Downloaded:N0} downloaded, " +
                 $"{result.Skipped:N0} skipped, {result.Failed:N0} failed. Review the errors above.");
         }
@@ -652,7 +652,7 @@ internal static class CdnCommand
 
     private static int InvalidArguments()
     {
-        Console.Error.WriteLine("Invalid arguments.");
+        ConsoleOutput.WriteErrorLine("Invalid arguments.");
         PrintHelp();
         return 2;
     }
@@ -664,42 +664,42 @@ internal static class CdnCommand
             ConsoleColor.Cyan);
         Console.WriteLine();
         ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
-        Console.WriteLine("  srm cdn install [directory] [--type <type>] [options]");
-        Console.WriteLine("  srm cdn mirror <directory> [--type <type>] [options]");
-        Console.WriteLine("  srm cdn --help | -h");
+        ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn --help | -h");
         Console.WriteLine();
-        Console.WriteLine("Modes");
-        Console.WriteLine("  install   Place content in the live library and apply timestamps.");
-        Console.WriteLine("            [directory] is an optional SynthRidersUC root.");
-        Console.WriteLine("  mirror    Copy the bucket layout to <directory>/<prefix>/<id>/<filename>.");
-        Console.WriteLine("            The target directory is required.");
+        ConsoleOutput.WriteHelpLine("Modes");
+        ConsoleOutput.WriteHelpLine("  install   Place content in the live library and apply timestamps.");
+        ConsoleOutput.WriteHelpLine("            [directory] is an optional SynthRidersUC root.");
+        ConsoleOutput.WriteHelpLine("  mirror    Copy the bucket layout to <directory>/<prefix>/<id>/<filename>.");
+        ConsoleOutput.WriteHelpLine("            The target directory is required.");
         Console.WriteLine();
         ConsoleOutput.WriteLine("Content types", ConsoleColor.Yellow);
-        Console.WriteLine("  --type maps|stages|avatars|playlists   Default: maps.");
-        Console.WriteLine("  Maps and stages are read from the CDN object listing.");
-        Console.WriteLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
+        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists   Default: maps.");
+        ConsoleOutput.WriteHelpLine("  Maps and stages are read from the CDN object listing.");
+        ConsoleOutput.WriteHelpLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
         Console.WriteLine();
         ConsoleOutput.WriteLine("Selection", ConsoleColor.Yellow);
-        Console.WriteLine("  --all-versions             Keep every stored version for each ID.");
-        Console.WriteLine("  --include-drafts           Include draft items.");
-        Console.WriteLine("  --include-unpublished      Include unpublished items.");
-        Console.WriteLine("  --ids <start>[-<end>]      Include content IDs in an explicit range.");
-        Console.WriteLine("  Default: highest version per ID; stages keep every platform variant.");
+        ConsoleOutput.WriteHelpLine("  --all-versions             Keep every stored version for each ID.");
+        ConsoleOutput.WriteHelpLine("  --include-drafts           Include draft items.");
+        ConsoleOutput.WriteHelpLine("  --include-unpublished      Include unpublished items.");
+        ConsoleOutput.WriteHelpLine("  --ids <start>[-<end>]      Include content IDs in an explicit range.");
+        ConsoleOutput.WriteHelpLine("  Default: highest version per ID; stages keep every platform variant.");
         Console.WriteLine();
         ConsoleOutput.WriteLine("Options", ConsoleColor.Yellow);
-        Console.WriteLine("  --dry-run                  Report the plan without writing files.");
-        Console.WriteLine("  --overwrite                Download files even when a matching file exists.");
-        Console.WriteLine("  --verify-etag              Verify single-part ETags (MD5) after download.");
-        Console.WriteLine("  --max-concurrent <1-16>    Parallel downloads. Default: 4.");
-        Console.WriteLine("  --timeout <10-3600>        Per-request timeout in seconds. Default: 120.");
-        Console.WriteLine("  --verbose                  Show listing pages and skipped files.");
+        ConsoleOutput.WriteHelpLine("  --dry-run                  Report the plan without writing files.");
+        ConsoleOutput.WriteHelpLine("  --overwrite                Download files even when a matching file exists.");
+        ConsoleOutput.WriteHelpLine("  --verify-etag              Verify single-part ETags (MD5) after download.");
+        ConsoleOutput.WriteHelpLine("  --max-concurrent <1-16>    Parallel downloads. Default: 4.");
+        ConsoleOutput.WriteHelpLine("  --timeout <10-3600>        Per-request timeout in seconds. Default: 120.");
+        ConsoleOutput.WriteHelpLine("  --verbose                  Show listing pages and skipped files.");
         Console.WriteLine();
-        Console.WriteLine("Examples");
-        Console.WriteLine("  srm cdn install --dry-run");
-        Console.WriteLine("  srm cdn install --type stages --dry-run");
-        Console.WriteLine("  srm cdn install --type avatars");
-        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
-        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
-        Console.WriteLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
+        ConsoleOutput.WriteHelpSection("Examples");
+        ConsoleOutput.WriteHelpLine("  srm cdn install --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn install --type stages --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn install --type avatars");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
     }
 }

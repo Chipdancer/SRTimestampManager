@@ -1632,6 +1632,68 @@ namespace SRCustomLib
             map.Timestamp?.DesiredTimestampUtc ??
             (File.Exists(map.FilePath) ? File.GetLastWriteTimeUtc(map.FilePath) : null);
 
+        public async Task<int> ArchiveDraftsWithPublishedVersions(
+            CancellationToken cancellationToken = default)
+        {
+            MapAvailabilityReport report = MapAvailabilityReport.Scan(
+                FileUtils.CustomSongsPath,
+                customFileManager.db);
+            int movedCount = 0;
+            foreach (MapAvailabilityEntry draft in report.DraftsWithPublishedVersion)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (draft.SiteId is not > 0)
+                {
+                    continue;
+                }
+
+                MapZMetadata? published = customFileManager.db.GetLocalMapsByIdCopy(draft.SiteId.Value)
+                    .Where(map =>
+                        !map.IsArchived &&
+                        !MapVersionHelper.IsArchivePath(map.FilePath) &&
+                        !IsDraftFileName(map.FilePath) &&
+                        File.Exists(map.FilePath))
+                    .OrderByDescending(map => File.GetLastWriteTimeUtc(map.FilePath))
+                    .FirstOrDefault();
+                if (published == null)
+                {
+                    continue;
+                }
+
+                DateTime draftTimestamp = File.GetLastWriteTimeUtc(draft.FilePath);
+                DateTime publishedTimestamp = File.GetLastWriteTimeUtc(published.FilePath);
+                if (draftTimestamp > publishedTimestamp)
+                {
+                    logger.DebugLog(
+                        $"Keeping newer draft {PathDisplay.Relative(draft.FilePath)} " +
+                        $"beside published version {PathDisplay.Relative(published.FilePath)}.");
+                    continue;
+                }
+
+                if (customFileManager.DryRun)
+                {
+                    logger.DebugLog(
+                        $"Dry run: would move draft {PathDisplay.Relative(draft.FilePath)} " +
+                        $"to {ArchiveFolders.OldDrafts}.");
+                    movedCount++;
+                    continue;
+                }
+
+                if (MoveFileToArchive(draft.FilePath, ArchiveFolders.OldDrafts))
+                {
+                    movedCount++;
+                }
+            }
+
+            if (movedCount > 0 && !customFileManager.DryRun &&
+                !await customFileManager.db.Save(true))
+            {
+                logger.ErrorLog("Failed to save database after archiving drafts");
+            }
+            logger.DebugLog($"Draft archive pass complete: {Pluralize.Count(movedCount, "file")} moved.");
+            return movedCount;
+        }
+
         public async Task ArchiveSupersededInstalledVersions(IEnumerable<MapItem> apiMaps)
         {
             bool databaseChanged = false;

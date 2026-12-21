@@ -12,7 +12,7 @@ internal static class ReportCommand
     {
         if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
         {
-            Console.Error.WriteLine(passwordError);
+            ConsoleOutput.WriteErrorLine(passwordError);
             return 2;
         }
         args = commandArgs;
@@ -42,7 +42,7 @@ internal static class ReportCommand
         if (args.Length != 1 ||
             !DownloadPolicy.TryParseContentKey(args[0], out ContentType type, out int id))
         {
-            Console.Error.WriteLine("Report needs one content key such as map:342.");
+            ConsoleOutput.WriteErrorLine("Report needs one content key such as map:342.");
             return 2;
         }
 
@@ -54,11 +54,11 @@ internal static class ReportCommand
         await database.LoadExisting();
 
         string contentKey = DownloadPolicy.FormatContentKey(type, id);
-        Console.WriteLine(contentKey);
+        ConsoleOutput.WriteLogLine(contentKey);
         ContentTombstone? tombstone = database.GetContentTombstone(type, id);
         if (tombstone != null)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"  removed:     {tombstone.RemovedAtUtc:yyyy-MM-dd HH:mm:ss} UTC " +
                 $"({(tombstone.DoNotCheck ? "do not check" : "recheck allowed")})");
         }
@@ -69,38 +69,38 @@ internal static class ReportCommand
         List<VoteHistoryBucket> history = database.GetVoteHistoryCopy(contentKey);
         if (identities.Count == 0)
         {
-            Console.WriteLine("  no cached vote history");
+            ConsoleOutput.WriteLogLine("  no cached vote history");
             return 0;
         }
 
         VoteIdentity current = identities.FirstOrDefault(entry => entry.IsCurrent) ??
             identities[0];
-        Console.WriteLine($"  site version: {current.SiteVersion}");
+        ConsoleOutput.WriteLogLine($"  site version: {current.SiteVersion}");
         if (!string.IsNullOrWhiteSpace(current.SiteHash))
         {
-            Console.WriteLine($"  site hash:    {current.SiteHash}");
+            ConsoleOutput.WriteLogLine($"  site hash:    {current.SiteHash}");
         }
 
         VoteHistoryBucket? latest = history.LastOrDefault(entry =>
             entry.VoteIdentityId == current.VoteIdentityId);
         if (latest != null)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"  votes: {latest.UpvoteCount} up / {latest.DownvoteCount} down " +
                 $"(diff {latest.VoteDiff}, downloads {latest.DownloadCount})");
         }
         if (history.Count > 0)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"  history: {history[0].BucketStartUtc:yyyy-MM-dd} through " +
                 $"{history[^1].BucketStartUtc:yyyy-MM-dd}");
-            Console.WriteLine("  buckets:");
+            ConsoleOutput.WriteLogLine("  buckets:");
             foreach (VoteHistoryBucket bucket in history)
             {
                 string rating = bucket.Rating.HasValue
                     ? $" rating {bucket.Rating.Value:0.##}"
                     : "";
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"    {bucket.BucketStartUtc:yyyy-MM-dd}  " +
                     $"up {bucket.UpvoteCount}  down {bucket.DownvoteCount}  " +
                     $"diff {bucket.VoteDiff}  downloads {bucket.DownloadCount}{rating}");
@@ -115,11 +115,11 @@ internal static class ReportCommand
         {
             foreach (MapZMetadata map in database.GetLocalMapsByIdCopy(id))
             {
-                Console.WriteLine($"  file:         {Path.GetFileName(map.FilePath)}");
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine($"  file:         {Path.GetFileName(map.FilePath)}");
+                ConsoleOutput.WriteLogLine(
                     $"  file version: v{MapVersionHelper.GetVersionNumber(map.FilePath)}");
                 ArchiveDestination destination = GetArchiveDestination(map);
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"  archive:      folder={MapVersionHelper.GetArchiveFolder(map.FilePath)} " +
                     $"destination={destination.Folder} moveOnly={destination.MoveOnly}");
                 WriteTimestampState(map.Timestamp);
@@ -132,7 +132,7 @@ internal static class ReportCommand
 
         foreach (ContentFileRecord file in database.GetContentFilesCopy(type, id))
         {
-            Console.WriteLine($"  file:         {Path.GetFileName(file.FilePath)}");
+            ConsoleOutput.WriteLogLine($"  file:         {Path.GetFileName(file.FilePath)}");
             WriteTimestampState(file.Timestamp);
         }
     }
@@ -175,8 +175,8 @@ internal static class ReportCommand
             return;
         }
 
-        Console.WriteLine($"  marker:       {string.Join(" ", markers)}");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine($"  marker:       {string.Join(" ", markers)}");
+        ConsoleOutput.WriteLogLine(
             "  marker key:   Z=published U=unpublished R=removed D=draft " +
             "A=automapper BS=Beat Saber Convert");
     }
@@ -204,13 +204,13 @@ internal static class ReportCommand
                 encrypted
                     .Select(entry => entry.EncryptionMethod ?? "unknown")
                     .Distinct(StringComparer.OrdinalIgnoreCase));
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"  archive enc:  entries={encrypted.Count} methods={methods} " +
                 $"password={archive.PasswordSupplied}");
         }
         catch (Exception e) when (e is IOException || e is InvalidDataException)
         {
-            Console.WriteLine($"  archive enc:  unreadable ({e.GetType().Name})");
+            ConsoleOutput.WriteLogLine($"  archive enc:  unreadable ({e.GetType().Name})");
         }
     }
 
@@ -225,17 +225,17 @@ internal static class ReportCommand
             return;
         }
 
-        Console.WriteLine("  version history:");
+        ConsoleOutput.WriteLogLine("  version history:");
         foreach (MapVersionRecord version in versions)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"    {Path.GetFileName(version.FileName)}  {version.FolderState} " +
                 $"active={version.IsActive} v{version.VersionNumber} " +
                 $"first={version.FirstSeenAtUtc:yyyy-MM-dd} last={version.LastSeenAtUtc:yyyy-MM-dd}");
             foreach (MapVersionEvent entry in database.GetMapVersionHistory(version.VersionId)
                          .OrderBy(entry => entry.ChangedAtUtc))
             {
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"      {entry.ChangedAtUtc:yyyy-MM-dd HH:mm} {entry.FromState} -> {entry.ToState}" +
                     (string.IsNullOrWhiteSpace(entry.Reason) ? "" : $" ({entry.Reason})"));
             }
@@ -246,24 +246,24 @@ internal static class ReportCommand
     {
         if (timestamp == null)
         {
-            Console.WriteLine("  timestamp:    none recorded");
+            ConsoleOutput.WriteLogLine("  timestamp:    none recorded");
             return;
         }
 
         string desired = timestamp.DesiredTimestampUtc.HasValue
             ? $"{timestamp.DesiredTimestampUtc.Value:yyyy-MM-dd HH:mm:ss} UTC"
             : "unknown";
-        Console.WriteLine($"  timestamp:    {desired} ({timestamp.DesiredTimestampSource})");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine($"  timestamp:    {desired} ({timestamp.DesiredTimestampSource})");
+        ConsoleOutput.WriteLogLine(
             $"  site times:   published={FormatTimestamp(timestamp.SitePublishedAtUtc)} " +
             $"updated={FormatTimestamp(timestamp.SiteUpdatedAtUtc)} " +
             $"created={FormatTimestamp(timestamp.SiteCreatedAtUtc)} " +
             $"uploaded={FormatTimestamp(timestamp.SiteUploadedAtUtc)}");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"  publication:  unknown={timestamp.PublicationStatusUnknown}");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"  cdn:          last-modified={FormatTimestamp(timestamp.CdnLastModifiedUtc)}");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"  archive:      present={timestamp.ArchiveMetadataPresent} " +
             $"encrypted={timestamp.ArchiveMetadataEncrypted} " +
             $"metadata={FormatTimestamp(timestamp.ArchiveMetadataTimestampUtc)} " +
@@ -271,11 +271,11 @@ internal static class ReportCommand
             $"api-match={FormatMatch(timestamp.ArchiveMetadataMatchesApiUploadedAt)} " +
             $"delta={FormatDelta(timestamp.ArchiveMetadataDeltaSeconds)} " +
             $"field={timestamp.ArchiveMetadataField ?? "-"}");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"  fallback:     {FormatTimestamp(timestamp.ArchiveFallbackTimestampUtc)} " +
             $"source={timestamp.ArchiveFallbackSource ?? "-"} " +
             $"entry={timestamp.ArchiveFallbackEntry ?? "-"}");
-        Console.WriteLine(
+        ConsoleOutput.WriteLogLine(
             $"  filesystem:   {FormatTimestamp(timestamp.FilesystemTimestampUtc)} " +
             $"synthdb={FormatTimestamp(timestamp.SynthDbTimestampUtc)} " +
             $"table={timestamp.SynthDbTable ?? "-"} " +
@@ -327,7 +327,7 @@ internal static class ReportCommand
                 if (onlyValue == null ||
                     !TryParseCategories(onlyValue, out HashSet<AvailabilityCategory> categories))
                 {
-                    Console.Error.WriteLine(
+                    ConsoleOutput.WriteErrorLine(
                         onlyValue == null
                             ? $"Missing value for {arg}."
                             : $"Unknown availability category in '{onlyValue}'.");
@@ -351,7 +351,7 @@ internal static class ReportCommand
             }
             if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
             {
-                Console.Error.WriteLine("Invalid arguments.");
+                ConsoleOutput.WriteErrorLine("Invalid arguments.");
                 PrintSummaryHelp();
                 return 2;
             }
@@ -363,7 +363,7 @@ internal static class ReportCommand
             string resolvedSynthDir = ContentRootResolver.Resolve(synthDir);
             if (!Directory.Exists(resolvedSynthDir))
             {
-                Console.Error.WriteLine($"Directory '{synthDir}' doesn't exist.");
+                ConsoleOutput.WriteErrorLine($"Directory '{synthDir}' doesn't exist.");
                 return 2;
             }
             FileUtils.OverrideSynthCustomContentDir = resolvedSynthDir;
@@ -416,10 +416,10 @@ internal static class ReportCommand
             }
             if (changed && !await database.Save())
             {
-                Console.Error.WriteLine("Failed to save refreshed availability cache.");
+                ConsoleOutput.WriteErrorLine("Failed to save refreshed availability cache.");
                 return 1;
             }
-            Console.WriteLine($"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}.");
+            ConsoleOutput.WriteLogLine($"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}.");
             Console.WriteLine();
         }
 
@@ -430,20 +430,22 @@ internal static class ReportCommand
         }
         catch (DirectoryNotFoundException)
         {
-            Console.Error.WriteLine(
+            ConsoleOutput.WriteErrorLine(
                 $"Custom songs directory not found: {FileUtils.CustomSongsPath}");
             return 1;
         }
 
-        Console.WriteLine($"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
+        ConsoleOutput.WriteLogLine($"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
         Console.WriteLine();
         if (selectedCategories.Count == 0)
         {
-            Console.WriteLine("No availability categories selected.");
+            ConsoleOutput.WriteLogLine("No availability categories selected.");
             return 0;
         }
 
-        Console.WriteLine($"Content root: {FileUtils.SynthCustomContentDir}");
+        ConsoleOutput.WriteLogLine($"Content root: {FileUtils.SynthCustomContentDir}");
+        string songsFolder = Path.TrimEndingDirectorySeparator(FileUtils.CustomSongsPath);
+        string songsFolderLabel = Path.GetFileName(songsFolder) + Path.DirectorySeparatorChar;
         Console.WriteLine();
         foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
         {
@@ -457,8 +459,8 @@ internal static class ReportCommand
                 .ThenBy(entry => entry.SiteId ?? int.MaxValue)
                 .ThenBy(entry => entry.FileName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            Console.WriteLine($"{definition.Heading}: {entries.Count}");
-            WriteAvailabilityEntries(entries);
+            ConsoleOutput.WriteLogLine($"{definition.Heading}: {entries.Count} ({songsFolderLabel})");
+            WriteAvailabilityEntries(entries, songsFolder);
             Console.WriteLine();
         }
         return 0;
@@ -605,11 +607,13 @@ internal static class ReportCommand
         public string[] Names { get; } = new[] { Key }.Concat(Aliases).ToArray();
     }
 
-    private static void WriteAvailabilityEntries(List<MapAvailabilityEntry> entries)
+    private static void WriteAvailabilityEntries(
+        List<MapAvailabilityEntry> entries,
+        string songsFolder)
     {
         if (entries.Count == 0)
         {
-            Console.WriteLine("  none");
+            ConsoleOutput.WriteLogLine("  none");
             return;
         }
 
@@ -625,8 +629,19 @@ internal static class ReportCommand
                       ? ""
                       : $" ({entry.ReplacementFileName})")
                 : "";
-            Console.WriteLine($"  {prefix}{PathDisplay.Relative(entry.FilePath)}{replacement}");
+            ConsoleOutput.WriteLogLine(
+                $"  {prefix}{FormatSummaryPath(entry.FilePath, songsFolder)}{replacement}");
         }
+    }
+
+    private static string FormatSummaryPath(string filePath, string songsFolder)
+    {
+        string relative = Path.GetRelativePath(
+            songsFolder,
+            Path.GetFullPath(filePath));
+        return relative.StartsWith("..", StringComparison.Ordinal)
+            ? PathDisplay.Relative(filePath)
+            : relative;
     }
 
     private static bool FileNameContainsId(string fileName, int id)
@@ -664,7 +679,7 @@ internal static class ReportCommand
             }
             else if (arg.StartsWith("-", StringComparison.Ordinal) || selector != null)
             {
-                Console.Error.WriteLine("Invalid arguments.");
+                ConsoleOutput.WriteErrorLine("Invalid arguments.");
                 PrintMapperHelp();
                 return 2;
             }
@@ -681,10 +696,10 @@ internal static class ReportCommand
                 mapperSource);
             if (refreshed < 0)
             {
-                Console.Error.WriteLine("Failed to refresh the mapper cache.");
+                ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
                 return 1;
             }
-            Console.WriteLine($"Refreshed {Pluralize.Count(refreshed, "mapper record")}.");
+            ConsoleOutput.WriteLogLine($"Refreshed {Pluralize.Count(refreshed, "mapper record")}.");
             if (selector == null)
             {
                 return 0;
@@ -696,10 +711,10 @@ internal static class ReportCommand
             List<MapperSnapshot> snapshots = database.GetMapperSnapshotsCopy();
             if (snapshots.Count == 0)
             {
-                Console.WriteLine("No cached mapper history.");
+                ConsoleOutput.WriteLogLine("No cached mapper history.");
                 return 0;
             }
-            Console.WriteLine("Cached mappers");
+            ConsoleOutput.WriteLogLine("Cached mappers");
             foreach (MapperSnapshot snapshot in snapshots)
             {
                 string flags = snapshot.IsCurated ? "star" : "";
@@ -707,7 +722,7 @@ internal static class ReportCommand
                 {
                     flags = flags.Length == 0 ? "hot" : flags + ", hot";
                 }
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"  {snapshot.Username ?? "unknown"} (user {snapshot.UserId})  " +
                     $"beatmaps {snapshot.BeatmapCount}  rating " +
                     $"{(snapshot.Rating.HasValue ? snapshot.Rating.Value.ToString("0.##") : "?")}  " +
@@ -721,29 +736,29 @@ internal static class ReportCommand
             : database.GetMapperSnapshotByUsername(selector);
         if (current == null)
         {
-            Console.WriteLine($"No cached mapper history for {selector}.");
+            ConsoleOutput.WriteLogLine($"No cached mapper history for {selector}.");
             return 0;
         }
 
-        Console.WriteLine($"{current.Username ?? "unknown"} (user {current.UserId})");
-        Console.WriteLine($"  mapper id:  {current.MapperId}");
-        Console.WriteLine($"  beatmaps:   {current.BeatmapCount}");
-        Console.WriteLine($"  rating:     {(current.Rating.HasValue ? current.Rating.Value.ToString("0.##") : "?")}");
-        Console.WriteLine($"  score:      {current.Score ?? "?"}");
-        Console.WriteLine($"  votes:      {current.UpvoteCount} up / {current.DownvoteCount} down (diff {current.VoteDiff})");
-        Console.WriteLine($"  downloads:  {current.DownloadCount}");
-        Console.WriteLine($"  star:       {(current.IsCurated ? "yes" : "no")}");
-        Console.WriteLine($"  hot:        {(current.IsHot ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"{current.Username ?? "unknown"} (user {current.UserId})");
+        ConsoleOutput.WriteLogLine($"  mapper id:  {current.MapperId}");
+        ConsoleOutput.WriteLogLine($"  beatmaps:   {current.BeatmapCount}");
+        ConsoleOutput.WriteLogLine($"  rating:     {(current.Rating.HasValue ? current.Rating.Value.ToString("0.##") : "?")}");
+        ConsoleOutput.WriteLogLine($"  score:      {current.Score ?? "?"}");
+        ConsoleOutput.WriteLogLine($"  votes:      {current.UpvoteCount} up / {current.DownvoteCount} down (diff {current.VoteDiff})");
+        ConsoleOutput.WriteLogLine($"  downloads:  {current.DownloadCount}");
+        ConsoleOutput.WriteLogLine($"  star:       {(current.IsCurated ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"  hot:        {(current.IsHot ? "yes" : "no")}");
         List<MapperSnapshot> history = database.GetMapperHistoryCopy(current.UserId);
         if (history.Count > 0)
         {
-            Console.WriteLine(
+            ConsoleOutput.WriteLogLine(
                 $"  history:    {history[0].BucketStartUtc:yyyy-MM-dd} through " +
                 $"{history[^1].BucketStartUtc:yyyy-MM-dd}");
-            Console.WriteLine("  buckets:");
+            ConsoleOutput.WriteLogLine("  buckets:");
             foreach (MapperSnapshot bucket in history)
             {
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"    {bucket.BucketStartUtc:yyyy-MM-dd}  beatmaps {bucket.BeatmapCount}  " +
                     $"rating {(bucket.Rating.HasValue ? bucket.Rating.Value.ToString("0.##") : "?")}  " +
                     $"star {(bucket.IsCurated ? "yes" : "no")}  hot {(bucket.IsHot ? "yes" : "no")}");
@@ -760,11 +775,11 @@ internal static class ReportCommand
         if (type == ContentType.Map)
         {
             List<MapZMetadata> maps = database.GetLocalMapsByIdCopy(id);
-            Console.WriteLine($"  content root: {FileUtils.SynthCustomContentDir}");
-            Console.WriteLine("  local files:");
+            ConsoleOutput.WriteLogLine($"  content root: {FileUtils.SynthCustomContentDir}");
+            ConsoleOutput.WriteLogLine("  local files:");
             if (maps.Count == 0)
             {
-                Console.WriteLine("    none");
+                ConsoleOutput.WriteLogLine("    none");
                 return;
             }
 
@@ -772,18 +787,18 @@ internal static class ReportCommand
             {
                 string status = File.Exists(maps[index].FilePath) ? "installed" : "missing";
                 string primary = index == 0 ? "primary" : "       ";
-                Console.WriteLine(
+                ConsoleOutput.WriteLogLine(
                     $"    {status,-9} {primary}  {PathDisplay.Relative(maps[index].FilePath)}");
             }
             return;
         }
 
         List<ContentFileRecord> files = database.GetContentFilesCopy(type, id);
-        Console.WriteLine($"  content root: {FileUtils.SynthCustomContentDir}");
-        Console.WriteLine("  local files:");
+        ConsoleOutput.WriteLogLine($"  content root: {FileUtils.SynthCustomContentDir}");
+        ConsoleOutput.WriteLogLine("  local files:");
         if (files.Count == 0)
         {
-            Console.WriteLine("    none");
+            ConsoleOutput.WriteLogLine("    none");
             return;
         }
 
@@ -791,7 +806,7 @@ internal static class ReportCommand
         {
             string status = File.Exists(file.FilePath) ? file.Status : "missing";
             string primary = file.IsPrimary ? "primary" : "       ";
-            Console.WriteLine($"    {status,-9} {primary}  {PathDisplay.Relative(file.FilePath)}");
+            ConsoleOutput.WriteLogLine($"    {status,-9} {primary}  {PathDisplay.Relative(file.FilePath)}");
         }
     }
 
@@ -801,57 +816,68 @@ internal static class ReportCommand
 
     private static void PrintHelp()
     {
-        Console.WriteLine("Usage: srm report <type>:<id>");
+        ConsoleOutput.WriteHelpLine("Usage: srm report <type>:<id>");
         Console.WriteLine();
-        Console.WriteLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
-        Console.WriteLine("and retained map-version history.");
+        ConsoleOutput.WriteHelpLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
+        ConsoleOutput.WriteHelpLine("and retained map-version history.");
         Console.WriteLine();
-        Console.WriteLine("Encrypted .synth metadata is read only when a runtime password is supplied:");
-        Console.WriteLine("  --synth-password <value> | --synth-password-file <path>");
+        ConsoleOutput.WriteHelpLine("Encrypted .synth metadata is read only when a runtime password is supplied:");
+        ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
         Console.WriteLine();
-        Console.WriteLine("Subcommands");
-        Console.WriteLine("  srm report <type>:<id>");
-        Console.WriteLine("  srm report mapper [username|user-id] [--refresh]");
-        Console.WriteLine("  srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
+        ConsoleOutput.WriteHelpSection("Subcommands");
+        ConsoleOutput.WriteHelpLine("  srm report <type>:<id>");
+        ConsoleOutput.WriteHelpLine("  srm report mapper [username|user-id] [--refresh]");
+        ConsoleOutput.WriteHelpLine("  srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
-        Console.WriteLine("Examples");
-        Console.WriteLine("  srm report map:342");
-        Console.WriteLine("  srm report stage:17");
-        Console.WriteLine("  srm report mapper --refresh");
-        Console.WriteLine("  srm report summary --only removed,unpublished");
+        ConsoleOutput.WriteHelpSection("Availability categories for `srm report summary --only/--exclude`:");
+        WriteAvailabilityCategoryHelp();
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpSection("Examples");
+        ConsoleOutput.WriteHelpLine("  srm report map:342");
+        ConsoleOutput.WriteHelpLine("  srm report stage:17");
+        ConsoleOutput.WriteHelpLine("  srm report mapper --refresh");
+        ConsoleOutput.WriteHelpLine("  srm report summary --only removed,unpublished");
+        ConsoleOutput.WriteHelpLine("  srm report summary --only removed-drafts,republished");
+    }
+
+    private static void WriteAvailabilityCategoryHelp()
+    {
+        int width = AvailabilityCategories.Max(definition => definition.Key.Length);
+        foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
+        {
+            string aliases = definition.Aliases.Length > 0
+                ? $" (aliases: {string.Join(", ", definition.Aliases)})"
+                : "";
+            ConsoleOutput.WriteLogLine(
+                $"  {definition.Key.PadRight(width)}  {definition.Heading}{aliases}");
+        }
+        ConsoleOutput.WriteLogLine($"  {"all".PadRight(width)}  Every category");
+        ConsoleOutput.WriteLogLine("Comma-separated names; --only and --exclude may be repeated.");
     }
 
     private static void PrintSummaryHelp()
     {
-        Console.WriteLine(
+        ConsoleOutput.WriteHelpLine(
             "Usage: srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
-        Console.WriteLine("Scans the current CustomSongs folder and reports separately:");
-        Console.WriteLine("  - maps republished under a new ID");
-        Console.WriteLine("  - maps no longer available on the site");
-        Console.WriteLine("  - unpublished beatmaps");
-        Console.WriteLine("  - unconfirmed previously published beatmaps");
-        Console.WriteLine("  - maps whose availability has not been checked");
-        Console.WriteLine("  - unpublished draft beatmaps");
-        Console.WriteLine("  - drafts with a published version (archive)");
-        Console.WriteLine("  - private drafts with no Z properties");
-        Console.WriteLine("  - maps that were never available on the site");
+        ConsoleOutput.WriteHelpLine("Scans the current CustomSongs folder and reports availability categories separately.");
         Console.WriteLine();
-        Console.WriteLine("Categories: republished, removed, unpublished, unconfirmed, unchecked,");
-        Console.WriteLine("  unpublished-drafts, drafts-with-published, private-drafts, never-on-site.");
-        Console.WriteLine("--only selects categories; --exclude suppresses them. Both accept comma-separated");
-        Console.WriteLine("names and may be repeated. 'all' selects every category.");
+        ConsoleOutput.WriteHelpSection("Availability categories for --only/--exclude:");
+        WriteAvailabilityCategoryHelp();
         Console.WriteLine();
-        Console.WriteLine("Without --refresh, uses cached availability and removed tombstones and makes no");
-        Console.WriteLine("network requests. --refresh rechecks every current map ID and updates the cache.");
+        ConsoleOutput.WriteHelpLine("--only selects categories; --exclude suppresses them. Both accept comma-separated");
+        ConsoleOutput.WriteHelpLine("names and may be repeated. 'all' selects every category.");
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpLine("Without --refresh, uses cached availability and removed tombstones and makes no");
+        ConsoleOutput.WriteHelpLine("network requests. --refresh rechecks every current map ID and updates the cache.");
     }
 
     private static void PrintMapperHelp()
     {
-        Console.WriteLine("Usage: srm report mapper [--refresh]");
-        Console.WriteLine("       srm report mapper <username|user-id>");
+        ConsoleOutput.WriteHelpLine("Usage: srm report mapper [--refresh]");
+        ConsoleOutput.WriteHelpLine("       srm report mapper <username|user-id>");
         Console.WriteLine();
-        Console.WriteLine("--refresh fetches /api/beatmappers and updates the shared mapper cache.");
-        Console.WriteLine("Without a selector, lists the current cached mapper snapshot for each user.");
+        ConsoleOutput.WriteHelpLine("--refresh fetches /api/beatmappers and updates the shared mapper cache.");
+        ConsoleOutput.WriteHelpLine("Without a selector, lists the current cached mapper snapshot for each user.");
     }
 }
