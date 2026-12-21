@@ -243,22 +243,24 @@ differs.
 
 On non-dry-run `--scan-all`/`--ids` and `--reconcile` runs, song-name markers are checked
 for every installed map tracked by SynthDB. Regular incremental downloads check only maps
-present in that run's API results. Published Z maps get a bare ID suffix, and unpublished,
-removed, or draft maps get one compact suffix after the title: ` <id>` for published,
-` U-<id>` for unpublished, ` R-<id>` for removed, ` Dr<id>` for drafts, and ` !Z!` for
-private or unknown non-Z maps. A draft marker wins over removed or unpublished status.
-Z-distributed maps whose status is unknown also get the bare ID suffix. Add `vN` when the
-filename has a version suffix, when a draft filename carries a version, or when more than
-one active version exists for the map ID. Add `-A`, `-BS`, or `-ABS` after the version for
-Automapper and Beat Saber Convert. Examples: ` 12308`, ` 12308v2-ABS`, ` U-12308`,
-` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, and ` !Z!`. Private maps never include an
-ID, version, or flags. A `U-`, `R-`, or `Dr` marker is omitted when the map has no usable
-ID. `--reconcile` uses cached data without requests by default, while
+present in that run's API results. Published Z maps get a ` Z-<id>` suffix. Unpublished,
+removed, or identified draft maps get one compact suffix after the title: ` U-<id>` for
+unpublished, ` R-<id>` for removed, ` Dr<id>` for drafts, and ` !Z!` for private or unknown
+non-Z maps. A draft marker wins over removed or unpublished status. Z-distributed maps
+whose status is unknown also get ` Z-<id>`. Unidentified drafts get ` DRAFT` instead of an
+ID. Add `vN` when the filename has a version suffix, when a draft filename carries a
+version, or when more than one active version exists for the map ID. Add `-A`, `-BS`, or
+`-ABS` after the version for Automapper and Beat Saber Convert. Examples: ` Z-12308`,
+` Z-12308v2-ABS`, ` U-12308`, ` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, ` DRAFT`,
+and ` !Z!`. Private maps never include an ID, version, or flags. A `U-`, `R-`, or `Dr`
+marker is omitted when the map has no usable ID; an unidentified draft gets ` DRAFT`.
+`--reconcile` uses cached data without requests by default, while
 `--reconcile --refresh` rechecks every active map ID, cached missing ID, and DRAFT ID. A
 confirmed missing ID that has no active file is reported separately as `Confirmed missing
 with no active copy`. Confirmed API availability and absence are cached in `api-cache.sqlite`.
-Existing old parenthesized markers and current compact markers are removed before exactly one
-new suffix is added, so migration and repeated runs are idempotent. The base title comes from
+Existing old parenthesized markers, legacy bare numeric markers that match the file's map ID,
+and current compact markers are removed before exactly one new suffix is added, so migration
+and repeated runs are idempotent. The base title comes from
 API metadata (including an `srm override`), then `Name` in the local `beatmap.meta.json`, then
 the existing SynthDB title. API metadata is checked first because a rescan can leave a
 placeholder or `.ogg`-derived title in SynthDB. Beat Saber Convert and Automapper markers use
@@ -510,6 +512,15 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.5
+
+- Published Z maps now use a `Z-<id>` marker instead of a bare numeric suffix, so a song
+  title that ends in a number is no longer mistaken for a marker.
+- Unidentified draft maps now get a `DRAFT` suffix. Draft maps with a usable ID keep
+  `Dr<id>`.
+- Legacy bare numeric markers are migrated to `Z-<id>` when the trailing number matches the
+  file's map ID.
 
 ## Version 1.15.4
 

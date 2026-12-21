@@ -1494,15 +1494,17 @@ preserves existing data.
 - Unpublished copies go to `UNPUBLISHED`.
 - Byte-identical archived copies are removed only when a same-named copy exists in
   `CustomSongs`.
-- Song markers use one compact suffix with a leading space and no parentheses: ` <id>`
-  published, ` U-<id>` unpublished, ` R-<id>` removed, ` Dr<id>` draft, and ` !Z!` private
-  or unknown non-Z. Z-distributed maps whose status is unknown also use ` <id>`. Draft wins
-  over removed and unpublished. Private markers never include an ID, version, or flags. A
-  `U-`, `R-`, or `Dr` marker is omitted when no usable ID exists.
+- Song markers use one compact suffix with a leading space and no parentheses: ` Z-<id>`
+  published, ` U-<id>` unpublished, ` R-<id>` removed, ` Dr<id>` identified draft, ` DRAFT`
+  unidentified draft, and ` !Z!` private or unknown non-Z. Z-distributed maps whose status
+  is unknown also use ` Z-<id>`. Draft wins over removed and unpublished. Private markers
+  never include an ID, version, or flags. A `U-`, `R-`, or `Dr` marker is omitted when no
+  usable ID exists; an unidentified draft gets ` DRAFT`.
 - Add `vN` when the filename has a version suffix, when a draft filename carries a version,
   or when more than one active version exists for the map ID. Add `-A`, `-BS`, or `-ABS`
-  after the version for Automapper and Beat Saber Convert. Examples: ` 12308`,
-  ` 12308v2-ABS`, ` U-12308`, ` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, and ` !Z!`.
+  after the version for Automapper and Beat Saber Convert. Examples: ` Z-12308`,
+  ` Z-12308v2-ABS`, ` U-12308`, ` U-12308v2-ABS`, ` R-12308v1-A`, ` Dr12308v3`, ` DRAFT`,
+  and ` !Z!`.
 - Song markers use current or cached API state, including confirmed Automapper and Beat
   Saber Convert markers recovered from an existing SynthDB song name.
 - Song names prefer API metadata, including a local override, then the archive's
@@ -1513,9 +1515,9 @@ preserves existing data.
   not be validated against the API cache.
 - Beat Saber Convert and Automapper are immutable. A confirmed true value is preserved
   when a fallback API omits or reports a sparse false value, so markers do not disappear.
-- Existing old parenthesized markers and current compact markers are stripped before one
-  new suffix is added. The marker cache is replaced, so migration and repeated runs are
-  idempotent.
+- Existing old parenthesized markers, legacy bare numeric markers that match the file's map
+  ID, and current compact markers are stripped before one new suffix is added. The marker
+  cache is replaced, so migration and repeated runs are idempotent.
 - Maps without a `TracksCache` row are not inserted into SynthDB.
 - Full scans delete `TracksCache` rows whose `file_name` no longer exists in the local
   content tree unless the caller disables deletion for a song-name repair run.

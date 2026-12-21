@@ -54,7 +54,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
 | `ContentRootResolver` | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `ContentRootResolverTests`; modern parent, `SynthRidersUC`, classic root, `CustomSongs`, game-root rebasing, and trailing-quote normalization |
 | `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
-| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`, `SongMarkerTests`; published ID markers, ` U-`/` R-`/` Dr`/` !Z!` formatting, version and `-A`/`-BS`/`-ABS` flags, current marker replacement when a map changes status and idempotency, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, API title precedence over corrupt archive titles, encrypted-metadata repair, unvalidated-track reporting, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
+| `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`, `SongMarkerTests`; published ` Z-` markers, ` U-`/` R-`/` Dr`/` DRAFT`/` !Z!` formatting, version and `-A`/`-BS`/`-ABS` flags, current marker replacement when a map changes status and idempotency, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, API title precedence over corrupt archive titles, encrypted-metadata repair, unvalidated-track reporting, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
 | `CustomFileManager` SynthDB metadata review | ✅ | ✅ | ➖ | ✅ | `SynthDbMetadataReviewTests`, `CliFunctionalTests`; map `song_name`/`author`/`beatmapper` and stage norm/spin name and author differences, marker stripping, spin-stage preference, per-file override persistence, `srm override --detect --yes` |
 | Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
 
@@ -129,10 +129,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 77.0% lines (11744/15250), 68.6% branches (5813/8468)
+Overall: 77.0% lines (11760/15266), 68.7% branches (5823/8478)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 559 tests, 77.0% lines / 68.6% branches). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 565 tests, 77.0% lines / 68.7% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -174,7 +174,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.15.4:
+Manual gates to run for 1.15.5:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`

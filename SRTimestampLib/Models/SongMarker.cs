@@ -16,8 +16,9 @@ namespace SRTimestampLib.Models
 
     /// <summary>
     /// The compact marker appended to SynthDB song names. The game only shows 21 characters
-    /// in its scrolling list, so the marker is a bare map ID for published maps or a status
-    /// token plus ID, an optional version, and optional Automapper / Beat Saber Convert flags.
+    /// in its scrolling list, so the marker is a short status token plus ID, an optional
+    /// version, and optional Automapper / Beat Saber Convert flags. Published Z maps use a
+    /// <c>Z-</c> prefix; unidentified drafts use a bare <c>DRAFT</c> suffix.
     /// </summary>
     public sealed record SongMarker(
         SongMarkerStatus Status,
@@ -27,8 +28,12 @@ namespace SRTimestampLib.Models
         bool BeatSaberConvert)
     {
         private static readonly Regex NewIdRegex = new(
-            @"^(?<status>U-|R-|Dr)(?<id>\d+)(?:v(?<version>\d+))?(?<flags>-ABS|-A|-BS)?$",
+            @"^(?<status>Z-|U-|R-|Dr)(?<id>\d+)(?:v(?<version>\d+))?(?<flags>-ABS|-A|-BS)?$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly Regex DraftOnlyRegex = new(
+            @"^DRAFT$",
+            RegexOptions.Compiled);
 
         private static readonly Regex PublishedIdRegex = new(
             @"^(?<id>\d+)(?:v(?<version>\d+))?(?<flags>-ABS|-A|-BS)?$",
@@ -58,9 +63,10 @@ namespace SRTimestampLib.Models
         internal static readonly Regex MarkerRegex = new(
             @"\((?:[^()]*\b(?:DRAFT|REMOVED|UNPUBLISHED|AUTOMAPPER|BEAT SABER CONVERT|VERSION)\b[^()]*" +
             @"|[ZURD][1-9]\d*(?:v\d+)?(?:A)?(?: BS)?|[1-9]\d*)\)" +
-            @"|(?<!\S)(?:U-[1-9]\d*|R-[1-9]\d*|Dr[1-9]\d*)(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
-            @"|(?<!\S)[1-9]\d*(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
-            @"|(?<!\S)!Z!(?!\S)",
+            @"|(?<!\S)(?:Z-|U-|R-)[1-9]\d*(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
+            @"|(?<!\S)Dr[1-9]\d*(?:v\d+)?(?:-ABS|-A|-BS)?(?!\S)" +
+            @"|(?<!\S)!Z!(?!\S)" +
+            @"|(?-i:(?<!\S)DRAFT$)",
             RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         public string Format()
@@ -69,6 +75,10 @@ namespace SRTimestampLib.Models
             {
                 return " !Z!";
             }
+            if (Status == SongMarkerStatus.Draft && MapId <= 0)
+            {
+                return " DRAFT";
+            }
             if (MapId <= 0)
             {
                 return "";
@@ -76,7 +86,7 @@ namespace SRTimestampLib.Models
 
             string token = Status switch
             {
-                SongMarkerStatus.Published => MapId.ToString(),
+                SongMarkerStatus.Published => $"Z-{MapId}",
                 SongMarkerStatus.Unpublished => $"U-{MapId}",
                 SongMarkerStatus.Removed => $"R-{MapId}",
                 SongMarkerStatus.Draft => $"Dr{MapId}",
@@ -105,6 +115,12 @@ namespace SRTimestampLib.Models
             if (NotOnSiteRegex.IsMatch(text))
             {
                 marker = new SongMarker(SongMarkerStatus.NotOnSite, 0, null, false, false);
+                return true;
+            }
+
+            if (DraftOnlyRegex.IsMatch(text))
+            {
+                marker = new SongMarker(SongMarkerStatus.Draft, 0, null, false, false);
                 return true;
             }
 
@@ -203,7 +219,7 @@ namespace SRTimestampLib.Models
                 .Select(match => Regex.Replace(match.Trim(), @"\s+", " "))
                 .ToList();
 
-        public static string Strip(string? songName)
+        public static string Strip(string? songName, int legacyMapId = 0)
         {
             if (string.IsNullOrWhiteSpace(songName))
             {
@@ -211,6 +227,14 @@ namespace SRTimestampLib.Models
             }
 
             string stripped = MarkerRegex.Replace(songName, " ");
+            if (legacyMapId > 0)
+            {
+                stripped = Regex.Replace(
+                    stripped,
+                    $@"(?<!\S){legacyMapId}(?:v\d+)?(?:-ABS|-A|-BS)?\s*$",
+                    " ",
+                    RegexOptions.IgnoreCase);
+            }
             return Regex.Replace(stripped, @"\s+", " ").Trim();
         }
 
@@ -235,6 +259,7 @@ namespace SRTimestampLib.Models
                 : null;
             SongMarkerStatus parsedStatus = status.ToUpperInvariant() switch
             {
+                "Z-" => SongMarkerStatus.Published,
                 "U-" => SongMarkerStatus.Unpublished,
                 "R-" => SongMarkerStatus.Removed,
                 "DR" => SongMarkerStatus.Draft,

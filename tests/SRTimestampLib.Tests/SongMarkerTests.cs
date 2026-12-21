@@ -10,10 +10,10 @@ namespace SRTimestampLib.Tests
         public void Format_UsesCompactNoParenthesesStatusVersionAndFlags()
         {
             Assert.Equal(
-                " 6463",
+                " Z-6463",
                 new SongMarker(SongMarkerStatus.Published, 6463, null, false, false).Format());
             Assert.Equal(
-                " 6463v2-ABS",
+                " Z-6463v2-ABS",
                 new SongMarker(SongMarkerStatus.Published, 6463, 2, true, true).Format());
             Assert.Equal(
                 " U-6463",
@@ -34,6 +34,9 @@ namespace SRTimestampLib.Tests
                 " Dr6463v15",
                 new SongMarker(SongMarkerStatus.Draft, 6463, 15, false, false).Format());
             Assert.Equal(
+                " DRAFT",
+                new SongMarker(SongMarkerStatus.Draft, 0, null, false, false).Format());
+            Assert.Equal(
                 " !Z!",
                 new SongMarker(SongMarkerStatus.NotOnSite, 0, null, false, false).Format());
         }
@@ -47,18 +50,18 @@ namespace SRTimestampLib.Tests
             Assert.Equal(
                 "",
                 new SongMarker(SongMarkerStatus.Removed, 0, null, false, false).Format());
-            Assert.Equal(
-                "",
-                new SongMarker(SongMarkerStatus.Draft, 0, null, false, false).Format());
         }
 
         [Theory]
+        [InlineData("Z-6463", SongMarkerStatus.Published, 6463, null, false, false)]
+        [InlineData("Z-6463v2-ABS", SongMarkerStatus.Published, 6463, 2, true, true)]
         [InlineData("6463", SongMarkerStatus.Published, 6463, null, false, false)]
         [InlineData("6463v2-ABS", SongMarkerStatus.Published, 6463, 2, true, true)]
         [InlineData("U-6463", SongMarkerStatus.Unpublished, 6463, null, false, false)]
         [InlineData("U-6463v2-ABS", SongMarkerStatus.Unpublished, 6463, 2, true, true)]
         [InlineData("R-6463v1-A", SongMarkerStatus.Removed, 6463, 1, true, false)]
         [InlineData("Dr6463v15", SongMarkerStatus.Draft, 6463, 15, false, false)]
+        [InlineData("DRAFT", SongMarkerStatus.Draft, 0, null, false, false)]
         [InlineData("!Z!", SongMarkerStatus.NotOnSite, 0, null, false, false)]
         public void TryParse_ReadsCurrentMarkers(
             string text,
@@ -79,6 +82,7 @@ namespace SRTimestampLib.Tests
 
         [Theory]
         [InlineData("0")]
+        [InlineData("Z-0")]
         [InlineData("U-0")]
         [InlineData("R-0")]
         [InlineData("Dr0")]
@@ -104,8 +108,8 @@ namespace SRTimestampLib.Tests
         [Fact]
         public void Flags_AreRecoveredFromCurrentMarkers()
         {
-            Assert.True(SongMarker.ContainsAutomapper("Song 42-A"));
-            Assert.True(SongMarker.ContainsBeatSaberConvert("Song 42-ABS"));
+            Assert.True(SongMarker.ContainsAutomapper("Song Z-42-A"));
+            Assert.True(SongMarker.ContainsBeatSaberConvert("Song Z-42-ABS"));
             Assert.True(SongMarker.ContainsAutomapper("Song U-42-ABS"));
             Assert.True(SongMarker.ContainsBeatSaberConvert("Song U-42-ABS"));
             Assert.True(SongMarker.ContainsAutomapper("Song R-42-A"));
@@ -118,12 +122,16 @@ namespace SRTimestampLib.Tests
         public void Strip_RemovesCurrentMarkersAndKeepsTitleParentheses()
         {
             Assert.Equal("Song (500 Miles)", SongMarker.Strip("Song (500 Miles) U-6463v2-ABS"));
-            Assert.Equal("Song", SongMarker.Strip("Song 42"));
-            Assert.Equal("Song", SongMarker.Strip("Song 42v2-ABS"));
+            Assert.Equal("Song", SongMarker.Strip("Song Z-42"));
+            Assert.Equal("Song", SongMarker.Strip("Song Z-42v2-ABS"));
+            Assert.Equal("Song 42", SongMarker.Strip("Song 42"));
+            Assert.Equal("Song", SongMarker.Strip("Song 42", legacyMapId: 42));
+            Assert.Equal("Song", SongMarker.Strip("Song 42v2-ABS", legacyMapId: 42));
             Assert.Equal("Song", SongMarker.Strip("Song U-42"));
             Assert.Equal("Song", SongMarker.Strip("Song R-42"));
             Assert.Equal("Song", SongMarker.Strip("Song Dr42v1"));
             Assert.Equal("Song", SongMarker.Strip("Song !Z!"));
+            Assert.Equal("Song", SongMarker.Strip("Song DRAFT"));
             Assert.Equal("Song 0", SongMarker.Strip("Song 0"));
         }
 

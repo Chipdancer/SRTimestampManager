@@ -3127,7 +3127,7 @@ namespace SRTimestampLib
                             string? fileTitle = IsUsableSongName(fileMetadata?.SongName)
                                 ? fileMetadata!.SongName!.Trim()
                                 : null;
-                            string? currentTitle = StripSongMarkers(track.SongName);
+                            string? currentTitle = StripSongMarkers(track.SongName, mapId);
                             if (reportUnknownSongNames && apiTitle == null)
                             {
                                 unknownSongNames.Add((fileName, track.SongName));
@@ -3311,14 +3311,14 @@ namespace SRTimestampLib
             !string.IsNullOrWhiteSpace(songName) &&
             songName.Any(char.IsLetterOrDigit);
 
-        private static string? StripSongMarkers(string? songName)
+        private static string? StripSongMarkers(string? songName, int legacyMapId = 0)
         {
             if (string.IsNullOrWhiteSpace(songName))
             {
                 return null;
             }
 
-            string stripped = SongMarker.Strip(songName);
+            string stripped = SongMarker.Strip(songName, legacyMapId);
             return IsUsableSongName(stripped) ? stripped : null;
         }
 

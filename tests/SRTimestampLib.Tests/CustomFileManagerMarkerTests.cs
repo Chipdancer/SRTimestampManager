@@ -124,8 +124,46 @@ namespace SRTimestampLib.Tests
                 },
                 updateAllMaps: true);
 
-            Assert.Equal("Song 0 42", ReadSongName());
+            Assert.Equal("Song 0 Z-42", ReadSongName());
             Assert.Empty(_logger.ErrorMessages);
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_AddsDraftMarkerForUnidentifiedDraft()
+        {
+            string mapPath = CreateMap("DRAFT-XXXX-v1-song.synth", 0, "hash-draft");
+            CreateSynthDb("DRAFT-XXXX-v1-song.synth", "hash-draft", "Song");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(0, "hash-draft", mapPath), _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song DRAFT", ReadSongName());
+            Assert.Contains(
+                "DRAFT",
+                manager.db.GetSongMarkersForFileName("DRAFT-XXXX-v1-song.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_MigratesLegacyBarePublishedMarker()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            CreateSynthDb("42-song.synth", "hash-42", "Song 42");
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapZMetadata(42, "hash-42", mapPath)
+            {
+                HasApiStatus = true,
+                Published = true,
+                WasEverPublished = true,
+            }, _logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                Array.Empty<MapItem>(),
+                updateAllMaps: true);
+
+            Assert.Equal("Song Z-42", ReadSongName());
         }
 
         [Fact]
@@ -541,7 +579,7 @@ namespace SRTimestampLib.Tests
             await manager.UpdateSynthDBMapSongNames(
                 new[] { new MapItem { id = 42, hash = "hash-42", filename = "42-song.synth", title = "Song (500 Miles)", published = true } });
 
-            Assert.Equal("Song (500 Miles) 42", ReadSongName());
+            Assert.Equal("Song (500 Miles) Z-42", ReadSongName());
         }
 
         [Fact]
@@ -570,7 +608,7 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("API Title 42", ReadSongName());
+            Assert.Equal("API Title Z-42", ReadSongName());
         }
 
         [Fact]
@@ -609,7 +647,7 @@ namespace SRTimestampLib.Tests
                     }
                 });
 
-            Assert.Equal("API Title 42", ReadSongName());
+            Assert.Equal("API Title Z-42", ReadSongName());
         }
 
         [Fact]
@@ -637,7 +675,7 @@ namespace SRTimestampLib.Tests
                 },
             });
 
-            Assert.Equal("API Title 42", ReadSongName());
+            Assert.Equal("API Title Z-42", ReadSongName());
         }
 
         [Fact]
@@ -674,7 +712,7 @@ namespace SRTimestampLib.Tests
                 SynthPasswordStore.Reset();
             }
 
-            Assert.Equal("Encrypted Title 42", ReadSongName());
+            Assert.Equal("Encrypted Title Z-42", ReadSongName());
             Assert.Contains(
                 _logger.DebugMessages,
                 message => message.Contains("not validated", StringComparison.OrdinalIgnoreCase));
@@ -726,9 +764,9 @@ namespace SRTimestampLib.Tests
                 },
                 updateAllMaps: true);
 
-            Assert.Equal("Song 42", ReadSongName());
+            Assert.Equal("Song Z-42", ReadSongName());
             Assert.Equal(
-                new[] { "42" },
+                new[] { "Z-42" },
                 manager.db.GetSongMarkersForFileName("42-song.synth"));
         }
 
