@@ -116,24 +116,38 @@ downloading it again.
 ### Download policy
 
 ```text
-srm policy show
-srm policy block uploader <id> [--username <name>] [--types maps,stages,avatars,playlists] [--reason <text>]
-srm policy unblock uploader <id> [--types <list>]
-srm policy block content <map|stage|avatar|playlist>:<id> [--reason <text>]
-srm policy unblock content <map|stage|avatar|playlist>:<id>
+srm policy show [directory]
+srm policy block uploader <id> [--username <name>] [--types maps,stages,avatars,playlists] [--reason <text>] [directory]
+srm policy unblock uploader <id> [--types <list>] [directory]
+srm policy block content <map|stage|avatar|playlist>:<id> [--reason <text>] [directory]
+srm policy unblock content <map|stage|avatar|playlist>:<id> [directory]
 srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
                 [--min-rating <0-1>] [--max-downvote-ratio <percent>]
                 [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]
                 [--skip-converts <true|false>] [--skip-automapper <true|false>]
+                [directory]
 ```
 
-Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by
-content type, so blocking a mapper for maps does not block their stages or avatars. Content
-blocks identify one item by type and site ID. Thresholds are optional; `none` disables one.
-Rating uses the site's `0` to `1` value. The mapper requirement flags take an explicit
-`true` or `false`. `--skip-converts` and `--skip-automapper` set the default map filters
-for later downloads; the download flags `--include-converts` and `--include-automapper`
-override those defaults for one run. `srm policy show` prints all of these settings.
+Global policy is stored in `<persistent>/SRQD_policy.json`. A library can have its own
+policy in `<SynthRidersUC>/SynthRiderzManager/SRQD_policy.json`. Pass the SynthRidersUC
+path to a policy command to read or write that library's policy:
+
+```text
+srm "C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC" policy set --skip-converts false
+srm "C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC" policy show
+```
+
+Library values override global values. The library file stores only the settings that
+differ, so unset values continue to come from global policy. Downloads and content
+downloads use the effective policy for the selected library.
+
+Uploader blocks are scoped by content type, so blocking a mapper for maps does not block
+their stages or avatars. Content blocks identify one item by type and site ID. Thresholds
+are optional; `none` disables one. Rating uses the site's `0` to `1` value. The mapper
+requirement flags take an explicit `true` or `false`. `--skip-converts` and
+`--skip-automapper` set the default map filters for later downloads; the download flags
+`--include-converts` and `--include-automapper` override those defaults for one run.
+`srm policy show` prints all effective settings.
 
 Normal downloads skip blocked content and report every reason:
 
@@ -531,6 +545,15 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.16.0
+
+- Policy can now be stored per library in
+  `<SynthRidersUC>/SynthRiderzManager/SRQD_policy.json`.
+- Library policy values override global policy values while unset values continue to come
+  from the global policy.
+- `srm <SynthRidersUC> policy ...` and `srm policy ... <SynthRidersUC>` read and write the
+  library policy; downloads use the effective policy for the selected library.
 
 ## Version 1.15.9
 

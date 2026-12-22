@@ -244,7 +244,9 @@ public class SRDownloadAll
             WriteWarning("Dry run: checking APIs without downloading files or changing local data.");
         }
         var customFileManager = new CustomFileManager(logger);
-        DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
+        DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(
+            logger,
+            includeLibrary: true);
         customFileManager.SkipBeatSaberConvert =
             policyStore.Settings.ResolveSkipConverts(skipBeatSaberConvert);
         customFileManager.SkipAutomapper =

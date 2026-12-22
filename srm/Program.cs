@@ -101,13 +101,7 @@ internal static class Program
     }
 
     private static bool LooksLikeDirectory(string arg) =>
-        Directory.Exists(arg) ||
-        arg == "." ||
-        arg == ".." ||
-        arg.StartsWith("~", StringComparison.Ordinal) ||
-        arg.Contains(Path.DirectorySeparatorChar) ||
-        arg.Contains(Path.AltDirectorySeparatorChar) ||
-        arg.Contains('\\');
+        ContentRootResolver.LooksLikeDirectory(arg);
 
     private static bool IsCommand(string arg) =>
         arg.Equals("download", StringComparison.OrdinalIgnoreCase) ||
@@ -180,7 +174,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  for normal library repair.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Policy");
-        ConsoleOutput.WriteHelpLine("    policy show                        Show all thresholds, map filters, and blocks.");
+        ConsoleOutput.WriteHelpLine("    policy show [directory]            Show all thresholds, map filters, and blocks.");
         ConsoleOutput.WriteHelpLine("    policy block uploader <id>         Block an uploader.");
         ConsoleOutput.WriteHelpLine("    policy block content <type>:<id>   Block one content item.");
         ConsoleOutput.WriteHelpLine("    policy unblock <uploader|content> <id>");
@@ -189,6 +183,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("      --skip-converts <true|false>     Skip Beat Saber conversions by default.");
         ConsoleOutput.WriteHelpLine("      --skip-automapper <true|false>   Skip Automapper maps by default.");
         ConsoleOutput.WriteHelpLine("  Per-run overrides: --include-converts, --include-automapper");
+        ConsoleOutput.WriteHelpLine("  Add a SynthRidersUC path to scope policy commands to that library.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Reports");
         ConsoleOutput.WriteHelpLine("    report <type>:<id>                 Show site version, votes, and local files.");
@@ -227,8 +222,10 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  Order: directory argument, SYNTHRIDERS_UC, then platform Steam locations.");
         ConsoleOutput.WriteHelpLine("  Installation state: <SynthRidersUC>/SynthRiderzManager/");
         ConsoleOutput.WriteHelpLine("    library.sqlite    installed maps and content files");
+        ConsoleOutput.WriteHelpLine("    SRQD_policy.json  library policy; overrides the global policy");
         ConsoleOutput.WriteHelpLine("  Shared state: %APPDATA%\\SynthRiderzManager\\ (or ~/.config on Linux)");
         ConsoleOutput.WriteHelpLine("    api-cache.sqlite  API availability, markers, votes, and tombstones");
+        ConsoleOutput.WriteHelpLine("    SRQD_policy.json  global policy used by every library");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Exit codes");
         ConsoleOutput.WriteHelpLine("  0 success, 1 runtime/download failure, 2 invalid arguments.");

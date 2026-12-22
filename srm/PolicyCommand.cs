@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using SRTimestampLib;
 using SRTimestampLib.Models;
 
@@ -14,11 +15,36 @@ internal static class PolicyCommand
             return 0;
         }
 
+        string? libraryDirectory = null;
+        if (args.Length > 0 &&
+            !args[^1].StartsWith("-", StringComparison.Ordinal) &&
+            ContentRootResolver.LooksLikeDirectory(args[^1]))
+        {
+            libraryDirectory = args[^1];
+            args = args[..^1];
+        }
+
+        string? libraryPath = null;
+        if (libraryDirectory != null)
+        {
+            string normalized = ContentRootResolver.Normalize(libraryDirectory);
+            if (!Directory.Exists(normalized))
+            {
+                ConsoleOutput.WriteErrorLine($"Directory '{normalized}' doesn't exist.");
+                return 2;
+            }
+            string contentRoot = ContentRootResolver.Resolve(normalized);
+            libraryPath = DownloadPolicyStore.GetLibraryPath(contentRoot);
+        }
+
         var logger = new SRLogHandler
         {
             Verbose = false
         };
-        DownloadPolicyStore store = await DownloadPolicyStore.LoadAsync(logger);
+        DownloadPolicyStore store = await DownloadPolicyStore.LoadAsync(
+            logger,
+            includeLibrary: libraryPath != null,
+            libraryPath: libraryPath);
         string subcommand = args[0].ToLowerInvariant();
         return subcommand switch
         {
@@ -33,6 +59,11 @@ internal static class PolicyCommand
     private static int Show(DownloadPolicyStore store)
     {
         ConsoleOutput.WriteLogLine($"Policy file: {store.Path}");
+        if (store.LibraryPath != null)
+        {
+            string state = store.HasLibraryPolicy ? "active" : "not created";
+            ConsoleOutput.WriteLogLine($"Library policy: {store.LibraryPath} ({state})");
+        }
         Console.WriteLine();
         ConsoleOutput.WriteLogLine("Thresholds");
         WriteThreshold("minimum upvotes", store.Settings.MinimumUpvoteCount);
@@ -409,16 +440,20 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpTitle("srm policy - inspect and edit the local download policy.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm policy show");
-        ConsoleOutput.WriteHelpLine("  srm policy block uploader <id> [--username <name>] [--types <list>] [--reason <text>]");
-        ConsoleOutput.WriteHelpLine("  srm policy unblock uploader <id> [--types <list>]");
-        ConsoleOutput.WriteHelpLine("  srm policy block content <type>:<id> [--reason <text>]");
-        ConsoleOutput.WriteHelpLine("  srm policy unblock content <type>:<id>");
-        ConsoleOutput.WriteHelpLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
+        ConsoleOutput.WriteHelpLine("  srm policy show [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy block uploader <id> [--username <name>] [--types <list>] [--reason <text>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy unblock uploader <id> [--types <list>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy block content <type>:<id> [--reason <text>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy unblock content <type>:<id> [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy set [options] [directory]");
+        ConsoleOutput.WriteHelpLine("    [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
         ConsoleOutput.WriteHelpLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
         ConsoleOutput.WriteHelpLine("                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]");
         ConsoleOutput.WriteHelpLine("                [--skip-converts <true|false>] [--skip-automapper <true|false>]");
         Console.WriteLine();
+        ConsoleOutput.WriteHelpLine("Pass a SynthRidersUC path to read or write that library's policy. The library");
+        ConsoleOutput.WriteHelpLine("file overrides only the settings it contains; everything else comes from global.");
+        ConsoleOutput.WriteHelpLine("Without a directory, policy commands read and write the global policy.");
         ConsoleOutput.WriteHelpLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
         ConsoleOutput.WriteHelpLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
         ConsoleOutput.WriteHelpLine("--skip-converts and --skip-automapper make those filters the download default;");
@@ -435,10 +470,11 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("  srm download --include-automapper");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
-        ConsoleOutput.WriteHelpLine("  srm policy show");
+        ConsoleOutput.WriteHelpLine("  srm policy show [directory]");
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         ConsoleOutput.WriteHelpLine("  srm policy block content map:342 --reason \"removed\"");
         ConsoleOutput.WriteHelpLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
         ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");
+        ConsoleOutput.WriteHelpLine("  srm \"C:\\...\\SynthRidersUC\" policy set --skip-converts false");
     }
 }

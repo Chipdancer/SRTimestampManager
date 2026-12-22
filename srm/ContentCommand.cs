@@ -163,7 +163,9 @@ internal static class ContentCommand
         }
 
         using var cancellation = ConsoleCancellationScope.Create();
-        DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
+        DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(
+            logger,
+            includeLibrary: true);
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
         var customFileManager = new CustomFileManager(logger)

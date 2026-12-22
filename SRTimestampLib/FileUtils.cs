@@ -213,18 +213,30 @@ namespace SRTimestampLib
         /// Per-installation manager folder. Library databases and other files tied to one
         /// Synth Riders installation live beside that installation.
         /// </summary>
-        public static string GetLocalManagerFolder()
+        public static string GetLocalManagerFolder() =>
+            GetLocalManagerFolderOrNull() ?? GetPersistentFolder();
+
+        /// <summary>
+        /// Returns the per-installation manager folder only when a content root is known.
+        /// Callers use null to mean "this process has no library scope".
+        /// </summary>
+        public static string? GetLocalManagerFolderOrNull()
         {
             string contentDirectory = SynthCustomContentDir;
-            if (!string.IsNullOrWhiteSpace(contentDirectory) &&
-                Directory.Exists(contentDirectory))
+            if (string.IsNullOrWhiteSpace(contentDirectory) ||
+                !Directory.Exists(contentDirectory))
             {
-                string managerRoot = Path.Combine(contentDirectory, "SynthRiderzManager");
-                Directory.CreateDirectory(managerRoot);
-                return managerRoot;
+                return null;
             }
 
-            return GetPersistentFolder();
+            return GetLocalManagerFolder(contentDirectory);
+        }
+
+        public static string GetLocalManagerFolder(string contentDirectory)
+        {
+            string managerRoot = Path.Combine(contentDirectory, "SynthRiderzManager");
+            Directory.CreateDirectory(managerRoot);
+            return managerRoot;
         }
 
         /// <summary>

@@ -537,6 +537,39 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task Srm_PolicyCanBeScopedToALibrary()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "set", "--skip-converts", "true",
+            }));
+            Assert.Contains("Policy thresholds updated.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                _contentRoot, "policy", "set", "--skip-converts", "false",
+            }));
+            Assert.Contains("Policy thresholds updated.", capture.Out);
+            Assert.True(File.Exists(Path.Combine(
+                _contentRoot,
+                "SynthRiderzManager",
+                "SRQD_policy.json")));
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "policy", "show" }));
+            Assert.Contains("Library policy", capture.Out);
+            Assert.Contains("skip converts by default:   no", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
+            Assert.Contains("skip converts by default:   yes", capture.Out);
+            Assert.DoesNotContain("Library policy", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_PolicySetUpdatesThresholdsAndMapperRequirements()
         {
             using var capture = new ConsoleCapture();

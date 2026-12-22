@@ -10,6 +10,15 @@ namespace SRTimestampLib
     /// </summary>
     public static class ContentRootResolver
     {
+        public static bool LooksLikeDirectory(string arg) =>
+            Directory.Exists(arg) ||
+            arg == "." ||
+            arg == ".." ||
+            arg.StartsWith("~", StringComparison.Ordinal) ||
+            arg.Contains(Path.DirectorySeparatorChar) ||
+            arg.Contains(Path.AltDirectorySeparatorChar) ||
+            arg.Contains('\\');
+
         public static string Normalize(string path)
         {
             if (string.IsNullOrWhiteSpace(path))

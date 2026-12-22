@@ -491,6 +491,15 @@ The per-run `--skip-converts` and `--skip-automapper` flags still force a skip, 
 `--include-converts` and `--include-automapper` force inclusion and override the saved
 default for one run. `srm policy show` is the complete view of persistent policy settings.
 
+Policy is layered. The global file lives in the shared manager root. A library file lives
+in `<ContentRoot>/SynthRiderzManager/SRQD_policy.json`. The effective settings start from
+global, then every property present in the library file replaces the global value. The
+library file stores only differences, so later global changes still apply to unset values.
+List properties such as blocked uploaders and blocked content replace the global list when
+the library file contains them. Downloads and content downloads load the effective policy
+for their selected content root. Policy commands without a directory use global scope;
+passing a SynthRidersUC path selects the library scope.
+
 ### D13 — Brute force and overrides
 
 Brute-force modes exist for every content type:
@@ -650,7 +659,7 @@ SharedManagerRoot: %APPDATA%/SynthRiderzManager/          (Windows)
                    ~/.config/SynthRiderzManager/          (Linux)
                    ~/Library/Application Support/SynthRiderzManager/  (macOS)
   api-cache.sqlite
-  SRQD_policy.json
+  SRQD_policy.json        global policy
   SRDownloadAll_missing_beatmap_ids.json
   magnet_songs.txt
   metadata caches
@@ -660,6 +669,7 @@ SharedManagerRoot: %APPDATA%/SynthRiderzManager/          (Windows)
 
 InstallManagerRoot: <ContentRoot>/SynthRiderzManager/
   library.sqlite
+  SRQD_policy.json        library policy overrides
   pending-synthdb.sqlite
   pending/
   backups/

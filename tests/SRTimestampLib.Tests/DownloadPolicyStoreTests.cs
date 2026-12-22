@@ -58,6 +58,75 @@ namespace SRTimestampLib.Tests
         }
 
         [Fact]
+        public async Task LibraryPolicyOverridesOnlyThePropertiesItContains()
+        {
+            string libraryPath = Path.Combine(_directory, "library", "SRQD_policy.json");
+            DownloadPolicyStore global = await DownloadPolicyStore.LoadAsync(_logger, _path);
+            global.Settings.SkipConvertsByDefault = true;
+            global.Settings.MinimumUpvoteCount = 10;
+            global.Settings.RequireStarMapper = true;
+            Assert.True(global.BlockContent(ContentType.Map, 1, "global block"));
+            Assert.True(await global.SaveAsync());
+
+            DownloadPolicyStore library = await DownloadPolicyStore.LoadAsync(
+                _logger,
+                _path,
+                includeLibrary: true,
+                libraryPath: libraryPath);
+            Assert.True(library.Settings.SkipConvertsByDefault);
+            Assert.Equal(10, library.Settings.MinimumUpvoteCount);
+            Assert.True(library.Settings.RequireStarMapper);
+            Assert.True(library.Settings.IsContentBlocked(ContentType.Map, 1));
+
+            library.Settings.SkipConvertsByDefault = false;
+            library.Settings.MinimumUpvoteCount = null;
+            Assert.True(await library.SaveAsync());
+            Assert.True(library.HasLibraryPolicy);
+            Assert.True(File.Exists(libraryPath));
+
+            DownloadPolicyStore reloaded = await DownloadPolicyStore.LoadAsync(
+                _logger,
+                _path,
+                includeLibrary: true,
+                libraryPath: libraryPath);
+            Assert.False(reloaded.Settings.SkipConvertsByDefault);
+            Assert.Null(reloaded.Settings.MinimumUpvoteCount);
+            Assert.True(reloaded.Settings.RequireStarMapper);
+            Assert.True(reloaded.Settings.IsContentBlocked(ContentType.Map, 1));
+        }
+
+        [Fact]
+        public async Task LibraryContentBlocksOverrideTheGlobalList()
+        {
+            string libraryPath = Path.Combine(_directory, "library", "SRQD_policy.json");
+            DownloadPolicyStore global = await DownloadPolicyStore.LoadAsync(_logger, _path);
+            Assert.True(global.BlockContent(ContentType.Map, 1, null));
+            Assert.True(await global.SaveAsync());
+
+            DownloadPolicyStore library = await DownloadPolicyStore.LoadAsync(
+                _logger,
+                _path,
+                includeLibrary: true,
+                libraryPath: libraryPath);
+            Assert.True(library.BlockContent(ContentType.Map, 2, null));
+            Assert.True(await library.SaveAsync());
+            Assert.True(library.UnblockContent(ContentType.Map, 1));
+            Assert.True(await library.SaveAsync());
+
+            DownloadPolicyStore reloaded = await DownloadPolicyStore.LoadAsync(
+                _logger,
+                _path,
+                includeLibrary: true,
+                libraryPath: libraryPath);
+            Assert.False(reloaded.Settings.IsContentBlocked(ContentType.Map, 1));
+            Assert.True(reloaded.Settings.IsContentBlocked(ContentType.Map, 2));
+
+            DownloadPolicyStore globalReloaded = await DownloadPolicyStore.LoadAsync(_logger, _path);
+            Assert.True(globalReloaded.Settings.IsContentBlocked(ContentType.Map, 1));
+            Assert.False(globalReloaded.Settings.IsContentBlocked(ContentType.Map, 2));
+        }
+
+        [Fact]
         public async Task BlockingAllThenUnblockingOneTypeLeavesTheOthers()
         {
             DownloadPolicyStore store = await DownloadPolicyStore.LoadAsync(_logger, _path);

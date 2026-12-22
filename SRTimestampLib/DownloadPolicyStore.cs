@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
+using Newtonsoft.Json.Linq;
 using SRTimestampLib.Models;
 
 // Avoid annoying warnings in Unity
@@ -13,8 +14,9 @@ using SRTimestampLib.Models;
 namespace SRTimestampLib
 {
     /// <summary>
-    /// Persists the local download policy. The file is shared by every Synth Riders
-    /// installation and uses the same atomic replace and backup behavior as local state.
+    /// Persists the local download policy. The global file is shared by every Synth Riders
+    /// installation; an optional library file overrides only the properties it contains.
+    /// Both use the same atomic replace and backup behavior as local state.
     /// </summary>
     public sealed class DownloadPolicyStore
     {
@@ -27,40 +29,92 @@ namespace SRTimestampLib
         };
 
         private readonly ISRLogHandler _logger;
+        private JObject _globalPolicy = new();
 
-        private DownloadPolicyStore(ISRLogHandler logger, string path)
+        private DownloadPolicyStore(ISRLogHandler logger, string path, string? libraryPath)
         {
             _logger = logger;
             Path = path;
+            LibraryPath = libraryPath;
         }
 
         public string Path { get; }
+        public string? LibraryPath { get; }
+        public bool HasLibraryPolicy { get; private set; }
         public DownloadPolicySettings Settings { get; private set; } = new();
 
         public static string GetDefaultPath() =>
             System.IO.Path.Combine(FileUtils.GetPersistentFolder(), "SRQD_policy.json");
 
+        public static string? GetLibraryPath() =>
+            FileUtils.GetLocalManagerFolderOrNull() is { } folder
+                ? System.IO.Path.Combine(folder, "SRQD_policy.json")
+                : null;
+
+        public static string GetLibraryPath(string contentRoot) =>
+            System.IO.Path.Combine(
+                FileUtils.GetLocalManagerFolder(contentRoot),
+                "SRQD_policy.json");
+
         public static async Task<DownloadPolicyStore> LoadAsync(
             ISRLogHandler logger,
-            string? path = null)
+            string? path = null,
+            bool includeLibrary = false,
+            string? libraryPath = null)
         {
-            var store = new DownloadPolicyStore(
+            string globalPath = string.IsNullOrWhiteSpace(path)
+                ? GetDefaultPath()
+                : System.IO.Path.GetFullPath(path);
+            string? resolvedLibraryPath = null;
+            if (!string.IsNullOrWhiteSpace(libraryPath))
+            {
+                resolvedLibraryPath = System.IO.Path.GetFullPath(libraryPath);
+            }
+            else if (includeLibrary)
+            {
+                resolvedLibraryPath = GetLibraryPath();
+            }
+            if (string.Equals(resolvedLibraryPath, globalPath, StringComparison.OrdinalIgnoreCase))
+            {
+                resolvedLibraryPath = null;
+            }
+
+            var store = new DownloadPolicyStore(logger, globalPath, resolvedLibraryPath);
+            JObject? globalJson = await JsonStateFile.ReadWithBackupAsync<JObject>(
+                store.Path,
                 logger,
-                string.IsNullOrWhiteSpace(path) ? GetDefaultPath() : System.IO.Path.GetFullPath(path));
-            DownloadPolicySettings? settings =
-                await JsonStateFile.ReadWithBackupAsync<DownloadPolicySettings>(
-                    store.Path,
+                restorePrimary: true);
+            DownloadPolicySettings settings =
+                globalJson?.ToObject<DownloadPolicySettings>() ?? new DownloadPolicySettings();
+            settings.Normalize();
+            int storedVersion = settings.SchemaVersion;
+            settings.SchemaVersion = StateSchema.Migrate(storedVersion);
+            store.Settings = settings;
+            store._globalPolicy = JObject.FromObject(settings);
+            if (StateSchema.NeedsMigration(storedVersion))
+            {
+                await store.SaveGlobalAsync();
+            }
+
+            if (store.LibraryPath != null && File.Exists(store.LibraryPath))
+            {
+                JObject? libraryJson = await JsonStateFile.ReadWithBackupAsync<JObject>(
+                    store.LibraryPath,
                     logger,
                     restorePrimary: true);
-            if (settings != null)
-            {
-                settings.Normalize();
-                int storedVersion = settings.SchemaVersion;
-                settings.SchemaVersion = StateSchema.Migrate(storedVersion);
-                store.Settings = settings;
-                if (StateSchema.NeedsMigration(storedVersion))
+                if (libraryJson != null)
                 {
-                    await store.SaveAsync();
+                    store.HasLibraryPolicy = true;
+                    JObject merged = (JObject)store._globalPolicy.DeepClone();
+                    foreach (JProperty property in libraryJson.Properties())
+                    {
+                        merged[property.Name] = property.Value.DeepClone();
+                    }
+                    DownloadPolicySettings effective =
+                        merged.ToObject<DownloadPolicySettings>() ?? new DownloadPolicySettings();
+                    effective.Normalize();
+                    effective.SchemaVersion = StateSchema.Migrate(effective.SchemaVersion);
+                    store.Settings = effective;
                 }
             }
             return store;
@@ -70,11 +124,45 @@ namespace SRTimestampLib
         {
             Settings.SchemaVersion = StateSchema.Migrate(Settings.SchemaVersion);
             Settings.Normalize();
+            if (LibraryPath == null)
+            {
+                return await SaveGlobalAsync();
+            }
+
+            JObject effective = JObject.FromObject(Settings);
+            var delta = new JObject();
+            foreach (JProperty property in effective.Properties())
+            {
+                if (!JToken.DeepEquals(property.Value, _globalPolicy[property.Name]))
+                {
+                    delta[property.Name] = property.Value.DeepClone();
+                }
+            }
+            bool saved = await JsonStateFile.WriteJsonAsync(
+                delta.ToString(Formatting.Indented),
+                LibraryPath,
+                _logger);
+            if (saved)
+            {
+                HasLibraryPolicy = true;
+            }
+            return saved;
+        }
+
+        private async Task<bool> SaveGlobalAsync()
+        {
+            Settings.SchemaVersion = StateSchema.Migrate(Settings.SchemaVersion);
+            Settings.Normalize();
             string json = JsonConvert.SerializeObject(
                 Settings,
                 Formatting.Indented,
                 new StringEnumConverter());
-            return await JsonStateFile.WriteJsonAsync(json, Path, _logger);
+            bool saved = await JsonStateFile.WriteJsonAsync(json, Path, _logger);
+            if (saved)
+            {
+                _globalPolicy = JObject.FromObject(Settings);
+            }
+            return saved;
         }
 
         public bool BlockUploader(
