@@ -705,6 +705,9 @@ namespace SynthRiderzManager.Tests
                 "    Mapper:       https://synthriderz.com/profile/KuritsaDBS/beatmaps",
                 capture.Out);
             Assert.Contains("    Star/Hot:     Yes / No", capture.Out);
+            Assert.True(
+                capture.Out.IndexOf("    Star/Hot:", StringComparison.Ordinal) <
+                capture.Out.IndexOf("    Beatmaps:", StringComparison.Ordinal));
             Assert.Contains(
                 "  History (2026-12-17 through 2026-12-17)",
                 capture.Out);

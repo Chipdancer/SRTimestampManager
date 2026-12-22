@@ -876,6 +876,12 @@ internal static class ReportCommand
         WriteMapperField("Mapper", MapperProfileUrl(current));
 
         ConsoleOutput.WriteSubsection("  Activity");
+        WriteMapperField(
+            "Star/Hot",
+            $"{(current.IsCurated ? "Yes" : "No")} / {(current.IsHot ? "Yes" : "No")}",
+            current.IsCurated || current.IsHot
+                ? ConsoleOutput.SuccessColor
+                : ConsoleOutput.BodyColor);
         WriteMapperField("Beatmaps", NumberFormatter.FormatCount(current.BeatmapCount));
         WriteMapperField(
             "Rating/Votes",
@@ -891,12 +897,6 @@ internal static class ReportCommand
             "Downloads",
             $"{NumberFormatter.FormatCount(current.DownloadCount)} " +
             $"(avg {averageDownloads} per beatmap)");
-        WriteMapperField(
-            "Star/Hot",
-            $"{(current.IsCurated ? "Yes" : "No")} / {(current.IsHot ? "Yes" : "No")}",
-            current.IsCurated || current.IsHot
-                ? ConsoleOutput.SuccessColor
-                : ConsoleOutput.BodyColor);
 
         List<MapperSnapshot> history = database.GetMapperHistoryCopy(current.UserId);
         if (history.Count > 0)
