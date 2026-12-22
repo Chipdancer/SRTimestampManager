@@ -96,7 +96,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 string status =
-                    $"Listing CDN {spec.Prefix}: page {page:N0}, {Pluralize.Count(files.Count, "file")}";
+                    $"Listing CDN {spec.Prefix}: page {NumberFormatter.FormatCount(page)}, {Pluralize.Count(files.Count, "file")}";
                 if (progressLogger != null)
                 {
                     progressLogger.ProgressLog(status, 0);

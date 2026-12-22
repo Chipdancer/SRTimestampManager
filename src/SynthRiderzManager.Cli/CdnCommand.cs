@@ -329,17 +329,17 @@ internal static class CdnCommand
                     VerifyEtag: verifyEtag),
                 cancellation.Token);
             string status =
-                $"{result.MapsPublished:N0} published, {result.MapsDraft:N0} draft, " +
-                $"{result.MapsUnpublished:N0} unpublished, {result.MapsRemoved:N0} removed";
+                $"{NumberFormatter.FormatCount(result.MapsPublished)} published, {NumberFormatter.FormatCount(result.MapsDraft)} draft, " +
+                $"{NumberFormatter.FormatCount(result.MapsUnpublished)} unpublished, {NumberFormatter.FormatCount(result.MapsRemoved)} removed";
             if (result.MapsUnknown > 0)
             {
-                status += $", {result.MapsUnknown:N0} unknown";
+                status += $", {NumberFormatter.FormatCount(result.MapsUnknown)} unknown";
             }
 
             if (dryRun)
             {
                 ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.ItemsFound, "map")} ({status}), " +
-                    $"{Pluralize.Count(result.FilesFound, "file")}, {result.FilesMissing:N0} missing " +
+                    $"{Pluralize.Count(result.FilesFound, "file")}, {NumberFormatter.FormatCount(result.FilesMissing)} missing " +
                     $"({CdnBulkDownloader.FormatBytes(result.BytesPlanned)}); no files written.");
                 if (result.FilesIgnored > 0)
                 {
@@ -353,13 +353,13 @@ internal static class CdnCommand
                     if (result.RemovedMapIds is { Count: > 0 })
                     {
                         ConsoleOutput.WriteLogLine(
-                            $"Confirmed missing map IDs ({result.RemovedMapIds.Count:N0}): " +
+                            $"Confirmed missing map IDs ({NumberFormatter.FormatCount(result.RemovedMapIds.Count)}): " +
                             string.Join(", ", result.RemovedMapIds));
                     }
 
                     if (result.MissingFiles is { Count: > 0 })
                     {
-                        ConsoleOutput.WriteLogLine($"Missing files ({result.MissingFiles.Count:N0}):");
+                        ConsoleOutput.WriteLogLine($"Missing files ({NumberFormatter.FormatCount(result.MissingFiles.Count)}):");
                         foreach (string file in result.MissingFiles)
                         {
                             ConsoleOutput.WriteLogLine($"  {file}");
@@ -369,17 +369,17 @@ internal static class CdnCommand
             }
             else if (result.Success)
             {
-                ConsoleOutput.WriteSuccess($"CDN install complete: {result.Downloaded:N0} downloaded, " +
-                    $"{result.FilesReused:N0} reused, {result.FilesMoved:N0} moved, " +
-                    $"{result.FilesCopied:N0} copied, " +
+                ConsoleOutput.WriteSuccess($"CDN install complete: {NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(result.FilesReused)} reused, {NumberFormatter.FormatCount(result.FilesMoved)} moved, " +
+                    $"{NumberFormatter.FormatCount(result.FilesCopied)} copied, " +
                     $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
             }
             else
             {
                 ConsoleOutput.WriteErrorLine(
-                    $"CDN install incomplete: {result.Downloaded:N0} downloaded, " +
-                    $"{result.FilesReused:N0} reused, {result.FilesMoved:N0} moved, " +
-                    $"{result.FilesCopied:N0} copied, {result.Failed:N0} failed, " +
+                    $"CDN install incomplete: {NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(result.FilesReused)} reused, {NumberFormatter.FormatCount(result.FilesMoved)} moved, " +
+                    $"{NumberFormatter.FormatCount(result.FilesCopied)} copied, {NumberFormatter.FormatCount(result.Failed)} failed, " +
                     $"{Pluralize.Count(result.MapsUnknown, "unresolved map")}. Review the errors above.");
             }
 
@@ -459,14 +459,14 @@ internal static class CdnCommand
             }
             else if (result.Success)
             {
-                ConsoleOutput.WriteSuccess($"CDN stage install complete: {result.Downloaded:N0} downloaded, " +
-                    $"{result.Skipped:N0} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
+                ConsoleOutput.WriteSuccess($"CDN stage install complete: {NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(result.Skipped)} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
             }
             else
             {
                 ConsoleOutput.WriteErrorLine(
-                    $"CDN stage install incomplete: {result.Downloaded:N0} downloaded, " +
-                    $"{result.Skipped:N0} skipped, {result.Failed:N0} failed, " +
+                    $"CDN stage install incomplete: {NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(result.Skipped)} skipped, {NumberFormatter.FormatCount(result.Failed)} failed, " +
                     $"{Pluralize.Count(result.Unknown, "unresolved stage")}. Review the errors above.");
             }
 
@@ -534,20 +534,20 @@ internal static class CdnCommand
                 endId: endId);
             if (dryRun)
             {
-                ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.Found, "item")}, {result.Planned:N0} would be downloaded; " +
+                ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.Found, "item")}, {NumberFormatter.FormatCount(result.Planned)} would be downloaded; " +
                     "no files written.");
             }
             else if (result.Success)
             {
                 ConsoleOutput.WriteSuccess($"CDN {contentType.ToString().ToLowerInvariant()} install complete: " +
-                    $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped.");
+                    $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, {NumberFormatter.FormatCount(result.Skipped)} skipped.");
             }
             else
             {
                 ConsoleOutput.WriteErrorLine(
                     $"CDN {contentType.ToString().ToLowerInvariant()} install incomplete: " +
-                    $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped, " +
-                    $"{result.Failed:N0} failed. Review the errors above.");
+                    $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, {NumberFormatter.FormatCount(result.Skipped)} skipped, " +
+                    $"{NumberFormatter.FormatCount(result.Failed)} failed. Review the errors above.");
             }
 
             return result.Success ? 0 : 1;
@@ -581,14 +581,14 @@ internal static class CdnCommand
         else if (result.Success)
         {
             ConsoleOutput.WriteSuccess($"CDN {label} mirror complete: {Pluralize.Count(result.Downloaded, "file")} downloaded, " +
-                $"{result.Skipped:N0} skipped, " +
+                $"{NumberFormatter.FormatCount(result.Skipped)} skipped, " +
                 $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
         }
         else
         {
             ConsoleOutput.WriteErrorLine(
-                $"CDN {label} mirror incomplete: {result.Downloaded:N0} downloaded, " +
-                $"{result.Skipped:N0} skipped, {result.Failed:N0} failed. Review the errors above.");
+                $"CDN {label} mirror incomplete: {NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                $"{NumberFormatter.FormatCount(result.Skipped)} skipped, {NumberFormatter.FormatCount(result.Failed)} failed. Review the errors above.");
         }
 
         return result.Success ? 0 : 1;

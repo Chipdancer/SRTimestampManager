@@ -25,6 +25,10 @@ namespace SynthRiderzManager.Tests
                 Assert.Equal(
                     new[] { "cdn", "install", directory },
                     Program.NormalizeArguments(new[] { directory, "cdn", "install" }));
+                Assert.Equal(
+                    new[] { "report", "mapper", "ExtremeCalibre", directory },
+                    Program.NormalizeArguments(
+                        new[] { directory + "\"", "report", "mapper", "ExtremeCalibre" }));
             }
             finally
             {

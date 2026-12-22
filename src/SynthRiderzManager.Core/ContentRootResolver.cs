@@ -10,14 +10,22 @@ namespace SynthRiderzManager.Core
     /// </summary>
     public static class ContentRootResolver
     {
-        public static bool LooksLikeDirectory(string arg) =>
-            Directory.Exists(arg) ||
-            arg == "." ||
-            arg == ".." ||
-            arg.StartsWith("~", StringComparison.Ordinal) ||
-            arg.Contains(Path.DirectorySeparatorChar) ||
-            arg.Contains(Path.AltDirectorySeparatorChar) ||
-            arg.Contains('\\');
+        public static bool LooksLikeDirectory(string arg)
+        {
+            if (string.IsNullOrWhiteSpace(arg))
+            {
+                return false;
+            }
+
+            string cleaned = Normalize(arg);
+            return Directory.Exists(cleaned) ||
+                cleaned == "." ||
+                cleaned == ".." ||
+                cleaned.StartsWith("~", StringComparison.Ordinal) ||
+                cleaned.Contains(Path.DirectorySeparatorChar) ||
+                cleaned.Contains(Path.AltDirectorySeparatorChar) ||
+                cleaned.Contains('\\');
+        }
 
         public static string Normalize(string path)
         {

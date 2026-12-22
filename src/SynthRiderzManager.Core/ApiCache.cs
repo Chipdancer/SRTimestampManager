@@ -909,7 +909,10 @@ namespace SynthRiderzManager.Core
                 }
                 else
                 {
-                    _logger.ErrorLog($"Failed to read API cache {Path.GetFileName(_path)}.");
+                    if (logMessages)
+                    {
+                        _logger.ErrorLog($"Failed to read API cache {Path.GetFileName(_path)}.");
+                    }
                 }
             }
             finally

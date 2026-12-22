@@ -251,7 +251,7 @@ internal static class OverrideCommand
         if (accepted > 0)
         {
             await manager.db.Save();
-            ConsoleOutput.WriteLogLine($"Saved {accepted} metadata override(s).");
+            ConsoleOutput.WriteLogLine($"Saved {NumberFormatter.FormatCount(accepted)} metadata override(s).");
         }
         else
         {

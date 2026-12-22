@@ -45,5 +45,11 @@ namespace SynthRiderzManager.Tests
                 @"C:\Games\SynthRiders\",
                 ContentRootResolver.Normalize(@"C:\Games\SynthRiders\"""));
         }
+
+        [Fact]
+        public void LooksLikeDirectory_IgnoresAStrayTrailingQuote()
+        {
+            Assert.True(ContentRootResolver.LooksLikeDirectory(@"C:\Games\SynthRiders\"""));
+        }
     }
 }

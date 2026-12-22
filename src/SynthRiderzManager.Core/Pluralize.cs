@@ -11,6 +11,6 @@ namespace SynthRiderzManager.Core
             count == 1 ? singular : plural ?? singular + "s";
 
         public static string Count(long count, string singular, string? plural = null) =>
-            $"{count:N0} {Word(count, singular, plural)}";
+            $"{NumberFormatter.FormatCount(count)} {Word(count, singular, plural)}";
     }
 }

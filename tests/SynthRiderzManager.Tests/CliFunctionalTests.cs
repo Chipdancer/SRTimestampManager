@@ -704,11 +704,21 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "21" }));
             Assert.Contains("KuritsaDBS (user 21)", capture.Out);
 
-            capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "nobody" }));
-            Assert.Contains("No cached mapper history for nobody.", capture.Out);
-
             using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":1,"total":1,"page":1,"pagecount":1,"data":[
+                  {"id":11,"beatmap_count":11,"is_hot":true,"user":{"id":62,"username":"fractal"}}
+                ]}
+                """);
+            capture.Clear();
+            Assert.Equal(0, await ReportCommand.RunAsync(
+                new[] { "mapper", "nobody" },
+                new ContentApiSource(server.BaseUrl)));
+            Assert.Contains("Mapper 'nobody' is not cached; refreshing", capture.Out);
+            Assert.Contains("No mapper found for nobody.", capture.Out);
+            Assert.Contains(server.RequestUrls, url =>
+                url.Contains("/api/beatmappers?limit=100&page=1", StringComparison.Ordinal));
+
             server.Enqueue(200, """
                 {"count":1,"total":1,"page":1,"pagecount":1,"data":[
                   {"id":11,"beatmap_count":11,"is_hot":true,"user":{"id":62,"username":"fractal"}}
@@ -719,12 +729,68 @@ namespace SynthRiderzManager.Tests
                 new[] { "mapper", "--refresh" },
                 new ContentApiSource(server.BaseUrl)));
             Assert.Contains("Refreshed 1 mapper record.", capture.Out);
-            Assert.Contains(server.RequestUrls, url =>
-                url.Contains("/api/beatmappers?limit=100&page=1", StringComparison.Ordinal));
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "fractal" }));
             Assert.Contains("hot:        yes", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_MapperReportAutoRefreshDoesNotRequireALocalLibrary()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":1,"total":1,"page":1,"pagecount":1,"data":[
+                  {"id":11,"beatmap_count":11,"download_count":1253443,"upvote_count":2215,
+                   "downvote_count":58,"vote_diff":2157,"rating":"0.98","score":"615.1355741",
+                   "is_hot":true,"user":{"id":62,"username":"fractal"}}
+                ]}
+                """);
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await ReportCommand.RunAsync(
+                new[] { "mapper", "fractal", _contentRoot + "\"" },
+                new ContentApiSource(server.BaseUrl)));
+
+            Assert.DoesNotContain("Failed to load local database", capture.Out);
+            Assert.Contains("fractal (user 62)", capture.Out);
+            Assert.Contains($"downloads:  {NumberFormatter.FormatCount(1253443)}", capture.Out);
+            Assert.Contains($"votes:      {NumberFormatter.FormatCount(2215)} up / " +
+                $"{NumberFormatter.FormatCount(58)} down", capture.Out);
+            Assert.Contains($"score:      {NumberFormatter.FormatScore("615.1355741")} (site score)", capture.Out);
+        }
+
+        [Fact]
+        public async Task Srm_MapperReportWarnsWhenTheCacheIsOlderThanAWeek()
+        {
+            var database = new LocalDatabase(new TestLogger());
+            database.RecordMapperObservation(
+                new MapperItem
+                {
+                    id = 9,
+                    beatmap_count = 33,
+                    user = new User { id = 21, username = "KuritsaDBS" },
+                },
+                DateTime.UtcNow.AddDays(-8));
+            Assert.True(await database.Save(force: true));
+
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":1,"total":1,"page":1,"pagecount":1,"data":[
+                  {"id":11,"beatmap_count":11,"is_hot":true,"user":{"id":62,"username":"fractal"}}
+                ]}
+                """);
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await ReportCommand.RunAsync(
+                new[] { "mapper", "fractal" },
+                new ContentApiSource(server.BaseUrl)));
+
+            Assert.Contains(
+                $"Mapper cache is {NumberFormatter.FormatCount(8)} days old. " +
+                "Run 'srm report mapper --refresh' to update it.",
+                capture.Out);
+            Assert.Contains("fractal (user 62)", capture.Out);
         }
 
         [Fact]
@@ -783,8 +849,13 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("srm report mapper", capture.Out);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper" }));
-            Assert.Contains("No cached mapper history", capture.Out);
+            using var emptyMapperServer = new TestHttpServer();
+            emptyMapperServer.Enqueue(200, """{"count":0,"total":0,"page":1,"pagecount":0,"data":[]}""");
+            Assert.Equal(0, await ReportCommand.RunAsync(
+                new[] { "mapper" },
+                new ContentApiSource(emptyMapperServer.BaseUrl)));
+            Assert.Contains("No cached mapper history; refreshing", capture.Out);
+            Assert.Contains("Run 'srm report mapper --refresh' to fetch it.", capture.Out);
 
             var database = new LocalDatabase(new TestLogger());
             database.RecordVoteObservation(

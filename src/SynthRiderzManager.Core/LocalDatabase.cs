@@ -992,6 +992,12 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public Task<bool> LoadApiCacheExisting(bool logMessages = true) =>
+            _apiCache.LoadExisting(logMessages);
+
+        public Task<bool> SaveApiCache(bool force = false) =>
+            _apiCache.Save(force);
+
         public async Task<bool> LoadExisting(
             bool logMessages = true,
             bool loadApiCache = true)
@@ -1163,7 +1169,7 @@ namespace SynthRiderzManager.Core
             if (logger is IProgressLogHandler progressLogger && !Console.IsOutputRedirected)
             {
                 progressLogger.ProgressLog(
-                    $"Saving local database ({mapCount:N0} maps)...",
+                    $"Saving local database ({NumberFormatter.FormatCount(mapCount)} maps)...",
                     1);
                 return;
             }

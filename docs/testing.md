@@ -34,7 +34,8 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests` |
+| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests`; log severity colors and colored key/value output |
+| `NumberFormatter`, `Pluralize` | ✅ | ✅ | ➖ | ➖ | `NumberFormatterTests`, CLI tests; locale grouping, two-decimal scores, invariant API parsing |
 | `ConsoleLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 and one-pass SHA-256/MD5 output and missing-file handling |
@@ -52,7 +53,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `TimestampResolver` | ✅ | ➖ | ➖ | ✅ | `TimestampResolverTests`; first accepted value is persisted and reused, state provenance is restored, and separate versions of one map keep separate timestamps |
 | `MapVersionHelper` | ✅ | ➖ | ➖ | ➖ | `ReleaseEngineeringTests`; unversioned files are version 1, `vN` parsing, versioned filename construction |
 | `ContentRootProbe`, `StateSchema` | ✅ | ➖ | ➖ | ✅ | `ContentRootProbeTests`, `StateSchemaTests`; timestamp/rename probes, cleanup, persisted root state, invalidation and re-probe, schema migration |
-| `ContentRootResolver` | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `ContentRootResolverTests`; modern parent, `SynthRidersUC`, classic root, `CustomSongs`, game-root rebasing, and trailing-quote normalization |
+| `ContentRootResolver` | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `ContentRootResolverTests`; modern parent, `SynthRidersUC`, classic root, `CustomSongs`, game-root rebasing, and trailing-quote normalization and detection |
 | `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
 | `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`, `SongMarkerTests`; published ` Z-` markers, ` U-`/` R-`/` Dr`/` DRAFT`/` !Z!` formatting, 21-character title truncation, version and `-A`/`-BS`/`-ABS` flags, current marker replacement when a map changes status and idempotency, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, API title precedence over corrupt archive titles, encrypted-metadata repair, unvalidated-track reporting, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
 | `CustomFileManager` SynthDB metadata review | ✅ | ✅ | ➖ | ✅ | `SynthDbMetadataReviewTests`, `CliFunctionalTests`; map `song_name`/`author`/`beatmapper` and stage norm/spin name and author differences, marker stripping, spin-stage preference, per-file override persistence, `srm override --detect --yes` |
@@ -89,7 +90,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, comma-separated and repeated types, beatmap default, stage/avatar/playlist downloads, dry run, policy skips |
 | `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
-| `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
+| `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, automatic refresh for an uncached selector, stale-cache warning, locale-aware counts, injected mapper refresh, and refresh failure |
 | `srm override` | ✅ | ✅ | ➖ | ✅ | `ContentOverrideTests`, `CliFunctionalTests`; help, title/mapper replacement, partial updates, persistence across reload, clear-to-restore, and cached map reads |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; positional `<type>:<id>`, directory before or after the key, tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
 | `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; republished maps, removed Synthriderz maps, separate removed drafts, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, content-root-once and relative-path output, numeric ID sorting, `--verbose`, directory before the command, help |
@@ -147,7 +148,7 @@ These are not deterministic CI tests:
 
 Manual gates performed locally:
 
-- `srm report mapper --refresh` against the live Synthriderz API: 619 mapper records
+- `srm report mapper --refresh` against the live Synthriderz API: 622 mapper records
   fetched across the paged endpoint and written to the shared cache.
 - Full `srm download --reconcile --dry-run` against a real `.synth` file: identified the
   map and reported `Current beatmaps: 1`.

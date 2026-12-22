@@ -180,7 +180,7 @@ srm content recheck <type>:<id> [directory]
 srm fix [directory]
 srm policy [command]
 srm report <type>:<id>
-srm report mapper [selector]
+srm report mapper [username|user-id] [--refresh] [directory]
 srm report summary [directory]
 srm override <type>:<id> [options]
 srm override --detect [directory] [--yes]
@@ -380,8 +380,11 @@ This is a comparison convenience, not the primary identity.
 ### D10 — Mapper cache
 
 Mapper data uses `/api/beatmappers` (paged envelope) and keeps bucketed history using the
-same local-cache approach as votes. Mapper identity is the site user ID. Reports can show
-current values and trend buckets.
+same local-cache approach as votes. The user id is the Synthriderz account and the mapper
+id is the beatmapper profile id; both are stored because the policy block list targets the
+account. Reports show current values, the site mapper score to two decimal places, and
+trend buckets. An empty cache or an uncached selector refreshes automatically. A cache older than
+seven days prints a recommendation to run `--refresh`.
 
 ### D11 — Uploader block list
 
@@ -541,8 +544,8 @@ srm download --override-policy --reason "..."
 
 Overrides are recorded with the decision so a later report can explain why content was
 allowed. `srm policy show` reports the configured blocks and thresholds; `srm report`
-shows cached vote history, and `srm report mapper` shows cached mapper history and
-star/hot flags.
+shows cached vote history, and `srm report mapper` shows cached mapper history,
+star/hot flags, and the distinction between the site user id and mapper id.
 
 ## 4. Paths and storage
 

@@ -459,7 +459,7 @@ internal static class ReportCommand
                 .ThenBy(entry => entry.SiteId ?? int.MaxValue)
                 .ThenBy(entry => entry.FileName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            ConsoleOutput.WriteLogLine($"{definition.Heading}: {entries.Count} ({songsFolderLabel})");
+            ConsoleOutput.WriteLogLine($"{definition.Heading}: {NumberFormatter.FormatCount(entries.Count)} ({songsFolderLabel})");
             WriteAvailabilityEntries(entries, songsFolder);
             Console.WriteLine();
         }
@@ -651,6 +651,8 @@ internal static class ReportCommand
             fileName.StartsWith($"DRAFT-{idText}-", StringComparison.OrdinalIgnoreCase);
     }
 
+    private const int MapperCacheStaleDays = 7;
+
     private static async Task<int> RunMapperReportAsync(
         string[] args,
         ContentApiSource? mapperSource)
@@ -666,16 +668,27 @@ internal static class ReportCommand
             Verbose = false
         };
         var database = new LocalDatabase(logger);
-        await database.LoadExisting();
+        await database.LoadApiCacheExisting(logMessages: false);
 
         bool refresh = false;
         string? selector = null;
+        string? synthDir = null;
         for (int index = 0; index < args.Length; index++)
         {
             string arg = args[index];
             if (arg.Equals("--refresh", StringComparison.OrdinalIgnoreCase))
             {
                 refresh = true;
+            }
+            else if (ContentRootResolver.LooksLikeDirectory(arg))
+            {
+                if (synthDir != null)
+                {
+                    ConsoleOutput.WriteErrorLine("Invalid arguments.");
+                    PrintMapperHelp();
+                    return 2;
+                }
+                synthDir = arg;
             }
             else if (arg.StartsWith("-", StringComparison.Ordinal) || selector != null)
             {
@@ -688,12 +701,40 @@ internal static class ReportCommand
                 selector = arg;
             }
         }
+
+        if (synthDir != null)
+        {
+            string resolvedSynthDir;
+            try
+            {
+                resolvedSynthDir = ContentRootResolver.Resolve(synthDir);
+            }
+            catch (Exception error) when (
+                error is ArgumentException ||
+                error is NotSupportedException ||
+                error is PathTooLongException)
+            {
+                ConsoleOutput.WriteErrorLine($"Invalid directory '{synthDir}'.");
+                return 2;
+            }
+
+            if (!Directory.Exists(resolvedSynthDir))
+            {
+                ConsoleOutput.WriteErrorLine($"Directory '{synthDir}' doesn't exist.");
+                return 2;
+            }
+            FileUtils.OverrideSynthCustomContentDir = resolvedSynthDir;
+        }
+
+        List<MapperSnapshot> snapshots = database.GetMapperSnapshotsCopy();
+        if (!refresh)
+        {
+            WarnIfMapperCacheIsStale(snapshots);
+        }
+
         if (refresh)
         {
-            int refreshed = await MapperCacheSync.RefreshAsync(
-                logger,
-                database,
-                mapperSource);
+            int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource);
             if (refreshed < 0)
             {
                 ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
@@ -704,54 +745,153 @@ internal static class ReportCommand
             {
                 return 0;
             }
+            snapshots = database.GetMapperSnapshotsCopy();
         }
 
         if (selector == null)
         {
-            List<MapperSnapshot> snapshots = database.GetMapperSnapshotsCopy();
+            if (snapshots.Count == 0 && !refresh)
+            {
+                ConsoleOutput.WriteInfo(
+                    "No cached mapper history; refreshing the mapper cache...");
+                int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource);
+                if (refreshed < 0)
+                {
+                    ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
+                    return 1;
+                }
+                ConsoleOutput.WriteLogLine($"Refreshed {Pluralize.Count(refreshed, "mapper record")}.");
+                snapshots = database.GetMapperSnapshotsCopy();
+            }
+
             if (snapshots.Count == 0)
             {
-                ConsoleOutput.WriteLogLine("No cached mapper history.");
+                ConsoleOutput.WriteLogLine(
+                    "No cached mapper history. Run 'srm report mapper --refresh' to fetch it.");
                 return 0;
             }
-            ConsoleOutput.WriteSubsection("Cached mappers");
-            foreach (MapperSnapshot snapshot in snapshots)
-            {
-                string flags = snapshot.IsCurated ? "star" : "";
-                if (snapshot.IsHot)
-                {
-                    flags = flags.Length == 0 ? "hot" : flags + ", hot";
-                }
-                ConsoleOutput.WriteLogLine(
-                    $"  {snapshot.Username ?? "unknown"} (user {snapshot.UserId})  " +
-                    $"beatmaps {snapshot.BeatmapCount}  rating " +
-                    $"{(snapshot.Rating.HasValue ? snapshot.Rating.Value.ToString("0.##") : "?")}  " +
-                    $"flags {(flags.Length == 0 ? "none" : flags)}");
-            }
+            WriteCachedMappers(snapshots);
             return 0;
         }
 
-        MapperSnapshot? current = int.TryParse(selector, out int userId)
-            ? database.GetMapperSnapshotByUserId(userId)
-            : database.GetMapperSnapshotByUsername(selector);
+        MapperSnapshot? current = FindMapper(database, selector);
+        if (current == null && !refresh)
+        {
+            ConsoleOutput.WriteInfo(
+                $"Mapper '{selector}' is not cached; refreshing the mapper cache...");
+            int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource);
+            if (refreshed < 0)
+            {
+                ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
+                return 1;
+            }
+            ConsoleOutput.WriteLogLine($"Refreshed {Pluralize.Count(refreshed, "mapper record")}.");
+            current = FindMapper(database, selector);
+        }
+
         if (current == null)
         {
-            ConsoleOutput.WriteLogLine($"No cached mapper history for {selector}.");
+            ConsoleOutput.WriteWarning($"No mapper found for {selector}.");
             return 0;
         }
 
-        ConsoleOutput.WriteLogLine($"{current.Username ?? "unknown"} (user {current.UserId})");
-        ConsoleOutput.WriteLogLine($"  mapper id:  {current.MapperId}");
-        ConsoleOutput.WriteLogLine($"  beatmaps:   {current.BeatmapCount}");
-        ConsoleOutput.WriteLogLine($"  rating:     {(current.Rating.HasValue ? current.Rating.Value.ToString("0.##") : "?")}");
-        ConsoleOutput.WriteLogLine($"  score:      {current.Score ?? "?"}");
-        ConsoleOutput.WriteLogLine($"  votes:      {current.UpvoteCount} up / {current.DownvoteCount} down (diff {current.VoteDiff})");
-        ConsoleOutput.WriteLogLine($"  downloads:  {current.DownloadCount}");
-        ConsoleOutput.WriteLogLine($"  star:       {(current.IsCurated ? "yes" : "no")}");
-        ConsoleOutput.WriteLogLine($"  hot:        {(current.IsHot ? "yes" : "no")}");
+        WriteMapperProfile(database, current);
+        return 0;
+    }
+
+    private static Task<int> RefreshMapperCacheAsync(
+        ILogHandler logger,
+        LocalDatabase database,
+        ContentApiSource? mapperSource) =>
+        MapperCacheSync.RefreshAsync(
+            logger,
+            database,
+            mapperSource,
+            saveLocalDatabase: false);
+
+    private static MapperSnapshot? FindMapper(LocalDatabase database, string selector) =>
+        int.TryParse(selector, out int userId)
+            ? database.GetMapperSnapshotByUserId(userId)
+            : database.GetMapperSnapshotByUsername(selector);
+
+    private static void WarnIfMapperCacheIsStale(IReadOnlyList<MapperSnapshot> snapshots)
+    {
+        DateTime? newest = snapshots
+            .Select(snapshot => snapshot.LastObservedAtUtc == default
+                ? snapshot.BucketStartUtc
+                : snapshot.LastObservedAtUtc)
+            .Where(observed => observed != default)
+            .DefaultIfEmpty()
+            .Max();
+        if (newest == null || newest.Value == default)
+        {
+            return;
+        }
+
+        TimeSpan age = DateTime.UtcNow - newest.Value;
+        if (age <= TimeSpan.FromDays(MapperCacheStaleDays))
+        {
+            return;
+        }
+
+        int days = Math.Max(1, (int)Math.Floor(age.TotalDays));
+        ConsoleOutput.WriteWarning(
+            $"Mapper cache is {NumberFormatter.FormatCount(days)} days old. " +
+            "Run 'srm report mapper --refresh' to update it.");
+    }
+
+    private static void WriteCachedMappers(IReadOnlyList<MapperSnapshot> snapshots)
+    {
+        ConsoleOutput.WriteSubsection("Cached mappers");
+        foreach (MapperSnapshot snapshot in snapshots)
+        {
+            string flags = snapshot.IsCurated ? "star" : "";
+            if (snapshot.IsHot)
+            {
+                flags = flags.Length == 0 ? "hot" : flags + ", hot";
+            }
+            ConsoleOutput.WriteKeyValue(
+                $"  {snapshot.Username ?? "unknown"} (user {snapshot.UserId})  ",
+                $"mapper {snapshot.MapperId}  " +
+                $"beatmaps {NumberFormatter.FormatCount(snapshot.BeatmapCount)}  " +
+                $"rating {NumberFormatter.FormatDecimal(snapshot.Rating)}  " +
+                $"flags {(flags.Length == 0 ? "none" : flags)}",
+                valueColor: snapshot.IsCurated || snapshot.IsHot
+                    ? ConsoleOutput.SuccessColor
+                    : ConsoleOutput.BodyColor);
+        }
+    }
+
+    private static void WriteMapperProfile(LocalDatabase database, MapperSnapshot current)
+    {
+        ConsoleOutput.WriteTitle($"{current.Username ?? "unknown"} (user {current.UserId})");
+        ConsoleOutput.WriteSubsection("  Account");
+        ConsoleOutput.WriteKeyValue("  user id:    ", $"{current.UserId} (Synthriderz account)");
+        ConsoleOutput.WriteKeyValue("  mapper id:  ", $"{current.MapperId} (beatmapper profile)");
+
+        ConsoleOutput.WriteSubsection("  Activity");
+        ConsoleOutput.WriteKeyValue("  beatmaps:   ", NumberFormatter.FormatCount(current.BeatmapCount));
+        ConsoleOutput.WriteKeyValue("  rating:     ", NumberFormatter.FormatDecimal(current.Rating));
+        ConsoleOutput.WriteKeyValue("  score:      ", $"{NumberFormatter.FormatScore(current.Score)} (site score)");
+        ConsoleOutput.WriteKeyValue(
+            "  votes:      ",
+            $"{NumberFormatter.FormatCount(current.UpvoteCount)} up / " +
+            $"{NumberFormatter.FormatCount(current.DownvoteCount)} down " +
+            $"(diff {NumberFormatter.FormatCount(current.VoteDiff)})");
+        ConsoleOutput.WriteKeyValue("  downloads:  ", NumberFormatter.FormatCount(current.DownloadCount));
+        ConsoleOutput.WriteKeyValue(
+            "  star:       ",
+            current.IsCurated ? "yes" : "no",
+            valueColor: current.IsCurated ? ConsoleOutput.SuccessColor : ConsoleOutput.BodyColor);
+        ConsoleOutput.WriteKeyValue(
+            "  hot:        ",
+            current.IsHot ? "yes" : "no",
+            valueColor: current.IsHot ? ConsoleOutput.SuccessColor : ConsoleOutput.BodyColor);
+
         List<MapperSnapshot> history = database.GetMapperHistoryCopy(current.UserId);
         if (history.Count > 0)
         {
+            ConsoleOutput.WriteSubsection("  History");
             ConsoleOutput.WriteLogLine(
                 $"  history:    {history[0].BucketStartUtc:yyyy-MM-dd} through " +
                 $"{history[^1].BucketStartUtc:yyyy-MM-dd}");
@@ -759,13 +899,15 @@ internal static class ReportCommand
             foreach (MapperSnapshot bucket in history)
             {
                 ConsoleOutput.WriteLogLine(
-                    $"    {bucket.BucketStartUtc:yyyy-MM-dd}  beatmaps {bucket.BeatmapCount}  " +
-                    $"rating {(bucket.Rating.HasValue ? bucket.Rating.Value.ToString("0.##") : "?")}  " +
-                    $"star {(bucket.IsCurated ? "yes" : "no")}  hot {(bucket.IsHot ? "yes" : "no")}");
+                    $"    {bucket.BucketStartUtc:yyyy-MM-dd}  " +
+                    $"beatmaps {NumberFormatter.FormatCount(bucket.BeatmapCount)}  " +
+                    $"rating {NumberFormatter.FormatDecimal(bucket.Rating)}  " +
+                    $"star {(bucket.IsCurated ? "yes" : "no")}  " +
+                    $"hot {(bucket.IsHot ? "yes" : "no")}");
             }
         }
-        return 0;
     }
+
 
     private static void WriteLocalFiles(
         LocalDatabase database,
@@ -877,10 +1019,18 @@ internal static class ReportCommand
     private static void PrintMapperHelp()
     {
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm report mapper [--refresh]");
-        ConsoleOutput.WriteHelpLine("  srm report mapper <username|user-id>");
+        ConsoleOutput.WriteHelpLine("  srm report mapper [username|user-id] [--refresh] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm report mapper [--refresh] [directory]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("--refresh fetches /api/beatmappers and updates the shared mapper cache.");
         ConsoleOutput.WriteHelpLine("Without a selector, lists the current cached mapper snapshot for each user.");
+        ConsoleOutput.WriteHelpLine("An empty cache or an uncached selector refreshes automatically. A cache older than 7 days");
+        ConsoleOutput.WriteHelpLine("prints a warning with the --refresh command.");
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpLine("A selector is a Synthriderz username or numeric user id. The user id is the");
+        ConsoleOutput.WriteHelpLine("site account; the mapper id is the beatmapper profile id. The site score is");
+        ConsoleOutput.WriteHelpLine("shown to two decimal places. Counts use the current locale.");
+        ConsoleOutput.WriteHelpLine("The optional directory is accepted for command consistency; mapper history");
+        ConsoleOutput.WriteHelpLine("lives in the shared api-cache.sqlite file.");
     }
 }

@@ -25,7 +25,7 @@ srm content recheck <type>:<id>        # clear a removed tombstone and check one
 srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply resolved timestamps
 srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
-srm report mapper [selector]           # show cached mapper history or refresh it
+srm report mapper [selector] [--refresh] [directory]  # show cached mapper history
 srm report summary [directory]         # list removed, republished, and never-on-site maps
 srm override <type>:<id> [options]     # replace cached API metadata
 srm override --detect [directory]      # review SynthDB metadata edits against the API cache
@@ -177,7 +177,7 @@ path, platform, or partial-file safety checks.
 
 ```text
 srm report <type>:<id>
-srm report mapper [username|user-id] [--refresh]
+srm report mapper [username|user-id] [--refresh] [directory]
 srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]
 ```
 
@@ -191,7 +191,7 @@ tombstone when one exists.
 maps republished under a new ID, maps no longer available on the site, unpublished
 beatmaps, unconfirmed previously published beatmaps, maps whose availability has not been
 checked, removed draft beatmaps, unpublished draft beatmaps, drafts with a published
-version (archive candidates), private drafts with no Z properties, and local maps that
+version (archive candidates), private drafts with no Synthriderz properties, and local maps that
 were never available on the site. Without `--refresh`, the report uses cached availability
 and tombstones and makes no network requests. With `--refresh`, it rechecks every current
 map ID, including files that are not in the local database, and updates the cache before
@@ -213,6 +213,14 @@ srm report summary --exclude private-drafts,never-on-site
 Mapper history is fetched from the paged `/api/beatmappers` endpoint. `--refresh` updates
 the shared cache; without a selector the command lists cached mappers and their star/hot
 flags. `srm report mapper <selector>` prints the current snapshot and its daily buckets.
+If the cache is empty or the selector is not cached, the command refreshes automatically
+and retries. If the
+cache is more than seven days old, it prints a warning recommending `--refresh`.
+
+The selector is either a Synthriderz username or numeric user id. The user id is the site
+account; the mapper id is the separate beatmapper profile id. The score is the site's
+mapper score, shown to two decimal places. Counts use the current locale, so an en-US
+console shows `1,253,443` downloads.
 
 ### Metadata overrides
 

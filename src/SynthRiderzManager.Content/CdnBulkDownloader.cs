@@ -136,19 +136,19 @@ namespace SynthRiderzManager.Content
                 int failedNow = Volatile.Read(ref failed);
                 long bytesNow = Volatile.Read(ref bytesDownloaded);
                 string status =
-                    $"{downloadedNow:N0} downloaded | {skippedNow:N0} skipped | " +
-                    $"{failedNow:N0} failed | {FormatBytes(bytesNow)}";
+                    $"{NumberFormatter.FormatCount(downloadedNow)} downloaded | {NumberFormatter.FormatCount(skippedNow)} skipped | " +
+                    $"{NumberFormatter.FormatCount(failedNow)} failed | {FormatBytes(bytesNow)}";
                 if (progressLogger != null)
                 {
                     progressLogger.ProgressLog(
-                        $"Downloading CDN archives: {processedNow:N0}/{selected.Count:N0} {Pluralize.Word(selected.Count, "file")}",
+                        $"Downloading CDN archives: {NumberFormatter.FormatCount(processedNow)}/{NumberFormatter.FormatCount(selected.Count)} {Pluralize.Word(selected.Count, "file")}",
                         0);
                     progressLogger.ProgressLog(status, 1);
                 }
                 else
                 {
                     _logger.DebugLog(
-                        $"Downloading CDN archives: {processedNow:N0}/{selected.Count:N0} {Pluralize.Word(selected.Count, "file")}; {status}");
+                        $"Downloading CDN archives: {NumberFormatter.FormatCount(processedNow)}/{NumberFormatter.FormatCount(selected.Count)} {Pluralize.Word(selected.Count, "file")}; {status}");
                 }
 
                 progressTimer.Restart();
@@ -440,7 +440,7 @@ namespace SynthRiderzManager.Content
             }
 
             return unit == 0
-                ? $"{bytes:N0} B"
+                ? $"{NumberFormatter.FormatCount(bytes)} B"
                 : $"{value:N1} {units[unit]}";
         }
 

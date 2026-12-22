@@ -91,7 +91,7 @@ internal static class Program
             return args;
         }
 
-        return args.Skip(1).Append(args[0]).ToArray();
+        return args.Skip(1).Append(ContentRootResolver.Normalize(args[0])).ToArray();
     }
 
     private static bool LooksLikeDirectory(string arg) =>
@@ -175,7 +175,8 @@ internal static class Program
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Reports");
         ConsoleOutput.WriteHelpLine("    report <type>:<id>                 Show site version, votes, and local files.");
-        ConsoleOutput.WriteHelpLine("    report mapper [selector]           Show cached mapper history or refresh it.");
+        ConsoleOutput.WriteHelpLine("    report mapper [selector] [--refresh] [directory]");
+        ConsoleOutput.WriteHelpLine("                                       Show cached mapper history; refresh missing data and warn when stale.");
         ConsoleOutput.WriteHelpLine("    report summary [directory]         List removed maps and maps never on the site.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Metadata");

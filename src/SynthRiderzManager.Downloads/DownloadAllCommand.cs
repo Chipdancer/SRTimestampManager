@@ -514,9 +514,9 @@ public class DownloadAllCommand
             string cdnMessage = dryRun
                 ? $"CDN versions: {Pluralize.Count(cdnResult.FilesMissing, "file")} would be downloaded " +
                   $"({CdnBulkDownloader.FormatBytes(cdnResult.BytesPlanned)}); no files written."
-                : $"CDN versions: {cdnResult.Downloaded:N0} downloaded, " +
-                  $"{cdnResult.FilesReused:N0} reused, {cdnResult.FilesMoved:N0} moved, " +
-                  $"{cdnResult.FilesCopied:N0} copied.";
+                : $"CDN versions: {NumberFormatter.FormatCount(cdnResult.Downloaded)} downloaded, " +
+                  $"{NumberFormatter.FormatCount(cdnResult.FilesReused)} reused, {NumberFormatter.FormatCount(cdnResult.FilesMoved)} moved, " +
+                  $"{NumberFormatter.FormatCount(cdnResult.FilesCopied)} copied.";
             if (verbose)
             {
                 logger.DebugLog(cdnMessage);

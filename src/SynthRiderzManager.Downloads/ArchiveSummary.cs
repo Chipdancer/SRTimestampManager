@@ -120,9 +120,9 @@ internal static class ArchiveSummary
             return;
         }
 
-        LogStep(progressLogger, verbose, $"Found {files.Count:N0} map files. Reading metadata...");
+        LogStep(progressLogger, verbose, $"Found {NumberFormatter.FormatCount(files.Count)} map files. Reading metadata...");
         var maps = BuildArchiveFiles(files, localDb, verbose, progressLogger);
-        LogStep(progressLogger, verbose, $"Read {maps.Count:N0} identifiable map records.");
+        LogStep(progressLogger, verbose, $"Read {NumberFormatter.FormatCount(maps.Count)} identifiable map records.");
         var plannedMoves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         LogStep(progressLogger, verbose, "Checking for duplicate current versions...");
@@ -158,7 +158,7 @@ internal static class ArchiveSummary
         {
             LogStep(progressLogger, verbose, "Rebuilding inventory after archive reconciliation...");
             files = EnumerateFiles(customSongsDirectory);
-            LogStep(progressLogger, verbose, $"Found {files.Count:N0} map files. Reading metadata...");
+            LogStep(progressLogger, verbose, $"Found {NumberFormatter.FormatCount(files.Count)} map files. Reading metadata...");
             maps = BuildArchiveFiles(files, localDb, verbose, progressLogger);
         }
         else if (plannedDeletes.Count > 0)
@@ -180,7 +180,7 @@ internal static class ArchiveSummary
             int unpublishedUnidentified = files.Count(file =>
                 string.Equals(file.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) &&
                 !identifiedPaths.Contains(Path.GetFullPath(file.Path)));
-            ConsoleOutput.WriteWarning($"Files without readable beatmap IDs: {unidentifiedFileCount} " +
+            ConsoleOutput.WriteWarning($"Files without readable beatmap IDs: {NumberFormatter.FormatCount(unidentifiedFileCount)} " +
                 $"(CustomSongs: {currentUnidentified} counted as Not on Z, " +
                 $"UNPUBLISHED: {unpublishedUnidentified} counted as UNPUBLISHED, archives omitted from version groups).");
         }
@@ -253,7 +253,7 @@ internal static class ArchiveSummary
                 LogProgress(
                     progressLogger,
                     true,
-                    $"Metadata scan: {processed:N0}/{files.Count:N0} files; {maps.Count:N0} identifiable ({timing}).");
+                    $"Metadata scan: {NumberFormatter.FormatCount(processed)}/{NumberFormatter.FormatCount(files.Count)} files; {NumberFormatter.FormatCount(maps.Count)} identifiable ({timing}).");
                 progressTimer.Restart();
             }
         }
@@ -428,7 +428,7 @@ internal static class ArchiveSummary
                 LogProgress(
                     progressLogger,
                     true,
-                    $"Checking current versions: {completedComparisons:N0}/{totalComparisons:N0} comparisons; " +
+                    $"Checking current versions: {NumberFormatter.FormatCount(completedComparisons)}/{NumberFormatter.FormatCount(totalComparisons)} comparisons; " +
                     $"archiving {Path.GetFileName(oldFile.Path)} to {destinationFolder}.");
                 if (progressTimer.Elapsed >= TimeSpan.FromSeconds(1) ||
                     completedComparisons == totalComparisons)
@@ -439,7 +439,7 @@ internal static class ArchiveSummary
                     LogProgress(
                         progressLogger,
                         true,
-                        $"Checked {completedComparisons:N0}/{totalComparisons:N0} current-version comparisons ({timing}).");
+                        $"Checked {NumberFormatter.FormatCount(completedComparisons)}/{NumberFormatter.FormatCount(totalComparisons)} current-version comparisons ({timing}).");
                     progressTimer.Restart();
                 }
 
@@ -520,7 +520,7 @@ internal static class ArchiveSummary
                     LogProgress(
                         progressLogger,
                         true,
-                        $"Archive comparison scan: {processed:N0}/{archivedFileCount:N0} files ({timing}).");
+                        $"Archive comparison scan: {NumberFormatter.FormatCount(processed)}/{NumberFormatter.FormatCount(archivedFileCount)} files ({timing}).");
                     progressTimer.Restart();
                 }
 
@@ -539,7 +539,7 @@ internal static class ArchiveSummary
                 else
                 {
                     ConsoleOutput.WriteLogLine(
-                        $"Checking archived copy {processed:N0}/{archivedFileCount:N0}: " +
+                        $"Checking archived copy {NumberFormatter.FormatCount(processed)}/{NumberFormatter.FormatCount(archivedFileCount)}: " +
                         $"{Path.GetFileName(archivedPath)} against {Pluralize.Count(activePaths.Count, "current file")}.");
                 }
 
@@ -587,7 +587,7 @@ internal static class ArchiveSummary
             LogProgress(
                 progressLogger,
                 true,
-                $"Archive comparison scan: {archivedFileCount:N0}/{archivedFileCount:N0} files ({totalTimer.Elapsed.TotalSeconds:F1}s total).");
+                $"Archive comparison scan: {NumberFormatter.FormatCount(archivedFileCount)}/{NumberFormatter.FormatCount(archivedFileCount)} files ({totalTimer.Elapsed.TotalSeconds:F1}s total).");
         }
         CompleteProgress(progressLogger);
         return plannedDeletes;
@@ -777,7 +777,7 @@ internal static class ArchiveSummary
         {
             string idList = string.Join(", ", missingWithoutActiveCopy.Take(20));
             string suffix = missingWithoutActiveCopy.Length > 20 ? ", ..." : "";
-            ConsoleOutput.WriteWarning($"Confirmed missing with no active copy: {missingWithoutActiveCopy.Length} " +
+            ConsoleOutput.WriteWarning($"Confirmed missing with no active copy: {NumberFormatter.FormatCount(missingWithoutActiveCopy.Length)} " +
                 $"(IDs {idList}{suffix})");
         }
     }

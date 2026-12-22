@@ -51,6 +51,16 @@ namespace SynthRiderzManager.Core
         public static void WriteProgressDetail(string message) =>
             Write(message, ProgressDetailColor);
 
+        public static void WriteKeyValue(
+            string label,
+            string value,
+            ConsoleColor labelColor = InfoColor,
+            ConsoleColor valueColor = BodyColor)
+        {
+            Write(label, labelColor);
+            WriteLine(value, valueColor);
+        }
+
         public static void WriteHelpTitle(string message) =>
             WriteTitle(message);
 
