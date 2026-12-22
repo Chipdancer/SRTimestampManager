@@ -1061,7 +1061,7 @@ namespace SRTimestampLib
         {
             int numProcessed = 0;
             int numUpdated = 0;
-            int numArchiveFallbacks = 0;
+            int mappingUpdated = 0;
             int totalMappings = mappings.MapTimestamps.Count;
             var mappedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var localMapsByFileName = db.GetLocalMapsCopy()
@@ -1106,6 +1106,8 @@ namespace SRTimestampLib
             var progressTimer = Stopwatch.StartNew();
             int fallbackProcessed = 0;
             int fallbackTotal = 0;
+            int fallbackMapped = 0;
+            int fallbackUpdated = 0;
             void ReportStatus(string phase, string status)
             {
                 if (useLiveProgress && progressLogger != null)
@@ -1127,8 +1129,8 @@ namespace SRTimestampLib
                 }
 
                 ReportStatus(
-                    "Applying local timestamp mappings...",
-                    $"Applied {numProcessed}/{totalMappings} timestamp mappings | Updated {numUpdated}");
+                    "Applying saved timestamp mappings...",
+                    $"Checked {numProcessed}/{totalMappings} saved mappings | Updated {mappingUpdated}");
                 progressTimer.Restart();
             }
 
@@ -1140,8 +1142,9 @@ namespace SRTimestampLib
                 }
 
                 ReportStatus(
-                    "Applying archive fallback timestamps...",
-                    $"Checked {fallbackProcessed}/{fallbackTotal} fallback maps | Updated {numUpdated}");
+                    "Checking fallback timestamps for local files without a saved mapping...",
+                    $"Checked {fallbackProcessed}/{fallbackTotal} local map files | " +
+                    $"Skipped {fallbackMapped} mapped | Updated {fallbackUpdated}");
                 progressTimer.Restart();
             }
 
@@ -1271,6 +1274,7 @@ namespace SRTimestampLib
                             if (mappingChanged)
                             {
                                 numUpdated++;
+                                mappingUpdated++;
                             }
                             timestampState.FilesystemTimestampUtc = selectedTimestamp;
                             timestampState.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
@@ -1290,7 +1294,9 @@ namespace SRTimestampLib
                 // subdirectories. Fall back to the API cache and then to archive metadata.
                 if (progressLogger != null)
                 {
-                    progressLogger.ProgressLog("Scanning local files for timestamp fallback...", 0);
+                    progressLogger.ProgressLog(
+                        "Scanning local files without a saved timestamp mapping...",
+                        0);
                 }
                 List<string> fallbackPaths = GetAllCustomMapPaths().ToList();
                 fallbackTotal = fallbackPaths.Count;
@@ -1306,6 +1312,7 @@ namespace SRTimestampLib
                     fallbackProcessed++;
                     if (mappedPaths.Contains(Path.GetFullPath(mapPath)))
                     {
+                        fallbackMapped++;
                         ReportFallbackProgress();
                         continue;
                     }
@@ -1357,13 +1364,7 @@ namespace SRTimestampLib
                         archiveChanged)
                     {
                         numUpdated++;
-                        if (string.Equals(
-                                timestampState.DesiredTimestampSource,
-                                TimestampSources.ArchiveFallbackLatest,
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            numArchiveFallbacks++;
-                        }
+                        fallbackUpdated++;
 
                         if (localMap != null)
                         {
@@ -1380,8 +1381,9 @@ namespace SRTimestampLib
                 ReportFallbackProgress(force: true);
                 ReportProgress(force: true);
                 string summary =
-                    $"Finished applying local timestamp mappings: updated {numUpdated} " +
-                    $"({numArchiveFallbacks} from archives)";
+                    $"Timestamp update complete: {totalMappings} saved mappings checked " +
+                    $"({mappingUpdated} updated); {fallbackTotal} local map files checked " +
+                    $"({fallbackMapped} already mapped, {fallbackUpdated} updated).";
                 if (progressLogger != null)
                 {
                     progressLogger.ProgressLog(summary, 0);

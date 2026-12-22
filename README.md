@@ -241,6 +241,14 @@ timestamp more than one day away from the newest other JSON/BIN timestamp is rej
 favor of the newer archive timestamp. Existing timestamps are changed only when their value
 differs.
 
+`srm fix` applies saved `sr_timestamp_mapping.json` entries first, then scans every local
+`.synth` file that was not covered by a saved mapping. The fallback total is larger because
+it includes nested archive folders such as `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`, and
+`REMOVED`; files already handled by a saved mapping are skipped. Progress reports
+`Checked` as files processed, not files changed. `Updated` counts only files whose
+modification time actually changed, so `Updated 0` means every checked timestamp already
+matched.
+
 On non-dry-run `--scan-all`/`--ids` and `--reconcile` runs, song-name markers are checked
 for every installed map tracked by SynthDB. Regular incremental downloads check only maps
 present in that run's API results. Published Z maps get a ` Z-<id>` suffix. Unpublished,
@@ -514,6 +522,12 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.7
+
+- Timestamp progress now distinguishes saved mappings from the fallback scan of local map
+  files, shows how many files were already mapped, and reports processed files separately
+  from files whose modification time actually changed.
 
 ## Version 1.15.6
 

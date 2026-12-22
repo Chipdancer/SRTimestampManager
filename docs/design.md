@@ -1010,6 +1010,12 @@ A rejected archive fallback follows the same order.
 or the leading filename ID is used to look up cached API metadata. This keeps nested and
 renamed files on the same timestamp path as top-level files.
 
+The saved mapping pass covers entries from `sr_timestamp_mapping.json`. A second fallback
+pass scans every `.synth` file under `CustomSongs`, including nested archive folders, so its
+total can be larger than the saved mapping count. Files already handled by a saved mapping
+are skipped. Progress output reports `Checked` as files processed, while `Updated` counts
+only files whose modification time changed.
+
 `CdnContentInstaller` handles stage installs from the CDN listing. It writes selected
 platform variants directly to `CustomStages`, reuses existing files by size and optional
 ETag, records `ContentFileRecord` rows in `library.sqlite`, applies `TimestampSelector`

@@ -76,7 +76,7 @@ namespace SRTimestampFixer
             await customFileManager.Initialize(cancellation.Token);
             var localMappings = await customFileManager.GetLocalTimestampMappings();
 
-            logger.DebugLog($"{localMappings.MapTimestamps.Count} mappings found");
+            logger.DebugLog($"Loaded {localMappings.MapTimestamps.Count} saved timestamp mappings.");
 
             // Apply saved timestamp values to all local files
             await customFileManager.ApplyLocalMappings(localMappings, cancellation.Token);

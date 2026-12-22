@@ -180,7 +180,13 @@ namespace SRTimestampLib.Tests
             Assert.Equal(archiveTime.UtcDateTime, File.GetLastWriteTimeUtc(mapPath), TimeSpan.FromSeconds(2));
             Assert.Contains(
                 _logger.DebugMessages,
-                message => message.Contains("Checked 1/1 fallback maps", StringComparison.Ordinal));
+                message => message.Contains("Checked 1/1 local map files", StringComparison.Ordinal));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    "Timestamp update complete: 0 saved mappings checked (0 updated); " +
+                    "1 local map files checked (0 already mapped, 1 updated).",
+                    StringComparison.Ordinal));
         }
 
         [Fact]
@@ -232,6 +238,12 @@ namespace SRTimestampLib.Tests
                 File.SetLastAccessTimeUtc(mapPath, untouchedAccessTime);
                 await manager.ApplyLocalMappings(mappings);
                 Assert.Equal(untouchedAccessTime, File.GetLastAccessTimeUtc(mapPath), TimeSpan.FromSeconds(1));
+                Assert.Contains(
+                    _logger.DebugMessages,
+                    message => message.Contains(
+                        "Timestamp update complete: 1 saved mappings checked (1 updated); " +
+                        "1 local map files checked (1 already mapped, 0 updated).",
+                        StringComparison.Ordinal));
             }
             finally
             {
