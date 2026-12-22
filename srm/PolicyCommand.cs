@@ -426,6 +426,14 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
         ConsoleOutput.WriteHelpLine("one block, and --override-policy --reason bypasses policy for a single download run.");
         Console.WriteLine();
+        ConsoleOutput.WriteHelpSection("Displayed settings");
+        ConsoleOutput.WriteHelpLine("  srm policy show lists thresholds, map filter defaults, blocked uploaders, and");
+        ConsoleOutput.WriteHelpLine("  blocked content.");
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpSection("Per-run map filter overrides");
+        ConsoleOutput.WriteHelpLine("  srm download --include-converts");
+        ConsoleOutput.WriteHelpLine("  srm download --include-automapper");
+        Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
         ConsoleOutput.WriteHelpLine("  srm policy show");
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");

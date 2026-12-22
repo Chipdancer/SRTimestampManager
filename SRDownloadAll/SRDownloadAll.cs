@@ -655,6 +655,7 @@ public class SRDownloadAll
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps for this run.");
         WriteHelpLine("--include-converts, --include-automapper");
         WriteHelpLine("  Include them even when 'srm policy set' makes skipping the default.");
+        WriteHelpLine("  Defaults are listed by 'srm policy show'.");
         WriteHelpLine("--synplicity");
         WriteHelpLine("  Allow the Synplicity fallback when the Z download fails.");
         WriteHelpLine("--torrent");

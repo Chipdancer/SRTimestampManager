@@ -94,7 +94,8 @@ first run, it starts at the Unix epoch. Use `--since` to choose a fixed time win
 `--scan-all` or `--ids`. To make skipping permanent, run
 `srm policy set --skip-converts true --skip-automapper true`. Use
 `--include-converts` or `--include-automapper` for a single run that overrides those
-defaults.
+defaults. `srm policy show` lists every persistent policy setting, including the map
+filter defaults.
 
 ### Content downloads
 
@@ -132,7 +133,7 @@ blocks identify one item by type and site ID. Thresholds are optional; `none` di
 Rating uses the site's `0` to `1` value. The mapper requirement flags take an explicit
 `true` or `false`. `--skip-converts` and `--skip-automapper` set the default map filters
 for later downloads; the download flags `--include-converts` and `--include-automapper`
-override those defaults for one run.
+override those defaults for one run. `srm policy show` prints all of these settings.
 
 Normal downloads skip blocked content and report every reason:
 
@@ -530,6 +531,12 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.9
+
+- `srm --help` and `srm help policy` now list the persistent convert/Automapper skip
+  defaults and the per-run include overrides.
+- `srm policy show` is documented as the single place to list all policy settings.
 
 ## Version 1.15.8
 

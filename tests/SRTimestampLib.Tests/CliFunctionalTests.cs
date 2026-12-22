@@ -61,6 +61,8 @@ namespace SRTimestampLib.Tests
             Assert.Contains("Usage", capture.Out);
             Assert.Contains("report summary", capture.Out);
             Assert.Contains("policy block", capture.Out);
+            Assert.Contains("--skip-converts", capture.Out);
+            Assert.Contains("--include-converts", capture.Out);
             Assert.Contains("Examples", capture.Out);
             Assert.Contains("Exit codes", capture.Out);
 
@@ -81,6 +83,9 @@ namespace SRTimestampLib.Tests
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "policy" }));
             Assert.Contains("srm policy set", capture.Out);
+            Assert.Contains("--skip-converts", capture.Out);
+            Assert.Contains("--include-converts", capture.Out);
+            Assert.Contains("Displayed settings", capture.Out);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "help", "not-a-command" }));
@@ -497,6 +502,9 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
             Assert.Contains("Policy file", capture.Out);
+            Assert.Contains("Map filters", capture.Out);
+            Assert.Contains("skip converts by default", capture.Out);
+            Assert.Contains("skip automapper by default", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[]

@@ -489,7 +489,7 @@ instead of silently allowing or rejecting the map.
 `SkipConvertsByDefault` and `SkipAutomapperByDefault` make those map filters persistent.
 The per-run `--skip-converts` and `--skip-automapper` flags still force a skip, while
 `--include-converts` and `--include-automapper` force inclusion and override the saved
-default for one run.
+default for one run. `srm policy show` is the complete view of persistent policy settings.
 
 ### D13 — Brute force and overrides
 

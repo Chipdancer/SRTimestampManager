@@ -129,7 +129,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 77.1% lines (11803/15313), 68.8% branches (5854/8514)
+Overall: 77.1% lines (11816/15326), 68.8% branches (5854/8514)
 ```
 
 The CI floor is **68% lines / 60% branches** (latest local run: 568 tests, 77.1% lines / 68.8% branches). Raise the floor when coverage rises; do not
@@ -174,7 +174,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.15.8:
+Manual gates to run for 1.15.9:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`

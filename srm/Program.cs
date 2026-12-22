@@ -180,12 +180,15 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  for normal library repair.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Policy");
-        ConsoleOutput.WriteHelpLine("    policy show                        Show thresholds and blocked uploaders/content.");
+        ConsoleOutput.WriteHelpLine("    policy show                        Show all thresholds, map filters, and blocks.");
         ConsoleOutput.WriteHelpLine("    policy block uploader <id>         Block an uploader.");
         ConsoleOutput.WriteHelpLine("    policy block content <type>:<id>   Block one content item.");
         ConsoleOutput.WriteHelpLine("    policy unblock <uploader|content> <id>");
         ConsoleOutput.WriteHelpLine("                                       Remove a block.");
-        ConsoleOutput.WriteHelpLine("    policy set [options]               Change download thresholds and default map filters.");
+        ConsoleOutput.WriteHelpLine("    policy set [options]               Change thresholds and default map filters.");
+        ConsoleOutput.WriteHelpLine("      --skip-converts <true|false>     Skip Beat Saber conversions by default.");
+        ConsoleOutput.WriteHelpLine("      --skip-automapper <true|false>   Skip Automapper maps by default.");
+        ConsoleOutput.WriteHelpLine("  Per-run overrides: --include-converts, --include-automapper");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Reports");
         ConsoleOutput.WriteHelpLine("    report <type>:<id>                 Show site version, votes, and local files.");
