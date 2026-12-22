@@ -30,16 +30,16 @@ Rules:
 
 Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 
-### SRTimestampLib
+### SynthRiderzManager.Core
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests` |
-| `SRLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
+| `ConsoleLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
 | `FileUtils` paths, copying, quarantine, timestamps | ✅ | ✅ | ➖ | ✅ | `FileUtilsTests`, `FileUtilsEdgeTests`, `SecurityHardeningTests`; includes SHA-256 and one-pass SHA-256/MD5 output and missing-file handling |
-| `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, legacy SQLite JSON-state round trip and backup recovery, restore opt-out, invalid parent |
-| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `ReleaseEngineeringTests`, `LocalDatabaseTests`, `ContentOverrideTests`, `TimestampResolverTests`; normalized tables, schema v7, cached content-file MD5 and modification time, timestamp provenance JSON, content metadata snapshots, resolved timestamps, metadata overrides, map version history, backup restore, old JSON-state migration |
+| `JsonStateFile`, `SqliteStateFile` | ✅ | ✅ | ➖ | ✅ | `CoverageGapTests`; atomic replace, SQLite JSON-state round trip and backup recovery, restore opt-out, invalid parent |
+| `SqliteDatabaseStore` | ✅ | ➖ | ➖ | ✅ | `SqliteSchemaTests`, `ReleaseEngineeringTests`, `LocalDatabaseTests`, `ContentOverrideTests`, `TimestampResolverTests`; normalized tables, schema v7, cached content-file MD5 and modification time, timestamp provenance JSON, content metadata snapshots, resolved timestamps, metadata overrides, map version history, backup restore |
 | `ApiCache` | ✅ | ➖ | ➖ | ✅ | `LocalDatabaseTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `ContentOverrideTests`, `TimestampResolverTests`; shared cache, single load on startup, content metadata snapshots including CDN listing metadata, resolved timestamps, title, artist, mapper, stage name, and stage author overrides, vote and mapper identities and daily buckets, schema migration, corrupt-primary recovery |
 | `LocalDatabase` | ✅ | ✅ | ➖ | ✅ | `LocalDatabaseTests`, `LocalDatabaseEdgeTests`, `SqliteSchemaTests`, `ReleaseEngineeringTests`, `VoteHistoryTests`, `MapperHistoryTests`, `StateSchemaTests`; normalized library tables, indexes, archive cache, schema migration, concurrency, immutable map-type flags, vote and mapper history persistence, content-file records and MD5 cache invalidation by length and modification time, same-ID duplicate-hash replacement across archive folders, multiple IDs sharing one hash, duplicate version-key dedupe, timestamps, map versions, tombstones, shared/per-installation root selection |
 | `InstallLock` | ✅ | ✅ | ➖ | ✅ | `InstallLockTests`; lock holder, second process, stale metadata recovery |
@@ -47,7 +47,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
 | `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, persistent convert/Automapper skip defaults, per-run include overrides, and library overrides layered over global policy, overrides, reasons, schema migration, round trip and corrupt-file fallback |
-| `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`, `ReleaseEngineeringTests`; compact mapping, hash fallback, metadata-gated archive fallback, nested-subdirectory scanning, cached API timestamps, CDN/archive comparison, stale API state cleared for archived/draft files, provenance, saved-mapping and fallback progress counts, unsupported-root SynthDB-only behavior |
+| `CustomFileManager` timestamps | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `ReleaseEngineeringTests`; metadata-gated archive fallback, nested-subdirectory scanning, cached API timestamps, CDN/archive comparison, stale API state cleared for archived/draft files, provenance, fallback progress counts, unsupported-root SynthDB-only behavior |
 | `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, API-first precedence, `track.data.json` old-version selection, CDN fallback, and archive fallback |
 | `TimestampResolver` | ✅ | ➖ | ➖ | ✅ | `TimestampResolverTests`; first accepted value is persisted and reused, state provenance is restored, and separate versions of one map keep separate timestamps |
 | `MapVersionHelper` | ✅ | ➖ | ➖ | ➖ | `ReleaseEngineeringTests`; unversioned files are version 1, `vN` parsing, versioned filename construction |
@@ -56,14 +56,14 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `MapperCacheSync` | ✅ | ✅ | ✅ | ✅ | `MapperHistoryTests`; paged `/api/beatmappers` reads, short pages followed by total/page count, failure handling, daily history, shared-cache persistence |
 | `CustomFileManager` SynthDB and markers | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerMarkerTests`, `SongMarkerTests`; published ` Z-` markers, ` U-`/` R-`/` Dr`/` DRAFT`/` !Z!` formatting, 21-character title truncation, version and `-A`/`-BS`/`-ABS` flags, current marker replacement when a map changes status and idempotency, stale-row deletion, marker-based type recovery, confirmed type flags survive sparse API responses, API title precedence over corrupt archive titles, encrypted-metadata repair, unvalidated-track reporting, stage `StagesCache.date_created` writes, dry run, missing SynthDB, DRAFT IDs |
 | `CustomFileManager` SynthDB metadata review | ✅ | ✅ | ➖ | ✅ | `SynthDbMetadataReviewTests`, `CliFunctionalTests`; map `song_name`/`author`/`beatmapper` and stage norm/spin name and author differences, marker stripping, spin-stage preference, per-file override persistence, `srm override --detect --yes` |
-| Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `LocalMapTimestampMappingsTests`, `CoverageGapTests` |
+| Models | ✅ | ➖ | ➖ | ➖ | `MapItemTests`, `CoverageGapTests` |
 
-### SRCustomLib
+### SynthRiderzManager.Content
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
 | `HttpUtils` | ✅ | ✅ | ✅ | ➖ | `HttpUtilsTests`; retries, exhaustion, cancellation, permanent failures, streaming, size cap, truncated body |
-| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`, `ZApiFixtureTests`; every endpoint, paged/bare-array rules, individual item routes, captured fixture parsing with no unmapped top-level fields, mapper paging validation, malformed/empty responses, query construction |
+| `ContentApiSource` | ✅ | ✅ | ✅ | ➖ | `ContentApiSourceTests`, `ContentApiErrorTests`, `SynthriderzApiFixtureTests`; every endpoint, paged/bare-array rules, individual item routes, captured fixture parsing with no unmapped top-level fields, mapper paging validation, malformed/empty responses, query construction |
 | `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording with SHA-256/MD5/length/modification time, installed-content timestamp refresh, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
 | `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, per-type prefixes and extensions, safe key validation, non-map rejection |
 | `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, stage platform variants, publication filtering, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 and stage 174 |
@@ -71,11 +71,11 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, `track.data.json` timestamps for old versions, CDN `LastModified` fallback, highest-version fallback without the API timestamp, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
 | `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, content-file records with cached MD5, timestamp application |
 | `ApiContentArchiver` | ✅ | ✅ | ✅ | ➖ | `CdnArchiveTests`; avatar and playlist API collection reads, download routing, archive layout, response-name fallback |
-| `DownloadManagerZ` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `DownloadManagerZTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse and legacy JSON migration, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, active-copy cleanup for republished IDs, including when no `REMOVED` copy remains, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
-| `DownloadManagerSyn` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
-| `MapMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Z-to-Syn fallback, partial metadata merge, case-insensitive filenames |
+| `SynthriderzDownloadManager` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `SynthriderzDownloadManagerTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, active-copy cleanup for republished IDs, including when no `REMOVED` copy remains, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
+| `SynplicityDownloadManager` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
+| `MapSearchMetadataRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapMetadataMergeTests`; cache hit, Synthriderz-to-Synplicity fallback, partial metadata merge, case-insensitive filenames |
 | `MagnetLinkRepo` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`; remote cache, local fallback, magnet-change invalidation |
-| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`, `CliFunctionalTests`; merge rules, empty-difficulty normalization, Z-only default, and opt-in `--synplicity`/`--torrent` |
+| `MapRepo` fallback selection | ✅ | ✅ | ✅ | ➖ | `MapRepoResultTests`, `MapRepoFunctionalTests`, `CliFunctionalTests`; merge rules, empty-difficulty normalization, Synthriderz-only default, and opt-in `--synplicity`/`--torrent` |
 | `MapRepo` torrent fallback | ⚠️ | ⚠️ | ➖ | ➖ | Opt-in via `--torrent`; path sanitization is unit-tested. Live tracker/torrent transfer remains a manual network gate. |
 | `CustomMapRepoTorrent` | ✅ | ⚠️ | ➖ | ➖ | `TorrentPathTests`, `TorrentCleanupTests`; destination sanitization, SHA-256 verification helper, empty-file cleanup. Live tracker/torrent transfer remains a manual network gate. |
 | `DownloadResult`, `DownloadRange` | ✅ | ➖ | ➖ | ➖ | `DownloadRangeTests`, `MapRepoResultTests` |
@@ -85,20 +85,18 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, and `ContentRootResolver` modern/legacy detection |
+| `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, and `ContentRootResolver` modern/classic detection |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, comma-separated and repeated types, beatmap default, stage/avatar/playlist downloads, dry run, policy skips |
 | `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, injected mapper refresh, and refresh failure |
 | `srm override` | ✅ | ✅ | ➖ | ✅ | `ContentOverrideTests`, `CliFunctionalTests`; help, title/mapper replacement, partial updates, persistence across reload, clear-to-restore, and cached map reads |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; positional `<type>:<id>`, directory before or after the key, tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
-| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; republished maps, removed Z maps, separate removed drafts, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, content-root-once and relative-path output, numeric Z-ID sorting, `--verbose`, directory before the command, help |
+| `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; republished maps, removed Synthriderz maps, separate removed drafts, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, content-root-once and relative-path output, numeric ID sorting, `--verbose`, directory before the command, help |
 | `srm download` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; `--since`, `--scan-all`, `--ids`, `--reconcile`, `--move-old-versions`, scan-only flag validation, missing directory |
 | `srm download --reconcile` flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `ReleaseEngineeringTests`; empty-library reconcile, removed and unconfirmed categories, cached type-marker fallback, newer-draft retention, published-newer draft archiving, and a real local map through `ArchiveSummary.Print` |
 | `srm download` map flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; published-only default, `--include-drafts`, `--include-unpublished`, and `--all-versions` CDN reuse |
-| `SRTimestampFixer` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests`; saved timestamp corrections and `--fix-song-names` SynthDB repair |
-| `SRTimestampFileGenerator` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; help, argument rejection, and generating a mapping from a real local map |
-| `SRTimestampFixerFakeTimes` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`; help, invalid arguments, empty library |
+| `srm-fix` (`SynthRiderzManager.Timestamps`) | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests`; resolved timestamps and `--fix-song-names` SynthDB repair |
 
 ### Scripts and release tooling
 
@@ -153,8 +151,6 @@ Manual gates performed locally:
   fetched across the paged endpoint and written to the shared cache.
 - Full `srm download --reconcile --dry-run` against a real `.synth` file: identified the
   map and reported `Current beatmaps: 1`.
-- `srm gen` against a real `.synth` file: wrote
-  `sr_timestamp_mapping.json` with the map hash.
 - `srm cdn mirror ... --all-versions` against the live CDN for map 6463: listed two
   stored versions and downloaded both, then skipped both on a second run by size. The live
   listing is an external service, so the automated tests use `TestHttpServer`.

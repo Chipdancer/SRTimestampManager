@@ -9,7 +9,7 @@ Needs the .NET 10 SDK and Git. PowerShell 7 (`pwsh`) is needed only for the rele
 Windows PowerShell 5.1 works for `scripts/Install-GitHooks.ps1`.
 
 ```powershell
-dotnet restore SRTimestampManager.sln
+dotnet restore SynthRiderzManager.sln
 pwsh ./scripts/Install-GitHooks.ps1
 ```
 
@@ -27,10 +27,10 @@ Three things run the same checks, so a problem is reported by whichever runs fir
 pre-commit hook, the commands below, and CI.
 
 ```powershell
-dotnet format SRTimestampManager.sln --verify-no-changes   # formatting, style, analyzers
-dotnet format analyzers SRTimestampManager.sln --verify-no-changes
-dotnet build SRTimestampManager.sln -c Release -warnaserror
-dotnet test SRTimestampManager.sln -c Release
+dotnet format SynthRiderzManager.sln --verify-no-changes   # formatting, style, analyzers
+dotnet format analyzers SynthRiderzManager.sln --verify-no-changes
+dotnet build SynthRiderzManager.sln -c Release -warnaserror
+dotnet test SynthRiderzManager.sln -c Release
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly               # all five release archives
 ```
 
@@ -44,7 +44,7 @@ script, or a project file changes.
 enforces and the analyzer severities the build reports. A deliberate suppression has a
 comment next to it; add one when you suppress a rule rather than working around it.
 
-`dotnet format SRTimestampManager.sln` applies the fixes it can. Do not hand-align code
+`dotnet format SynthRiderzManager.sln` applies the fixes it can. Do not hand-align code
 the formatter will change back.
 
 ### Dependency and platform checks
@@ -56,7 +56,7 @@ and Linux; a path or process check that only works on one platform is a bug.
 
 ### Tests
 
-`tests/SRTimestampLib.Tests` uses xUnit and covers timestamp parsing, console output
+`tests/SynthRiderzManager.Tests` uses xUnit and covers timestamp parsing, console output
 coloring, file helpers, the offline timestamp mappings, and the local database. Tests use
 real files in a temporary directory and real objects; there are no mocks. Every change
 that adds or modifies behavior must add or update tests in the same change. Add a test for

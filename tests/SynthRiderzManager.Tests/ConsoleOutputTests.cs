@@ -1,0 +1,59 @@
+using System;
+using SynthRiderzManager.Core;
+using Xunit;
+
+namespace SynthRiderzManager.Tests
+{
+    public class ConsoleOutputTests
+    {
+        [Theory]
+        [InlineData("ERROR: could not write file", ConsoleOutput.ErrorColor)]
+        [InlineData("Failed to move file", ConsoleOutput.ErrorColor)]
+        [InlineData("Invalid timestamp", ConsoleOutput.ErrorColor)]
+        [InlineData("Warning: duplicate map", ConsoleOutput.WarningColor)]
+        [InlineData("Would move 3 files", ConsoleOutput.WarningColor)]
+        [InlineData("Dry run: no changes", ConsoleOutput.WarningColor)]
+        [InlineData("Downloaded 12 maps", ConsoleOutput.SuccessColor)]
+        [InlineData("Downloads complete.", ConsoleOutput.SuccessColor)]
+        [InlineData("Scanned 5,521 current beatmaps.", ConsoleOutput.SuccessColor)]
+        [InlineData("Summary complete", ConsoleOutput.SuccessColor)]
+        [InlineData("Loading database", ConsoleOutput.InfoColor)]
+        [InlineData("Scanning installed maps", ConsoleOutput.InfoColor)]
+        [InlineData("Content root: C:\\SynthRidersUC", ConsoleOutput.InfoColor)]
+        [InlineData("Beatmaps no longer available on the site: 484 (CustomSongs\\)", ConsoleOutput.WarningColor)]
+        [InlineData("No cached mapper history.", ConsoleOutput.WarningColor)]
+        [InlineData("Recheck of map 5 failed", ConsoleOutput.ErrorColor)]
+        [InlineData("Everything is fine", ConsoleOutput.BodyColor)]
+        public void GetLogColor_MapsMessagesToSeverityColors(string message, ConsoleColor expected)
+        {
+            Assert.Equal(expected, ConsoleOutput.GetLogColor(message));
+        }
+
+        [Fact]
+        public void Palette_HeadingStatusAndSyntaxColorsAreDistinct()
+        {
+            ConsoleColor[] colors =
+            {
+                ConsoleOutput.TitleColor,
+                ConsoleOutput.SectionColor,
+                ConsoleOutput.SubsectionColor,
+                ConsoleOutput.BodyColor,
+                ConsoleOutput.InfoColor,
+                ConsoleOutput.SuccessColor,
+                ConsoleOutput.WarningColor,
+                ConsoleOutput.ErrorColor,
+                ConsoleOutput.HelpOptionColor,
+                ConsoleOutput.HelpPlaceholderColor,
+            };
+
+            Assert.Equal(colors.Length, colors.Distinct().Count());
+        }
+
+        [Fact]
+        public void GetLogColor_IgnoresTheSummaryPrefixAndCase()
+        {
+            Assert.Equal(ConsoleOutput.SuccessColor, ConsoleOutput.GetLogColor("[summary] downloaded 2 maps"));
+            Assert.Equal(ConsoleOutput.ErrorColor, ConsoleOutput.GetLogColor("  error: missing file"));
+        }
+    }
+}

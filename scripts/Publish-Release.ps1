@@ -18,7 +18,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-$projectNames = @('SRDownloadAll', 'SRTimestampFixer', 'SRTimestampFileGen', 'SRTimestampFixerFakeTimes', 'srm')
+$projects = @(
+    @{ Path = 'src/SynthRiderzManager.Downloads/SynthRiderzManager.Downloads.csproj'; Name = 'srm-download' },
+    @{ Path = 'src/SynthRiderzManager.Timestamps/SynthRiderzManager.Timestamps.csproj'; Name = 'srm-fix' },
+    @{ Path = 'src/SynthRiderzManager.Cli/SynthRiderzManager.Cli.csproj'; Name = 'srm' }
+)
 $runtimeIdentifiers = @('linux-arm64', 'linux-x64', 'osx-arm64', 'osx-x64', 'win-x64')
 $intermediateDirectory = Join-Path ([IO.Path]::GetTempPath()) (
     'SynthRiderzManager-release-' + [Guid]::NewGuid().ToString('N'))
@@ -241,7 +245,7 @@ try {
     }
 
     Invoke-CheckedCommand -Command 'dotnet' -Arguments @(
-        'build', 'SRTimestampManager.sln', '-c', 'Release', '-p:ContinuousIntegrationBuild=true')
+        'build', 'SynthRiderzManager.sln', '-c', 'Release', '-p:ContinuousIntegrationBuild=true')
 
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     Get-ChildItem -LiteralPath $OutputDirectory -Filter '*.zip' -File -ErrorAction SilentlyContinue |
@@ -251,8 +255,9 @@ try {
         $packageDirectory = Join-Path $intermediateDirectory "package-$runtimeIdentifier"
         New-Item -ItemType Directory -Path $packageDirectory | Out-Null
         $executableNames = @()
-        foreach ($projectName in $projectNames) {
-            $projectPath = Join-Path $repositoryRoot "$projectName\$projectName.csproj"
+        foreach ($project in $projects) {
+            $projectPath = Join-Path $repositoryRoot $project.Path
+            $projectName = $project.Name
             $publishDirectory = Join-Path $intermediateDirectory "$projectName-$runtimeIdentifier"
             $publishArguments = @(
                 'publish',
@@ -280,11 +285,6 @@ try {
                 throw "Published executable is missing: $publishedExecutable"
             }
             Move-Item -LiteralPath $publishedExecutable -Destination $executablePath
-            $mappingPath = Join-Path $publishDirectory 'sr_timestamp_mapping.json'
-            if (-not (Test-Path -LiteralPath $mappingPath -PathType Leaf)) {
-                throw "Timestamp mapping file is missing: $mappingPath"
-            }
-
             foreach ($publishedFile in Get-ChildItem -LiteralPath $publishDirectory -File |
                 Where-Object { $_.Extension -ne '.pdb' }) {
                 $destinationPath = Join-Path $packageDirectory $publishedFile.Name

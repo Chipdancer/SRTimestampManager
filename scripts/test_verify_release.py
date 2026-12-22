@@ -34,7 +34,6 @@ class VerifyReleaseTests(unittest.TestCase):
     def _write_archive(self, path: Path, runtime: str) -> None:
         extension = ".exe" if runtime == "win-x64" else ""
         with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("sr_timestamp_mapping.json", "{}")
             for project in verify_release.PROJECTS:
                 info = zipfile.ZipInfo(f"{project}-{runtime}{extension}")
                 info.external_attr = 0o100755 << 16
@@ -69,12 +68,12 @@ class VerifyReleaseTests(unittest.TestCase):
 
     def test_missing_executable_fails(self) -> None:
         asset = self.assets[0]
-        with zipfile.ZipFile(asset, "w") as archive:
-            archive.writestr("sr_timestamp_mapping.json", "{}")
+        with zipfile.ZipFile(asset, "w"):
+            pass
 
         failures = self._failures()
 
-        self.assertTrue(any("missing SRDownloadAll" in failure for failure in failures))
+        self.assertTrue(any("missing srm-download" in failure for failure in failures))
 
     def test_checksum_mismatch_fails(self) -> None:
         (self.directory / "SHA256SUMS.txt").write_text(

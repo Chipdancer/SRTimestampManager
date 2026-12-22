@@ -31,8 +31,8 @@ if printf '%s\n' "$staged" | grep -qE '\.(cs|csproj|props|targets)$|(^|/)\.edito
     fi
 
     if [ -n "$dotnet_cmd" ]; then
-        if ! "$dotnet_cmd" format SRTimestampManager.sln --verify-no-changes >/dev/null; then
-            echo "pre-commit: formatting or analyzer errors ($dotnet_cmd format SRTimestampManager.sln)" >&2
+        if ! "$dotnet_cmd" format SynthRiderzManager.sln --verify-no-changes >/dev/null; then
+            echo "pre-commit: formatting or analyzer errors ($dotnet_cmd format SynthRiderzManager.sln)" >&2
             exit 1
         fi
     else

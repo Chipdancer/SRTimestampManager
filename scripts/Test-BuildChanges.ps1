@@ -22,13 +22,13 @@ function Invoke-Checked {
 Push-Location $repositoryRoot
 try {
     Invoke-Checked -Command 'dotnet' -Arguments @(
-        'format', 'SRTimestampManager.sln', '--verify-no-changes')
+        'format', 'SynthRiderzManager.sln', '--verify-no-changes')
     Invoke-Checked -Command 'dotnet' -Arguments @(
-        'format', 'analyzers', 'SRTimestampManager.sln', '--verify-no-changes')
+        'format', 'analyzers', 'SynthRiderzManager.sln', '--verify-no-changes')
     Invoke-Checked -Command 'dotnet' -Arguments @(
-        'build', 'SRTimestampManager.sln', '-c', 'Release', '-warnaserror')
+        'build', 'SynthRiderzManager.sln', '-c', 'Release', '-warnaserror')
     Invoke-Checked -Command 'dotnet' -Arguments @(
-        'test', 'SRTimestampManager.sln', '-c', 'Release', '--no-build')
+        'test', 'SynthRiderzManager.sln', '-c', 'Release', '--no-build')
 
     $python = Get-Command 'python3' -ErrorAction SilentlyContinue
     if (-not $python) {

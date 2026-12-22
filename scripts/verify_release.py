@@ -19,10 +19,8 @@ from pathlib import Path
 
 RUNTIME_IDENTIFIERS = ("linux-arm64", "linux-x64", "osx-arm64", "osx-x64", "win-x64")
 PROJECTS = (
-    "SRDownloadAll",
-    "SRTimestampFixer",
-    "SRTimestampFileGen",
-    "SRTimestampFixerFakeTimes",
+    "srm-download",
+    "srm-fix",
     "srm",
 )
 
@@ -61,8 +59,6 @@ def verify_archive(path: Path, runtime: str, failures: list[str]) -> None:
     executables = [f"{project}-{runtime}{extension}" for project in PROJECTS]
     with zipfile.ZipFile(path) as archive:
         entries = {info.filename: info for info in archive.infolist()}
-        if "sr_timestamp_mapping.json" not in entries:
-            failures.append(f"{path.name}: missing sr_timestamp_mapping.json")
         for executable in executables:
             if executable not in entries:
                 failures.append(f"{path.name}: missing {executable}")
@@ -154,7 +150,7 @@ def smoke_test_linux(directory: Path, version: str, failures: list[str]) -> None
         except (OSError, subprocess.SubprocessError) as error:
             failures.append(f"linux-x64: srm --help failed: {error}")
             return
-        for command in ("download", "cdn", "fix", "gen", "fake-times", "policy", "content", "report"):
+        for command in ("download", "cdn", "fix", "policy", "content", "report"):
             if command not in help_text:
                 failures.append(f"linux-x64: help is missing {command}")
         for alias in PROJECTS[:-1]:

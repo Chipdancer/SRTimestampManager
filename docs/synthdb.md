@@ -1,7 +1,7 @@
 # SynthDB inventory
 
 `SynthDB` is a SQLite database at `<ContentRoot>/SynthDB`. The committed test fixture is a
-redacted copy of the schema in `tests/SRTimestampLib.Tests/Fixtures/synthdb/SynthDB`.
+redacted copy of the schema in `tests/SynthRiderzManager.Tests/Fixtures/synthdb/SynthDB`.
 
 ## Tables
 

@@ -54,10 +54,10 @@ jobs:
           build-mode: manual
 
       - name: Build
-        run: dotnet build SRTimestampManager.sln -c Release
+        run: dotnet build SynthRiderzManager.sln -c Release
 
       - name: Run network mock tests
-        run: dotnet test SRTimestampManager.sln -c Release --no-build --filter "Category=Network"
+        run: dotnet test SynthRiderzManager.sln -c Release --no-build --filter "Category=Network"
 
       - name: Analyze
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

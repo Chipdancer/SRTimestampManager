@@ -18,7 +18,7 @@ The tag is `v<version>`.
 
 ## The archives
 
-One archive per runtime identifier, each containing the primary `srm` CLI and the standalone timestamp tools, so five archives:
+One archive per runtime identifier, each containing the primary `srm` CLI and the standalone command tools, so five archives:
 
 ```text
 SynthRiderzManager-<rid>_v<version>.zip
@@ -27,12 +27,10 @@ SynthRiderzManager-<rid>_v<version>.zip
 `<rid>` is one of `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`.
 `<version>` replaces its dots with underscores, for example `_v1_6_1`.
 
-Each archive holds self-contained single-file builds of `srm` and all four standalone timestamp tools
-plus `sr_timestamp_mapping.json`, with `.pdb` files removed. The executables keep their
-runtime identifier, for example `srm-linux-x64`, `SRDownloadAll-linux-x64`,
-`SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and
-`SRTimestampFixerFakeTimes-linux-x64`, or the `.exe` equivalents on Windows, so an
-unpacked archive is self-describing.
+Each archive holds self-contained single-file builds of `srm`, `srm-download`, and
+`srm-fix`, with `.pdb` files removed. The executables keep their runtime identifier, for
+example `srm-linux-x64`, `srm-download-linux-x64`, and `srm-fix-linux-x64`, or the `.exe`
+equivalents on Windows, so an unpacked archive is self-describing.
 
 `SHA256SUMS.txt` and `release-notes.md` are written next to the archives. Checksums use
 the `sha256sum` format:

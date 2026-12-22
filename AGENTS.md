@@ -21,11 +21,11 @@ hardcoding another path.
 ## The checks
 
 ```powershell
-dotnet format SRTimestampManager.sln --verify-no-changes
-dotnet format analyzers SRTimestampManager.sln --verify-no-changes
-dotnet build SRTimestampManager.sln -c Release -warnaserror
-dotnet test SRTimestampManager.sln -c Release
-dotnet test SRTimestampManager.sln -c Release --coverage --coverage-output coverage.cobertura.xml --coverage-output-format cobertura --results-directory coverage
+dotnet format SynthRiderzManager.sln --verify-no-changes
+dotnet format analyzers SynthRiderzManager.sln --verify-no-changes
+dotnet build SynthRiderzManager.sln -c Release -warnaserror
+dotnet test SynthRiderzManager.sln -c Release
+dotnet test SynthRiderzManager.sln -c Release --coverage --coverage-output coverage.cobertura.xml --coverage-output-format cobertura --results-directory coverage
 python3 scripts/coverage_summary.py coverage/coverage.cobertura.xml --min-line 68 --min-branch 60
 pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 ```
@@ -37,7 +37,7 @@ reason.
 ## Shared state
 
 `InstallLock.AcquireOrNull` guards every entry point that writes shared data. `srm` reaches
-it through the legacy command classes. `LocalDatabase` serializes access and saves through
+it through the command entry points. `LocalDatabase` serializes access and saves through
 a temporary file plus backup; do not bypass either layer when adding a command.
 
 Per-installation state lives under `<ContentRoot>/SynthRiderzManager/`; `library.sqlite`
@@ -46,14 +46,19 @@ in `%APPDATA%\SynthRiderzManager\` on Windows (`~/.config/SynthRiderzManager/` o
 `~/Library/Application Support/SynthRiderzManager/` on macOS); `api-cache.sqlite` holds API
 availability, markers, vote history, mapper history, removed-item tombstones, and other
 cross-installation caches. Both databases use normalized tables, primary keys, indexes, and
-backups, not a single JSON row. Old `<persistent>/SRQD_local.db`,
-`<persistent>/libraries/<content-dir-hash>/SRQD_local.db`, `SRQD_api_cache.db`, and
-manager-root JSON state are migrated on first load; keep those migration paths working when
-changing the format.
+backups, not a single JSON row. The local library is `library.sqlite`, the shared API cache
+is `api-cache.sqlite`, and the library policy is `policy.json`.
 
 `ContentType` plus `ContentPage<T>` describe the shared Synthriderz content envelope, and
 `ContentApiSource` maps a type to `/api/<segment>` and reads a page. Add new content
 downloads through that source instead of hardcoding another endpoint.
+
+## Persisted state names
+
+State files use the current product name: `policy.json`, `library.sqlite`,
+`api-cache.sqlite`, and `SynthRiderzManager.lock`. Rename source projects, namespaces, and
+classes freely; keep these persisted names stable unless the change includes a state
+migration.
 
 ## The pipeline
 
@@ -75,15 +80,14 @@ uses); with neither, it pushes `main`, moves the tag, and publishes from the loc
   each platform-named executable in Linux and macOS archives; without it the app cannot run
   after unzipping. CI checks the mode.
 - Archives are named `SynthRiderzManager-<rid>_v<version with underscores>.zip` and hold
-  `srm` plus all four standalone timestamp executables: `SRDownloadAll`, `SRTimestampFixer`,
-  `SRTimestampFileGen`, and `SRTimestampFixerFakeTimes`. Each keeps its runtime identifier,
-  for example `SRTimestampFileGen-linux-x64`.
+  `srm`, `srm-download`, and `srm-fix`. Each keeps its runtime identifier, for example
+  `srm-download-linux-x64`.
 - `-BuildOnly` writes to `dist/release/`, which is ignored by Git. A release run uses a
   temporary directory for its intermediates.
 
 ## Tests
 
-`tests/SRTimestampLib.Tests` is part of the solution. Every code change that adds or
+`tests/SynthRiderzManager.Tests` is part of the solution. Every code change that adds or
 changes behavior must add or update tests in the same change; a production edit without
 test coverage is incomplete. Tests use real files in temporary directories and real
 objects, not mocks. `FileUtils.OverrideSynthCustomContentDir` is

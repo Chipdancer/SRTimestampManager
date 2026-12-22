@@ -34,7 +34,7 @@ content, and they do not send local file contents to a remote service.
   updates are transactional with a backup.
 - A per-user lock file prevents two tools from updating the shared database or content at
   the same time. The OS releases it on a crash.
-- `SRQD_local.db` writes are serialized, use a same-directory temporary file, replace the
+- `library.sqlite` writes are serialized, use a same-directory temporary file, replace the
   primary atomically, and recover from a backup when the primary is unreadable.
 - Release archives are built by one script and published with `SHA256SUMS.txt`.
 

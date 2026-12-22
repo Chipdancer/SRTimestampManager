@@ -50,17 +50,17 @@ jobs:
           cache-dependency-path: Directory.Packages.props
 
       - name: Restore
-        run: dotnet restore SRTimestampManager.sln
+        run: dotnet restore SynthRiderzManager.sln
 
       # .editorconfig holds the rules: whitespace, style, and the analyzer severities.
       - name: Check formatting and analyzers
-        run: dotnet format SRTimestampManager.sln --verify-no-changes --no-restore
+        run: dotnet format SynthRiderzManager.sln --verify-no-changes --no-restore
 
       - name: Check analyzer fixes
-        run: dotnet format analyzers SRTimestampManager.sln --verify-no-changes --no-restore
+        run: dotnet format analyzers SynthRiderzManager.sln --verify-no-changes --no-restore
 
       - name: Build with warnings as errors
-        run: dotnet build SRTimestampManager.sln -c Release --no-restore -warnaserror
+        run: dotnet build SynthRiderzManager.sln -c Release --no-restore -warnaserror
 
   security:
     name: Security audit
@@ -82,13 +82,13 @@ jobs:
       # NuGetAudit in Directory.Build.props turns a vulnerable direct or transitive
       # package into NU190x, and WarningsAsErrors makes the restore fail.
       - name: Audit packages
-        run: dotnet restore SRTimestampManager.sln
+        run: dotnet restore SynthRiderzManager.sln
 
       - name: List vulnerable packages
-        run: dotnet list SRTimestampManager.sln package --vulnerable --include-transitive
+        run: dotnet list SynthRiderzManager.sln package --vulnerable --include-transitive
 
       - name: List deprecated packages
-        run: dotnet list SRTimestampManager.sln package --deprecated
+        run: dotnet list SynthRiderzManager.sln package --deprecated
 
   dependency-review:
     name: Dependency review
@@ -128,7 +128,7 @@ jobs:
 
       # The mock server covers every HTTP path, so this job does not need a live site.
       - name: Run network mock tests
-        run: dotnet test SRTimestampManager.sln -c Release --filter "Category=Network"
+        run: dotnet test SynthRiderzManager.sln -c Release --filter "Category=Network"
 
   functional:
     name: Functional
@@ -150,7 +150,7 @@ jobs:
       # These tests drive the real CLI and repository entry points against temporary
       # content roots, so they exercise argument parsing and file workflows together.
       - name: Run functional tests
-        run: dotnet test SRTimestampManager.sln -c Release --filter "Category=Functional"
+        run: dotnet test SynthRiderzManager.sln -c Release --filter "Category=Functional"
 
   test:
     name: Test (${{ matrix.os }})
@@ -174,7 +174,7 @@ jobs:
           cache-dependency-path: Directory.Packages.props
 
       - name: Test
-        run: dotnet test SRTimestampManager.sln -c Release
+        run: dotnet test SynthRiderzManager.sln -c Release
 
   coverage:
     name: Coverage
@@ -194,11 +194,11 @@ jobs:
           cache-dependency-path: Directory.Packages.props
 
       - name: Restore
-        run: dotnet restore SRTimestampManager.sln
+        run: dotnet restore SynthRiderzManager.sln
 
       - name: Collect coverage
         run: >-
-          dotnet test SRTimestampManager.sln -c Release --no-restore
+          dotnet test SynthRiderzManager.sln -c Release --no-restore
           --coverage --coverage-output coverage.cobertura.xml
           --coverage-output-format cobertura --results-directory coverage
 

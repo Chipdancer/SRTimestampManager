@@ -1,0 +1,1191 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using SynthRiderzManager.Core.Models;
+
+// Avoid annoying warnings in Unity
+#nullable enable
+
+namespace SynthRiderzManager.Core
+{
+    [Serializable]
+    public class LocalDatabase
+    {
+        public int SameIdDuplicateHashSkipped { get; private set; }
+        public int CrossIdDuplicateHashConflicts { get; private set; }
+        public int ArchivedToActiveReplacements { get; private set; }
+        public bool SuppressDetailedPathLogs { get; set; }
+
+        public void ResetDuplicateHashCounters()
+        {
+            SameIdDuplicateHashSkipped = 0;
+            CrossIdDuplicateHashConflicts = 0;
+            ArchivedToActiveReplacements = 0;
+        }
+
+        [JsonIgnore]
+        private bool _logVerbose = false;
+
+        [JsonIgnore]
+        private ILogHandler logger;
+
+        [JsonProperty]
+        private List<MapMetadata> localMapMetadata = new();
+
+        [JsonProperty]
+        private List<ContentFileRecord> contentFiles = new();
+
+        [JsonIgnore]
+        private List<MapVersionRecord> mapVersions = new();
+
+        [JsonIgnore]
+        private List<MapVersionEvent> mapVersionEvents = new();
+
+        [JsonProperty]
+        public int SchemaVersion { get; private set; }
+
+        [JsonProperty]
+        public ContentRootState? ContentRoot { get; set; }
+
+        [JsonIgnore]
+        private readonly ApiCache _apiCache;
+
+        [JsonIgnore]
+        public long LastFetchTimestampSec => _apiCache.LastFetchTimestampSec;
+        public int ApiCacheSchemaVersion => _apiCache.SchemaVersion;
+
+        public List<MapMetadata> GetLocalMapsCopy()
+        {
+            lock (_sync)
+            {
+                return new List<MapMetadata>(localMapMetadata);
+            }
+        }
+
+        public HashSet<int> GetConfirmedMissingApiMapIdsCopy() =>
+            _apiCache.GetConfirmedMissingApiMapIdsCopy();
+
+        public bool IsApiMapConfirmedMissing(int id) =>
+            _apiCache.IsApiMapConfirmedMissing(id);
+
+        public bool IsApiMapConfirmedAvailable(int id) =>
+            _apiCache.IsApiMapConfirmedAvailable(id);
+
+        public bool SetApiMapAvailability(int id, bool isAvailable) =>
+            _apiCache.SetApiMapAvailability(id, isAvailable);
+
+        public bool ReplaceConfirmedMissingApiMapIds(IEnumerable<int> ids) =>
+            _apiCache.ReplaceConfirmedMissingApiMapIds(ids);
+
+        public ContentTombstone? GetContentTombstone(ContentType type, int id) =>
+            _apiCache.GetContentTombstone(type, id);
+
+        public bool IsContentRemoved(ContentType type, int id) =>
+            _apiCache.IsContentRemoved(type, id);
+
+        public bool MarkContentRemoved(ContentType type, int id, DateTime removedAtUtc) =>
+            _apiCache.MarkContentRemoved(type, id, removedAtUtc);
+
+        public bool ClearContentTombstone(ContentType type, int id) =>
+            _apiCache.ClearContentTombstone(type, id);
+
+        public int ClearContentTombstones(ContentType type) =>
+            _apiCache.ClearContentTombstones(type);
+
+        public List<ContentFileRecord> GetContentFilesCopy(ContentType type, int id)
+        {
+            string contentKey = DownloadPolicy.FormatContentKey(type, id);
+            lock (_sync)
+            {
+                return contentFiles
+                    .Where(file => file.ContentKey == contentKey)
+                    .ToList();
+            }
+        }
+
+        public List<ContentFileRecord> GetAllContentFilesCopy()
+        {
+            lock (_sync)
+            {
+                return new List<ContentFileRecord>(contentFiles);
+            }
+        }
+
+        public List<ContentFileRecord> GetContentFilesForVoteIdentity(string voteIdentityId)
+        {
+            if (string.IsNullOrWhiteSpace(voteIdentityId))
+            {
+                return new List<ContentFileRecord>();
+            }
+            lock (_sync)
+            {
+                return contentFiles
+                    .Where(file => file.VoteIdentityId == voteIdentityId)
+                    .ToList();
+            }
+        }
+
+        public bool RecordContentFile(ContentFileRecord record)
+        {
+            if (string.IsNullOrWhiteSpace(record.ContentKey) ||
+                string.IsNullOrWhiteSpace(record.FilePath) ||
+                record.ContentId <= 0)
+            {
+                return false;
+            }
+
+            record.FirstSeenAtUtc = DateTime.SpecifyKind(record.FirstSeenAtUtc, DateTimeKind.Utc);
+            record.LastSeenAtUtc = DateTime.SpecifyKind(record.LastSeenAtUtc, DateTimeKind.Utc);
+            lock (_sync)
+            {
+                ContentFileRecord? existing = contentFiles.FirstOrDefault(file =>
+                    file.ContentKey == record.ContentKey &&
+                    string.Equals(file.FilePath, record.FilePath, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    contentFiles.Add(record);
+                    MarkDirty();
+                    return true;
+                }
+
+                string timestampBefore = JsonConvert.SerializeObject(existing.Timestamp);
+                bool changed =
+                    existing.Sha256 != record.Sha256 ||
+                    existing.Md5 != record.Md5 ||
+                    existing.Length != record.Length ||
+                    existing.LastWriteTimeUtcTicks != record.LastWriteTimeUtcTicks ||
+                    existing.Status != record.Status ||
+                    existing.IsPrimary != record.IsPrimary ||
+                    existing.VoteIdentityId != record.VoteIdentityId ||
+                    existing.FileRole != record.FileRole;
+                existing.Sha256 = record.Sha256;
+                existing.Md5 = record.Md5;
+                existing.Length = record.Length;
+                existing.LastWriteTimeUtcTicks = record.LastWriteTimeUtcTicks;
+                existing.Status = record.Status;
+                existing.IsPrimary = record.IsPrimary;
+                existing.VoteIdentityId = record.VoteIdentityId;
+                existing.FileRole = record.FileRole;
+                existing.LastSeenAtUtc = record.LastSeenAtUtc;
+                existing.Timestamp = record.Timestamp;
+                bool timestampChanged = timestampBefore != JsonConvert.SerializeObject(existing.Timestamp);
+                if (changed || timestampChanged)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
+        }
+
+        /// <summary>
+        /// Returns the cached MD5 when the file still has the recorded length and
+        /// modification time. A mismatch means the cache is stale and the caller must
+        /// recompute the hash.
+        /// </summary>
+        public string? GetCachedContentFileMd5(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return null;
+            }
+
+            lock (_sync)
+            {
+                ContentFileRecord? record = contentFiles.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+                if (record == null ||
+                    string.IsNullOrWhiteSpace(record.Md5) ||
+                    record.LastWriteTimeUtcTicks <= 0)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    var info = new FileInfo(filePath);
+                    if (!info.Exists ||
+                        info.Length != record.Length ||
+                        info.LastWriteTimeUtc.Ticks != record.LastWriteTimeUtcTicks)
+                    {
+                        return null;
+                    }
+                }
+                catch (Exception)
+                {
+                    return null;
+                }
+
+                return record.Md5;
+            }
+        }
+
+        public bool RecordContentMetadata(ContentMetadataSnapshot snapshot) =>
+            _apiCache.RecordContentMetadata(snapshot);
+
+        public ResolvedTimestampRecord? GetResolvedTimestamp(
+            ContentType type,
+            int siteId,
+            string? hash,
+            string? fileName) =>
+            _apiCache.GetResolvedTimestamp(
+                ResolvedTimestampRecord.CreateKey(type, siteId, hash, fileName) ?? "");
+
+        public List<ResolvedTimestampRecord> GetResolvedTimestampsCopy() =>
+            _apiCache.GetResolvedTimestampsCopy();
+
+        public bool RecordResolvedTimestamp(ResolvedTimestampRecord record) =>
+            _apiCache.RecordResolvedTimestamp(record);
+
+        public ContentOverride? GetContentOverride(ContentType type, int siteId) =>
+            _apiCache.GetContentOverride(type, siteId);
+
+        public List<ContentOverride> GetContentOverridesCopy() =>
+            _apiCache.GetContentOverridesCopy();
+
+        public bool SetContentOverride(ContentOverride contentOverride) =>
+            _apiCache.SetContentOverride(contentOverride);
+
+        public bool ClearContentOverride(ContentType type, int siteId) =>
+            _apiCache.ClearContentOverride(type, siteId);
+
+        public bool RecordCdnMetadata(
+            ContentType contentType,
+            int siteId,
+            DateTimeOffset lastModifiedUtc,
+            string? etag,
+            long size,
+            string? fileName) =>
+            _apiCache.RecordCdnMetadata(contentType, siteId, lastModifiedUtc, etag, size, fileName);
+
+        public ContentMetadataSnapshot? GetContentMetadata(string contentKey) =>
+            _apiCache.GetContentMetadata(contentKey);
+
+        public List<ContentMetadataSnapshot> GetContentMetadataCopy() =>
+            _apiCache.GetContentMetadataCopy();
+
+        public ContentMetadataSnapshot? FindPublishedReplacementByHash(
+            int contentId,
+            string? hash)
+        {
+            if (string.IsNullOrWhiteSpace(hash))
+            {
+                return null;
+            }
+
+            ContentMetadataSnapshot? cached = GetContentMetadataCopy()
+                .Where(snapshot =>
+                    snapshot.ContentType == ContentType.Map &&
+                    snapshot.Published &&
+                    !snapshot.IsDraft &&
+                    snapshot.SiteId > 0 &&
+                    snapshot.SiteId != contentId &&
+                    string.Equals(snapshot.SiteHash, hash, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(snapshot => snapshot.PublishedAtUtc ?? snapshot.FetchedAtUtc)
+                .FirstOrDefault();
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            MapMetadata? local = GetFromHashAll(hash)
+                .Where(map =>
+                    map.id > 0 &&
+                    map.id != contentId &&
+                    map.Published &&
+                    !map.IsArchived)
+                .OrderByDescending(map => map.id)
+                .FirstOrDefault();
+            return local == null
+                ? null
+                : new ContentMetadataSnapshot
+                {
+                    ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, local.id),
+                    ContentType = ContentType.Map,
+                    SiteId = local.id,
+                    SiteHash = hash,
+                    Published = true,
+                    Filename = Path.GetFileName(local.FilePath),
+                    FetchedAtUtc = DateTime.UtcNow,
+                };
+        }
+
+        public bool RecordMapVersion(MapVersionRecord record, string? reason = null)
+        {
+            if (string.IsNullOrWhiteSpace(record.VersionId) ||
+                string.IsNullOrWhiteSpace(record.FilePath))
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                string recordPath = Path.GetFullPath(record.FilePath);
+                MapVersionRecord? existing = mapVersions.FirstOrDefault(version =>
+                    string.Equals(version.VersionId, record.VersionId, StringComparison.OrdinalIgnoreCase) ||
+                    (string.Equals(version.ContentKey, record.ContentKey, StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(version.Hash, record.Hash, StringComparison.OrdinalIgnoreCase) &&
+                     version.VersionNumber == record.VersionNumber &&
+                     string.Equals(
+                         Path.GetFullPath(version.FilePath),
+                         recordPath,
+                         StringComparison.OrdinalIgnoreCase)));
+                if (existing == null)
+                {
+                    mapVersions.Add(record);
+                    mapVersionEvents.Add(new MapVersionEvent
+                    {
+                        VersionId = record.VersionId,
+                        FromState = "",
+                        ToState = record.FolderState,
+                        ChangedAtUtc = record.StateChangedAtUtc,
+                        Reason = reason,
+                    });
+                    MarkDirty();
+                    return true;
+                }
+
+                bool changed =
+                    !string.Equals(existing.FolderState, record.FolderState, StringComparison.OrdinalIgnoreCase) ||
+                    existing.IsActive != record.IsActive ||
+                    !string.Equals(existing.ReplacedByPath, record.ReplacedByPath, StringComparison.OrdinalIgnoreCase);
+                if (changed)
+                {
+                    mapVersionEvents.Add(new MapVersionEvent
+                    {
+                        VersionId = existing.VersionId,
+                        FromState = existing.FolderState,
+                        ToState = record.FolderState,
+                        ChangedAtUtc = record.StateChangedAtUtc,
+                        Reason = reason,
+                    });
+                }
+                existing.ContentKey = record.ContentKey;
+                existing.SiteId = record.SiteId;
+                existing.Hash = record.Hash;
+                existing.VersionNumber = record.VersionNumber;
+                existing.FilePath = record.FilePath;
+                existing.FileName = record.FileName;
+                existing.FolderState = record.FolderState;
+                existing.IsActive = record.IsActive;
+                existing.LastSeenAtUtc = record.LastSeenAtUtc;
+                existing.StateChangedAtUtc = record.StateChangedAtUtc;
+                existing.ReplacedByPath = record.ReplacedByPath;
+                if (changed)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
+        }
+
+        public List<MapVersionRecord> GetMapVersions(string contentKey)
+        {
+            lock (_sync)
+            {
+                return mapVersions
+                    .Where(version => string.Equals(version.ContentKey, contentKey, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+        }
+
+        public bool MarkMapVersionDeleted(string filePath, DateTime changedAtUtc)
+        {
+            string fullPath = Path.GetFullPath(filePath);
+            lock (_sync)
+            {
+                MapVersionRecord? record = mapVersions.FirstOrDefault(version =>
+                    string.Equals(
+                        Path.GetFullPath(version.FilePath),
+                        fullPath,
+                        StringComparison.OrdinalIgnoreCase));
+                if (record == null)
+                {
+                    return false;
+                }
+
+                mapVersionEvents.Add(new MapVersionEvent
+                {
+                    VersionId = record.VersionId,
+                    FromState = record.FolderState,
+                    ToState = ArchiveFolders.Deleted,
+                    ChangedAtUtc = changedAtUtc,
+                    Reason = "copy-only backup removed",
+                });
+                record.FolderState = ArchiveFolders.Deleted;
+                record.IsActive = false;
+                record.StateChangedAtUtc = changedAtUtc;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public List<MapVersionEvent> GetMapVersionHistory(string versionId)
+        {
+            lock (_sync)
+            {
+                return mapVersionEvents
+                    .Where(entry => string.Equals(entry.VersionId, versionId, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+        }
+
+        public bool RecordVoteObservation(
+            ContentItem item,
+            ContentType type,
+            DateTime observedAtUtc) =>
+            _apiCache.RecordVoteObservation(item, type, observedAtUtc);
+
+        public List<VoteIdentity> GetVoteIdentitiesCopy(string contentKey) =>
+            _apiCache.GetVoteIdentitiesCopy(contentKey);
+
+        public List<VoteHistoryBucket> GetVoteHistoryCopy(string contentKey) =>
+            _apiCache.GetVoteHistoryCopy(contentKey);
+
+        public bool RecordMapperObservation(MapperItem item, DateTime observedAtUtc) =>
+            _apiCache.RecordMapperObservation(item, observedAtUtc);
+
+        public List<MapperSnapshot> GetMapperSnapshotsCopy() =>
+            _apiCache.GetMapperSnapshotsCopy();
+
+        public MapperSnapshot? GetMapperSnapshotByUserId(int userId) =>
+            _apiCache.GetMapperSnapshotByUserId(userId);
+
+        public MapperSnapshot? GetMapperSnapshotByUsername(string? username) =>
+            _apiCache.GetMapperSnapshotByUsername(username);
+
+        public List<MapperSnapshot> GetMapperHistoryCopy(int userId) =>
+            _apiCache.GetMapperHistoryCopy(userId);
+
+        public bool SetSongMarkersForFileName(
+            string fileName,
+            IEnumerable<string> markers) =>
+            _apiCache.SetSongMarkersForFileName(fileName, markers);
+
+        public List<string> GetSongMarkersForFileName(string fileName) =>
+            _apiCache.GetSongMarkersForFileName(fileName);
+
+        public List<(MapMetadata Existing, MapMetadata Duplicate)> GetDuplicateHashConflictsCopy()
+        {
+            lock (_sync)
+            {
+                return new List<(MapMetadata Existing, MapMetadata Duplicate)>(_duplicateHashConflicts);
+            }
+        }
+
+        /// Faster lookup of maps by path
+        [JsonIgnore]
+        private Dictionary<string, MapMetadata> localMapPathLookup = new(StringComparer.OrdinalIgnoreCase);
+
+        /// Faster lookup of maps by hash; the first entry is the primary one.
+        [JsonIgnore]
+        private Dictionary<string, MapMetadata> localMapHashLookup = new(StringComparer.OrdinalIgnoreCase);
+
+        /// Every map that shares a hash, including different IDs.
+        [JsonIgnore]
+        private Dictionary<string, List<MapMetadata>> localMapHashAllLookup = new(StringComparer.OrdinalIgnoreCase);
+
+        /// Faster lookup of maps by beatmap ID
+        [JsonIgnore]
+        private Dictionary<int, List<MapMetadata>> localMapIdLookup = new();
+
+        [JsonIgnore]
+        private bool _isDirty;
+
+        [JsonIgnore]
+        private long _dirtyVersion;
+
+        [JsonIgnore]
+        private readonly object _sync = new();
+
+        [JsonIgnore]
+        private readonly SemaphoreSlim _saveGate = new(1, 1);
+
+        [JsonIgnore]
+        private DateTime _lastSaveLogUtc = DateTime.MinValue;
+
+        [JsonIgnore]
+        private readonly string? _databasePath;
+
+        [JsonIgnore]
+        private readonly List<(MapMetadata Existing, MapMetadata Duplicate)> _duplicateHashConflicts = new();
+
+        [JsonIgnore]
+        private readonly HashSet<string> _duplicateHashConflictKeys = new(StringComparer.OrdinalIgnoreCase);
+
+        [JsonIgnore]
+        public readonly string Id;
+
+        // public LocalDatabase() { }
+
+        public LocalDatabase(
+            ILogHandler logger,
+            string? databasePath = null,
+            string? apiCachePath = null)
+        {
+            this.logger = logger;
+            _databasePath = string.IsNullOrWhiteSpace(databasePath) ? null : Path.GetFullPath(databasePath);
+            _apiCache = new ApiCache(
+                logger,
+                apiCachePath ??
+                (_databasePath == null ? null : _databasePath + ".api-cache"));
+            Id = Guid.NewGuid().ToString();
+        }
+
+        private void MarkDirty()
+        {
+            _isDirty = true;
+            _dirtyVersion++;
+        }
+
+        /// Gets locally stored metadata based on file path.
+        /// Returns null if not found
+        public MapMetadata? GetFromPath(string filePath)
+        {
+            lock (_sync)
+            {
+                return localMapPathLookup.TryGetValue(filePath, out var metadata) ? metadata : null;
+            }
+        }
+
+        public List<MapMetadata> GetLocalMapsByIdCopy(int id)
+        {
+            lock (_sync)
+            {
+                return localMapIdLookup.TryGetValue(id, out var maps)
+                    ? new List<MapMetadata>(maps)
+                    : new List<MapMetadata>();
+            }
+        }
+
+        public bool SetApiMapStatus(
+            string filePath,
+            bool published,
+            bool beatSaberConvert,
+            bool automapper,
+            bool isDraft = false)
+        {
+            lock (_sync)
+            {
+                if (!localMapPathLookup.TryGetValue(filePath, out var mapMeta))
+                {
+                    return false;
+                }
+
+                // Beat Saber convert and automapper are immutable map properties. Some
+                // fallback APIs omit them, so preserve a confirmed true value.
+                bool mergedBeatSaberConvert = beatSaberConvert || mapMeta.BeatSaberConvert;
+                bool mergedAutomapper = automapper || mapMeta.Automapper;
+                bool wasEverPublishedChanged = published && !mapMeta.WasEverPublished;
+                if (mapMeta.HasApiStatus &&
+                    mapMeta.Published == published &&
+                    mapMeta.IsDraft == isDraft &&
+                    mapMeta.BeatSaberConvert == mergedBeatSaberConvert &&
+                    mapMeta.Automapper == mergedAutomapper &&
+                    !wasEverPublishedChanged)
+                {
+                    return false;
+                }
+
+                mapMeta.HasApiStatus = true;
+                mapMeta.Published = published;
+                mapMeta.WasEverPublished |= published;
+                mapMeta.IsDraft = isDraft;
+                mapMeta.BeatSaberConvert = mergedBeatSaberConvert;
+                mapMeta.Automapper = mergedAutomapper;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public bool ReplaceMapByPath(string filePath, MapMetadata replacement)
+        {
+            lock (_sync)
+            {
+                if (!localMapPathLookup.TryGetValue(filePath, out var existingMap))
+                {
+                    return false;
+                }
+
+                if (ReferenceEquals(existingMap, replacement))
+                {
+                    return true;
+                }
+
+                if (localMapPathLookup.TryGetValue(replacement.FilePath, out var pathMap) &&
+                    !ReferenceEquals(pathMap, existingMap))
+                {
+                    return false;
+                }
+
+                int metadataIndex = localMapMetadata.IndexOf(existingMap);
+                localMapPathLookup.Remove(existingMap.FilePath);
+                RemoveFromHashLookups(existingMap);
+                if (localMapIdLookup.TryGetValue(existingMap.id, out var existingMapsById))
+                {
+                    existingMapsById.Remove(existingMap);
+                    if (existingMapsById.Count == 0)
+                    {
+                        localMapIdLookup.Remove(existingMap.id);
+                    }
+                }
+
+                if (metadataIndex >= 0)
+                {
+                    localMapMetadata[metadataIndex] = replacement;
+                }
+                else
+                {
+                    localMapMetadata.Add(replacement);
+                }
+                localMapPathLookup.Add(replacement.FilePath, replacement);
+                AddToHashLookups(replacement);
+                if (!localMapIdLookup.TryGetValue(replacement.id, out var replacementMapsById))
+                {
+                    replacementMapsById = new List<MapMetadata>();
+                    localMapIdLookup.Add(replacement.id, replacementMapsById);
+                }
+                replacementMapsById.Add(replacement);
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public bool TryGetArchiveTimestampCache(
+            string filePath,
+            long fileLength,
+            long lastWriteUtcTicks,
+            out DateTime? timestampUtc)
+        {
+            lock (_sync)
+            {
+                timestampUtc = null;
+                if (!localMapPathLookup.TryGetValue(filePath, out var mapMeta) ||
+                    !mapMeta.HasCachedArchiveTimestamp ||
+                    mapMeta.ArchiveTimestampFileLength != fileLength ||
+                    mapMeta.ArchiveTimestampLastWriteUtcTicks != lastWriteUtcTicks)
+                {
+                    return false;
+                }
+
+                if (mapMeta.ArchiveTimestampUtcTicks > DateTime.MaxValue.Ticks)
+                {
+                    return false;
+                }
+
+                if (mapMeta.ArchiveTimestampUtcTicks > 0)
+                {
+                    timestampUtc = new DateTime(mapMeta.ArchiveTimestampUtcTicks, DateTimeKind.Utc);
+                }
+                return true;
+            }
+        }
+
+        public bool SetArchiveTimestampCache(
+            string filePath,
+            long fileLength,
+            long lastWriteUtcTicks,
+            DateTime? timestampUtc)
+        {
+            lock (_sync)
+            {
+                if (!localMapPathLookup.TryGetValue(filePath, out var mapMeta))
+                {
+                    return false;
+                }
+
+                long timestampTicks = timestampUtc?.Ticks ?? 0;
+                if (mapMeta.HasCachedArchiveTimestamp &&
+                    mapMeta.ArchiveTimestampFileLength == fileLength &&
+                    mapMeta.ArchiveTimestampLastWriteUtcTicks == lastWriteUtcTicks &&
+                    mapMeta.ArchiveTimestampUtcTicks == timestampTicks)
+                {
+                    return false;
+                }
+
+                mapMeta.ArchiveTimestampFileLength = fileLength;
+                mapMeta.ArchiveTimestampLastWriteUtcTicks = lastWriteUtcTicks;
+                mapMeta.ArchiveTimestampUtcTicks = timestampTicks;
+                mapMeta.HasCachedArchiveTimestamp = true;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public bool RemoveMapByPath(string filePath)
+        {
+            lock (_sync)
+            {
+                if (!localMapPathLookup.TryGetValue(filePath, out var mapMeta))
+                {
+                    return false;
+                }
+
+                localMapPathLookup.Remove(mapMeta.FilePath);
+                RemoveFromHashLookups(mapMeta);
+                localMapMetadata.Remove(mapMeta);
+                if (localMapIdLookup.TryGetValue(mapMeta.id, out var mapsById))
+                {
+                    mapsById.Remove(mapMeta);
+                    if (mapsById.Count == 0)
+                    {
+                        localMapIdLookup.Remove(mapMeta.id);
+                    }
+                }
+                MarkDirty();
+                return true;
+            }
+        }
+
+        /// Gets locally stored metadata based on map hash.
+        /// Returns null if not found
+        public MapMetadata? GetFromHash(string hash)
+        {
+            lock (_sync)
+            {
+                return localMapHashLookup.TryGetValue(hash, out var metadata) ? metadata : null;
+            }
+        }
+
+        public List<MapMetadata> GetFromHashAll(string hash)
+        {
+            lock (_sync)
+            {
+                return localMapHashAllLookup.TryGetValue(hash, out var maps)
+                    ? new List<MapMetadata>(maps)
+                    : new List<MapMetadata>();
+            }
+        }
+
+        private void AddToHashLookups(MapMetadata mapMeta)
+        {
+            if (!localMapHashAllLookup.TryGetValue(mapMeta.hash, out var maps))
+            {
+                maps = new List<MapMetadata>();
+                localMapHashAllLookup[mapMeta.hash] = maps;
+            }
+            if (!maps.Contains(mapMeta))
+            {
+                maps.Add(mapMeta);
+            }
+            if (!localMapHashLookup.ContainsKey(mapMeta.hash))
+            {
+                localMapHashLookup[mapMeta.hash] = mapMeta;
+            }
+        }
+
+        private void RemoveFromHashLookups(MapMetadata mapMeta)
+        {
+            if (localMapHashAllLookup.TryGetValue(mapMeta.hash, out var maps))
+            {
+                maps.Remove(mapMeta);
+                if (maps.Count == 0)
+                {
+                    localMapHashAllLookup.Remove(mapMeta.hash);
+                }
+            }
+
+            if (localMapHashLookup.TryGetValue(mapMeta.hash, out var primary) &&
+                ReferenceEquals(primary, mapMeta))
+            {
+                if (maps != null && maps.Count > 0)
+                {
+                    localMapHashLookup[mapMeta.hash] = maps[0];
+                }
+                else
+                {
+                    localMapHashLookup.Remove(mapMeta.hash);
+                }
+            }
+        }
+
+        public int GetNumberOfMaps()
+        {
+            lock (_sync)
+            {
+                return localMapMetadata.Count;
+            }
+        }
+
+        /// <summary>
+        /// Adds map metadata to database.
+        /// If the file path is already present or hash is already present, returns false (caller decides how to handle)
+        /// </summary>
+        /// <param name="mapMeta"></param>
+        /// <param name="logger"></param>
+        public bool TryAddMap(MapMetadata mapMeta, ILogHandler logger)
+        {
+            lock (_sync)
+            {
+                // Remove existing to replace with new
+                if (localMapPathLookup.ContainsKey(mapMeta.FilePath))
+                {
+                    logger.DebugLog(
+                        $"Map already exists at file path; skipping duplicate: " +
+                        $"'{PathDisplay.Relative(mapMeta.FilePath)}'");
+                    return false;
+                    // logger.DebugLog($"Removing map with existing path {mapMeta.FilePath}");
+                    // localMapMetadata.Remove(localMapPathLookup[mapMeta.FilePath]);
+                    // localMapPathLookup.Remove(mapMeta.FilePath);
+                }
+
+                if (localMapHashLookup.TryGetValue(mapMeta.hash, out var existingMap))
+                {
+                    if (existingMap.id == mapMeta.id)
+                    {
+                        bool newIsActive = !MapVersionHelper.IsArchivePath(mapMeta.FilePath);
+                        bool existingIsActive = !MapVersionHelper.IsArchivePath(existingMap.FilePath);
+                        bool existingFileExists = File.Exists(existingMap.FilePath);
+                        bool newFileExists = File.Exists(mapMeta.FilePath);
+                        if ((!existingFileExists && newFileExists) ||
+                            (newIsActive && !existingIsActive))
+                        {
+                            if (ReplaceMapByPath(existingMap.FilePath, mapMeta))
+                            {
+                                ArchivedToActiveReplacements++;
+                                if (!SuppressDetailedPathLogs)
+                                {
+                                    logger.DebugLog(
+                                        $"Replaced archived entry for beatmap ID {mapMeta.id}:\n" +
+                                        $"  archived: {PathDisplay.Relative(existingMap.FilePath)}\n" +
+                                        $"  active:   {PathDisplay.Relative(mapMeta.FilePath)}");
+                                }
+                                return true;
+                            }
+
+                            logger.ErrorLog(
+                                $"Failed to replace archived entry for beatmap ID {mapMeta.id}:\n" +
+                                $"  archived: {PathDisplay.Relative(existingMap.FilePath)}\n" +
+                                $"  active:   {PathDisplay.Relative(mapMeta.FilePath)}");
+                            return false;
+                        }
+
+                        // Versions of the same map often share a hash. Keep the first
+                        // index entry and let the version history record the other file.
+                        SameIdDuplicateHashSkipped++;
+                        return true;
+                    }
+
+                    string conflictKey = $"{existingMap.FilePath}\0{mapMeta.FilePath}";
+                    if (_duplicateHashConflictKeys.Add(conflictKey))
+                    {
+                        _duplicateHashConflicts.Add((existingMap, mapMeta));
+                        CrossIdDuplicateHashConflicts++;
+                    }
+
+                    if (!SuppressDetailedPathLogs)
+                    {
+                        logger.DebugLog(
+                            $"Shared hash for map IDs {existingMap.id} and {mapMeta.id}:\n" +
+                            $"  {existingMap.id}: {PathDisplay.Relative(existingMap.FilePath)}\n" +
+                            $"  {mapMeta.id}: {PathDisplay.Relative(mapMeta.FilePath)}");
+                    }
+                }
+
+                if (_logVerbose)
+                {
+                    logger.DebugLog($"Adding map {Path.GetFileNameWithoutExtension(mapMeta.FilePath)}");
+                }
+                mapMeta.IsSynthriderzDistributed |= SynthriderzDistributionDetector.IsSynthriderzDistributed(
+                    mapMeta.FilePath,
+                    mapMeta.id,
+                    mapMeta.hash);
+                mapMeta.PublicationStatusUnknown |= !mapMeta.HasApiStatus && mapMeta.IsSynthriderzDistributed;
+                if (mapMeta.VersionNumber <= 0)
+                {
+                    mapMeta.VersionNumber = MapVersionHelper.GetVersionNumber(mapMeta.FilePath);
+                }
+                localMapPathLookup.Add(mapMeta.FilePath, mapMeta);
+                AddToHashLookups(mapMeta);
+                localMapMetadata.Add(mapMeta);
+                if (!localMapIdLookup.TryGetValue(mapMeta.id, out var mapsById))
+                {
+                    mapsById = new List<MapMetadata>();
+                    localMapIdLookup.Add(mapMeta.id, mapsById);
+                }
+                mapsById.Add(mapMeta);
+
+                MarkDirty();
+                return true;
+            }
+        }
+
+        /// Remove maps that aren't in the list of hashes
+        public void RemoveMissingHashes(HashSet<string> savedHashes)
+        {
+            lock (_sync)
+            {
+                var toRemove = new List<MapMetadata>();
+                foreach (var mapMeta in localMapMetadata)
+                {
+                    if (!savedHashes.Contains(mapMeta.hash))
+                    {
+                        // Not saved; remove from db
+                        toRemove.Add(mapMeta);
+                    }
+                }
+
+                foreach (var mapMeta in toRemove)
+                {
+                    if (_logVerbose)
+                    {
+                        logger.DebugLog($"db map not found in filesystem; removing {Path.GetFileName(mapMeta.FilePath)}");
+                    }
+                    RemoveMapByPath(mapMeta.FilePath);
+                }
+            }
+        }
+
+        /// Loads db state from file.
+        /// Note: Not done implicitly upon creation!
+        public async Task Load()
+        {
+            await _apiCache.Load();
+
+            if (!File.Exists(GetDbPath()))
+            {
+                logger.DebugLog("DB doesn't exist; creating...");
+                if (!await Save(true))
+                {
+                    logger.ErrorLog("Failed to create a new local database.");
+                    return;
+                }
+            }
+
+            await LoadExisting(loadApiCache: false);
+        }
+
+        public ContentRootState EnsureContentRootState(string? rootPath = null)
+        {
+            string fullPath = Path.GetFullPath(rootPath ?? FileUtils.SynthCustomContentDir);
+            lock (_sync)
+            {
+                if (ContentRoot != null &&
+                    string.Equals(ContentRoot.RootPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ContentRoot;
+                }
+            }
+
+            ContentRootState state = ContentRootProbe.Probe(fullPath, logger);
+            lock (_sync)
+            {
+                ContentRoot = state;
+                MarkDirty();
+            }
+            return state;
+        }
+
+        public void InvalidateContentRootState()
+        {
+            lock (_sync)
+            {
+                if (ContentRoot != null)
+                {
+                    ContentRoot = null;
+                    MarkDirty();
+                }
+            }
+        }
+
+        public async Task<bool> LoadExisting(
+            bool logMessages = true,
+            bool loadApiCache = true)
+        {
+            if (loadApiCache)
+            {
+                await _apiCache.LoadExisting(logMessages);
+            }
+
+            bool loaded = false;
+            await _saveGate.WaitAsync();
+            try
+            {
+                string dbPath = GetDbPath();
+                if (File.Exists(dbPath))
+                {
+                    LibrarySnapshot? snapshot = SqliteDatabaseStore.ReadLibrary(dbPath, logger);
+                    if (snapshot == null && File.Exists(dbPath + ".bak"))
+                    {
+                        snapshot = SqliteDatabaseStore.ReadLibrary(dbPath + ".bak", logger);
+                        if (snapshot != null)
+                        {
+                            TryRestoreBackup(dbPath);
+                        }
+                    }
+
+                    if (snapshot != null)
+                    {
+                        lock (_sync)
+                        {
+                            ApplyLoadedSnapshot(snapshot);
+                            _isDirty = false;
+                            _dirtyVersion = 0;
+                        }
+                        loaded = true;
+                    }
+                    else
+                    {
+                        logger.ErrorLog($"Failed to read local database {Path.GetFileName(dbPath)}.");
+                    }
+                }
+            }
+            finally
+            {
+                _saveGate.Release();
+            }
+
+            if (loaded && logMessages)
+            {
+                logger.DebugLog("Loading database... DB loaded");
+            }
+            if (!loaded)
+            {
+                logger.ErrorLog("Failed to load local database and no backup is available.");
+            }
+            return loaded;
+        }
+
+        private void ApplyLoadedSnapshot(LibrarySnapshot snapshot)
+        {
+            localMapMetadata = snapshot.Maps ?? new List<MapMetadata>();
+            contentFiles = snapshot.ContentFiles ?? new List<ContentFileRecord>();
+            mapVersions = snapshot.MapVersions ?? new List<MapVersionRecord>();
+            mapVersionEvents = snapshot.MapVersionEvents ?? new List<MapVersionEvent>();
+            ContentRoot = snapshot.ContentRoot;
+            int storedVersion = snapshot.SchemaVersion;
+            SchemaVersion = StateSchema.Migrate(storedVersion);
+            if (StateSchema.NeedsMigration(storedVersion))
+            {
+                MarkDirty();
+                logger.DebugLog(
+                    $"Migrated local database schema {storedVersion} -> {SchemaVersion}.");
+            }
+            RebuildLookups();
+        }
+
+        private static void TryRestoreBackup(string dbPath)
+        {
+            try
+            {
+                File.Copy(dbPath + ".bak", dbPath, overwrite: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private void RebuildLookups()
+        {
+            localMapPathLookup.Clear();
+            localMapHashLookup.Clear();
+            localMapHashAllLookup.Clear();
+            localMapIdLookup.Clear();
+            foreach (var mapMeta in localMapMetadata)
+            {
+                localMapPathLookup[mapMeta.FilePath] = mapMeta;
+                AddToHashLookups(mapMeta);
+                if (!localMapIdLookup.TryGetValue(mapMeta.id, out var mapsById))
+                {
+                    mapsById = new List<MapMetadata>();
+                    localMapIdLookup.Add(mapMeta.id, mapsById);
+                }
+                mapsById.Add(mapMeta);
+            }
+        }
+
+        /// Saves db state to file
+        /// Returns true if successful, false if not
+        public async Task<bool> Save(bool force = false)
+        {
+            await _saveGate.WaitAsync();
+            try
+            {
+                bool writeSucceeded = true;
+                lock (_sync)
+                {
+                    SchemaVersion = StateSchema.Migrate(SchemaVersion);
+                    bool localDirty = force || _isDirty || !File.Exists(GetDbPath());
+                    if (localDirty)
+                    {
+                        long dirtyVersion = _dirtyVersion;
+                        int mapCount = localMapMetadata.Count;
+                        ReportSaveStatus(mapCount);
+                        writeSucceeded = SqliteDatabaseStore.WriteLibrary(
+                            GetDbPath(),
+                            new LibrarySnapshot
+                            {
+                                Maps = new List<MapMetadata>(localMapMetadata),
+                                ContentFiles = new List<ContentFileRecord>(contentFiles),
+                                ContentRoot = ContentRoot,
+                                MapVersions = new List<MapVersionRecord>(mapVersions),
+                                MapVersionEvents = new List<MapVersionEvent>(mapVersionEvents),
+                                SchemaVersion = SchemaVersion,
+                            },
+                            logger);
+                        if (writeSucceeded && _dirtyVersion == dirtyVersion)
+                        {
+                            _isDirty = false;
+                        }
+                    }
+                }
+
+                if (!writeSucceeded)
+                {
+                    return false;
+                }
+
+                return await _apiCache.Save(force);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog("Failed to save db: " + e.Message);
+                return false;
+            }
+            finally
+            {
+                _saveGate.Release();
+            }
+        }
+
+        private void ReportSaveStatus(int mapCount)
+        {
+#if UNITY_2021_3_OR_NEWER
+            logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+#else
+            if (logger is IProgressLogHandler progressLogger && !Console.IsOutputRedirected)
+            {
+                progressLogger.ProgressLog(
+                    $"Saving local database ({mapCount:N0} maps)...",
+                    1);
+                return;
+            }
+
+            if ((DateTime.UtcNow - _lastSaveLogUtc).TotalSeconds < 30)
+            {
+                return;
+            }
+            logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+            _lastSaveLogUtc = DateTime.UtcNow;
+#endif
+        }
+
+        private string GetDbPath()
+        {
+            return _databasePath ?? FileUtils.GetLocalDatabasePath();
+        }
+
+        public void SetLastDownloadedTime(DateTime lastDownloadedTime) =>
+            _apiCache.SetLastDownloadedTime(lastDownloadedTime);
+
+        public DateTime GetLastDownloadedTime() =>
+            _apiCache.GetLastDownloadedTime();
+    }
+}

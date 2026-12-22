@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <AssemblyName>SynthRiderzManager.Tests</AssemblyName>
+    <RootNamespace>SynthRiderzManager.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SynthRiderzManager.Content\SynthRiderzManager.Content.csproj" />
+    <ProjectReference Include="..\..\src\SynthRiderzManager.Downloads\SynthRiderzManager.Downloads.csproj" />
+    <ProjectReference Include="..\..\src\SynthRiderzManager.Core\SynthRiderzManager.Core.csproj" />
+    <ProjectReference Include="..\..\src\SynthRiderzManager.Timestamps\SynthRiderzManager.Timestamps.csproj" />
+    <ProjectReference Include="..\..\src\SynthRiderzManager.Cli\SynthRiderzManager.Cli.csproj" />
+  </ItemGroup>
+
+</Project>

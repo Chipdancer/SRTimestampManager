@@ -41,7 +41,7 @@ live in `docs/testing.md`.
 | D27 | Steam Frame uses the Android APK where supported | Fixed |
 | D28 | GameInstallRoot, ContentRoot, and ManagerRoot are separate | Fixed |
 | D29 | ContentRoot directly contains the content directories | Fixed |
-| D30 | Modern and legacy layouts have distinct avatar directories | Fixed |
+| D30 | Modern and classic layouts have distinct avatar directories | Fixed |
 | D31 | Shared state lives in `%APPDATA%/SynthRiderzManager/`; per-installation state lives in `<ContentRoot>/SynthRiderzManager/` | Fixed |
 | D32 | Manager databases use `.sqlite`, not `.sqldb` | Fixed |
 | D33 | Timestamp capability belongs to the storage root | Fixed |
@@ -96,12 +96,12 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 
 | Decision | Capability | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
-| D01 | Product name and `srm` CLI | Implemented | `srm/Program.cs`, `CliFunctionalTests` |
+| D01 | Product name and `srm` CLI | Implemented | `src/SynthRiderzManager.Cli/Program.cs`, `CliFunctionalTests` |
 | D02 | No command or flag aliases; directory may appear anywhere | Implemented | `srm` help, `Program.NormalizeArguments`, and `CliFunctionalTests`; standalone executables remain separate builds |
-| D03 | One shared core | Implemented desktop; Quest adapter deferred | `SRTimestampLib`, `SRCustomLib`, `srm`; Quest adapter not started |
+| D03 | One shared core | Implemented desktop; Quest adapter deferred | `SynthRiderzManager.Core`, `SynthRiderzManager.Content`, `SynthRiderzManager.Cli`; Quest adapter not started |
 | D04 | Five self-contained archives | Implemented | `scripts/Publish-Release.ps1`, package CI |
 | D05 | Version only in `Directory.Build.props` | Implemented | Build and release scripts read it |
-| D06 | Separate content and file identities | Implemented | `MapZMetadata` for maps; `ContentFileRecord` for stages, avatars, and playlists |
+| D06 | Separate content and file identities | Implemented | `MapMetadata` for maps; `ContentFileRecord` for stages, avatars, and playlists |
 | D07 | Vote identity is site version of content | Implemented | `ApiCache.RecordVoteObservation`, `VoteHistoryTests` |
 | D08 | Local bucketed vote history | Implemented | `VoteHistoryBucket`, `srm report` |
 | D09 | One vote identity with many local hashes | Implemented | `ContentFileRecord.VoteIdentityId` and `FileRole`; local map rows keyed by site ID and hash |
@@ -111,7 +111,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D13 | Brute-force bypasses policy, not safety | Implemented | `--all` and override paths keep path/stream checks |
 | D14 | Removed-item tombstones and recheck | Implemented | `ContentTombstone`, `LocalDatabase.MarkContentRemoved`, `srm content recheck`, `--recheck-removed` |
 | D15 | Partial downloads are never registered | Implemented | Partial temp files and install tests |
-| D16 | Draft is a collapsed status | Implemented | `ContentStatus`, `ContentItem.is_draft`, `MapZMetadata.IsDraft`; filename inference remains a fallback |
+| D16 | Draft is a collapsed status | Implemented | `ContentStatus`, `ContentItem.is_draft`, `MapMetadata.IsDraft`; filename inference remains a fallback |
 | D17 | Quest sideloaded APK | Deferred | Quest work is deferred by D53 |
 | D18 | Quest modern-only content model | Deferred | Quest work is deferred by D53 |
 | D19 | Quest direct shared storage with consent | Deferred | Quest work is deferred by D53 |
@@ -124,13 +124,13 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D26 | Unknown game state means no auto-launch | Deferred | Quest work is deferred by D53 |
 | D27 | Steam Frame uses the Android APK | Deferred | Validation is part of the Quest work |
 | D28 | Separate GameInstallRoot, ContentRoot, ManagerRoot | Implemented desktop; Quest adapter deferred | `ContentRootProbe`, `FileUtils`; Quest resolver not started |
-| D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/legacy layout selection; `ContentRootResolver` rebases game roots onto `SynthRidersUC` |
-| D30 | Distinct modern and legacy avatar directories | Implemented | `FileUtils.CustomAvatarsPath` |
-| D31 | Split shared and per-installation manager roots | Implemented desktop; Quest adapter deferred | `FileUtils.GetPersistentFolder` is `%APPDATA%/SynthRiderzManager`; `GetLocalManagerFolder` is `<ContentRoot>/SynthRiderzManager`; legacy state is migrated once |
+| D29 | ContentRoot directly contains content directories | Implemented desktop | `FileUtils` modern/classic layout selection; `ContentRootResolver` rebases game roots onto `SynthRidersUC` |
+| D30 | Distinct modern and classic avatar directories | Implemented | `FileUtils.CustomAvatarsPath` |
+| D31 | Split shared and per-installation manager roots | Implemented desktop; Quest adapter deferred | `FileUtils.GetPersistentFolder` is `%APPDATA%/SynthRiderzManager`; `GetLocalManagerFolder` is `<ContentRoot>/SynthRiderzManager` |
 | D32 | Manager databases use `.sqlite` with normalized tables | Implemented desktop; Quest adapter deferred | `library.sqlite` and `api-cache.sqlite` use typed tables, keys, and indexes; old JSON state rows migrate on load |
 | D33 | Timestamp capability belongs to the root | Implemented | `ContentRootProbe`, `ContentRootState`, D56 |
 | D34 | Per-file timestamp state | Implemented | `TimestampState`, timestamp tests |
-| D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `SRDownloadAll` updates only newly added files unless `--refresh-timestamps` |
+| D35 | Normal downloads do not bulk-rewrite timestamps | Implemented | `srm-download` updates only newly added files unless `--refresh-timestamps` |
 | D36 | In-game content refresh is required | Implemented | Downloads print the required completion notice; the in-game refresh remains a documented manual player action |
 | D37 | Single writer and crash safety | Implemented | `InstallLock`, atomic JSON writes, SQLite transactions, SynthDB guard |
 | D38 | Desktop API cache and library DB are separate | Implemented | `ApiCache`, per-library `LocalDatabase` |
@@ -162,7 +162,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D64 | CDN archive mirror and content coverage | Implemented | `CdnCatalog`, `CdnBulkDownloader`, `ApiContentArchiver`, `CdnStatusProvider`, `srm cdn`, `CdnArchiveTests` |
 | D65 | CDN live-library install | Implemented | `CdnRepositoryInstaller`, `CdnContentInstaller`, `ContentDownloadManager`, `srm cdn install`, installer tests |
 | D66 | CDN metadata in the API cache and track-data-first old-version timestamps | Implemented | `ApiCache.RecordCdnMetadata`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests` |
-| D67 | Draft retention and explicit old-version moves | Implemented | `ArchiveSummary`, `DownloadManagerZ`, `CdnRepositoryInstaller`, `srm download --move-old-versions`, `ReleaseEngineeringTests`, `DownloadManagerMaintenanceTests`, `CdnRepositoryInstallerTests` |
+| D67 | Draft retention and explicit old-version moves | Implemented | `ArchiveSummary`, `SynthriderzDownloadManager`, `CdnRepositoryInstaller`, `srm download --move-old-versions`, `ReleaseEngineeringTests`, `DownloadManagerMaintenanceTests`, `CdnRepositoryInstallerTests` |
 | D68 | Track-data timestamp preference and API-current filename matching | Implemented | `SynthArchiveReader`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests`, `CdnRepositoryInstallerTests` |
 | D69 | SynthDB metadata review and per-file overrides | Implemented | `CustomFileManager.FindSynthDbMetadataChanges`, `srm override --detect`, `SynthDbMetadataReviewTests`, `CliFunctionalTests` |
 
@@ -178,8 +178,6 @@ srm cdn install [directory] [options]
 srm cdn mirror <directory> [options]
 srm content recheck <type>:<id> [directory]
 srm fix [directory]
-srm gen
-srm fake-times [directory]
 srm policy [command]
 srm report <type>:<id>
 srm report mapper [selector]
@@ -192,7 +190,7 @@ srm --help
 
 ### D02 — No command or flag aliases
 
-The CLI has one name for each command and option. There are no legacy command aliases,
+The CLI has one name for each command and option. There are no old command aliases,
 no flag aliases, and no `/?` help alias. The optional `[directory]` may appear before the
 command or anywhere among its options; `Program.NormalizeArguments` moves a leading
 directory after the command. Standalone executables remain separate builds, but `srm` is
@@ -202,12 +200,12 @@ the supported interface.
 
 The intended layering is:
 
-- `SRTimestampLib`: filesystem helpers, local state, logging, locking, timestamps, and
+- `SynthRiderzManager.Core`: filesystem helpers, local state, logging, locking, timestamps, and
   SynthDB access.
-- `SRCustomLib`: Synthriderz API and CDN listing access, download managers, metadata,
+- `SynthRiderzManager.Content`: Synthriderz API and CDN listing access, download managers, metadata,
   magnet links, torrents, and map repositories.
-- `srm` and the standalone timestamp executables: entry-point adapters.
-- `tests/SRTimestampLib.Tests`: the shared test project.
+- `src/SynthRiderzManager.Cli` and the standalone command executables: entry-point adapters.
+- `tests/SynthRiderzManager.Tests`: the shared test project.
 
 Platform-specific code belongs behind interfaces. Avoid duplicating product logic in a
 GUI, Quest, or desktop shell.
@@ -482,7 +480,7 @@ not hardcoded product constants.
 Implemented: uploader blocks (scoped by content type), content blocks, downvote ratio,
 minimum upvotes, minimum vote difference, minimum downloads, minimum rating, and
 star/hot mapper rules. The settings and blocks live in
-`<persistent>/SRQD_policy.json` and are managed with `srm policy`. Star/hot rules use
+`<persistent>/policy.json` and are managed with `srm policy`. Star/hot rules use
 the cached `/api/beatmappers` flags; a missing mapper entry reports `mapper_unknown`
 instead of silently allowing or rejecting the map.
 
@@ -492,7 +490,7 @@ The per-run `--skip-converts` and `--skip-automapper` flags still force a skip, 
 default for one run. `srm policy show` is the complete view of persistent policy settings.
 
 Policy is layered. The global file lives in the shared manager root. A library file lives
-in `<ContentRoot>/SynthRiderzManager/SRQD_policy.json`. The effective settings start from
+in `<ContentRoot>/SynthRiderzManager/policy.json`. The effective settings start from
 global, then every property present in the library file replaces the global value. The
 library file stores only differences, so later global changes still apply to unset values.
 List properties such as blocked uploaders and blocked content replace the global list when
@@ -557,7 +555,7 @@ GameInstallRoot      -- optional; game installation/package location
 ContentRoot          -- the folder that directly contains content directories
 SharedManagerRoot    -- %APPDATA%/SynthRiderzManager
 InstallManagerRoot   -- <ContentRoot>/SynthRiderzManager
-Layout               -- modern | legacy
+Layout               -- modern | classic
 ```
 
 Do not derive `ContentRoot` from `GameInstallRoot`, and do not derive `GameInstallRoot`
@@ -592,7 +590,7 @@ Content:
   <ContentRoot>/SynthDB
 ```
 
-Quest is always modern and must not attempt legacy detection.
+Quest is always modern and must not attempt classic detection.
 
 Desktop modern:
 
@@ -608,11 +606,11 @@ Content:
   <ContentRoot>/SynthDB
 ```
 
-Desktop legacy:
+Desktop classic:
 
 ```text
 ContentRoot:
-  Legacy SynthRiders content root
+  Classic SynthRiders content root
 
 Content:
   <ContentRoot>/CustomSongs
@@ -628,7 +626,7 @@ Content:
 2. Saved configuration.
 3. Quest: `/sdcard/SynthRidersUC` or the resolved external-storage equivalent.
 4. Desktop modern: known SynthRidersUC locations.
-5. Desktop legacy: known game install/content locations.
+5. Desktop classic: known game install/content locations.
 6. Current working directory only if it contains valid content directories.
 7. User prompt if unresolved.
 
@@ -641,16 +639,16 @@ Layout detection:
   `ContentRoot`.
 - A parent path containing `SynthRidersUC/CustomSongs` resolves to that `SynthRidersUC`
   folder as `ContentRoot`.
-- A path containing `CustomSongs` directly, with legacy `Avatars`, is a legacy
+- A path containing `CustomSongs` directly, with classic `Avatars`, is a classic
   `ContentRoot`.
 - Quest always uses modern.
 
 ### D30 — Avatar directories
 
 - Modern avatars: `<ContentRoot>/CustomAvatars`.
-- Legacy avatars: `<ContentRoot>/Avatars`.
+- Classic avatars: `<ContentRoot>/Avatars`.
 - Do not use `SynthRidersUC/Avatars`.
-- Do not use `SynthRidersUC/CustomAvatars` in legacy mode.
+- Do not use `SynthRidersUC/CustomAvatars` in classic mode.
 
 ### D31 — Shared and per-installation manager roots
 
@@ -661,8 +659,7 @@ SharedManagerRoot: %APPDATA%/SynthRiderzManager/          (Windows)
                    ~/.config/SynthRiderzManager/          (Linux)
                    ~/Library/Application Support/SynthRiderzManager/  (macOS)
   api-cache.sqlite
-  SRQD_policy.json        global policy
-  SRDownloadAll_missing_beatmap_ids.json
+  policy.json             global policy
   magnet_songs.txt
   metadata caches
   install lock
@@ -671,7 +668,7 @@ SharedManagerRoot: %APPDATA%/SynthRiderzManager/          (Windows)
 
 InstallManagerRoot: <ContentRoot>/SynthRiderzManager/
   library.sqlite
-  SRQD_policy.json        library policy overrides
+  policy.json             library policy overrides
   pending-synthdb.sqlite
   pending/
   backups/
@@ -705,8 +702,7 @@ runs from a service or a test harness.
 Use `.sqlite`, not `.sqldb`.
 
 `library.sqlite` and `api-cache.sqlite` are real SQLite databases with typed tables,
-primary keys, indexes, and a backup. They do not store a JSON state document. The legacy
-single-row `state` table is read once for migration and then dropped. Quest should use
+primary keys, indexes, and a backup. They do not store a JSON state document. Quest should use
 `journal_mode=DELETE` or `TRUNCATE` initially on shared storage; test WAL separately before
 enabling it.
 
@@ -827,15 +823,13 @@ settings
 
 Runtime code keeps the working set in memory for the CLI's batch passes, but all persisted
 values map to columns and all lookup paths have a primary key or index. A save replaces the
-rows in one transaction and refreshes the `.bak` copy. A load reads the normalized tables;
-if the file still contains the old `state` row, it deserializes that row once, saves the new
-schema, and drops `state`.
+rows in one transaction and refreshes the `.bak` copy. A load reads the normalized tables.
 
 ### D62 — Timestamp provenance and archive metadata
 
 `TimestampState` records where a timestamp came from, not only its value. The selection
 order is: API `published_at`, `updated_at`, `created_at`, `uploaded_at`; a rejected
-archive fallback; local mapping; the older of the validated `synthriderz.meta.json` upload
+archive fallback; the older of the validated `synthriderz.meta.json` upload
 timestamp and the CDN `Last-Modified` value; the older of the archive fallback and the CDN
 value; CDN alone; SynthDB `date_created`; then the ID fallback. The `.synth` file mtime is
 never a source.
@@ -843,7 +837,7 @@ never a source.
 `ContentMetadataSnapshot` also records CDN listing metadata: the oldest and newest
 `Last-Modified` values, ETag, size, and filename. `ApiCache.RecordCdnMetadata` updates this
 snapshot during a CDN listing, so `srm fix` can compare known CDN and archive timestamps
-without another API request. A Z API timestamp always wins; CDN and archive values only
+without another API request. A Synthriderz API timestamp always wins; CDN and archive values only
 break ties when the API has no timestamp.
 
 `ContentMetadataSnapshot` stores the latest site metadata for every content type so a
@@ -1015,23 +1009,18 @@ filtering, so a later `srm fix` can correct a known beatmap without another API 
 `CdnLastModifiedUtc` is the oldest `LastModified` seen for the content key and
 `CdnNewestLastModifiedUtc` is the newest.
 
-Timestamp selection puts the Z API first, but only for the file whose name exactly matches
+Timestamp selection puts the Synthriderz API first, but only for the file whose name exactly matches
 the current API filename. Old versions and drafts use the newest `track.data.json` entry
 inside their own archive before the CDN `LastModified` value. The CDN value correlates with
 the publication upload, so it is mainly useful for the current version. Archive metadata is
 the final fallback when neither the API, the track data, nor the CDN provides a usable value.
 A rejected archive fallback follows the same order.
 
-`ApplyLocalMappings` resolves a mapping by hash first, then by filename across every
-`CustomSongs` subdirectory. When the local metadata has no site ID, the archive metadata ID
-or the leading filename ID is used to look up cached API metadata. This keeps nested and
-renamed files on the same timestamp path as top-level files.
-
-The saved mapping pass covers entries from `sr_timestamp_mapping.json`. A second fallback
-pass scans every `.synth` file under `CustomSongs`, including nested archive folders, so its
-total can be larger than the saved mapping count. Files already handled by a saved mapping
-are skipped. Progress output reports `Checked` as files processed, while `Updated` counts
-only files whose modification time changed.
+`ApplyResolvedTimestamps` scans every `.synth` file under `CustomSongs`, including nested
+archive folders. When the local metadata has no site ID, the archive metadata ID or the
+leading filename ID is used to look up cached API metadata. This keeps nested and renamed
+files on the same timestamp path as top-level files. Progress output reports `Checked` as
+files processed, while `Updated` counts only files whose modification time changed.
 
 `CdnContentInstaller` handles stage installs from the CDN listing. It writes selected
 platform variants directly to `CustomStages`, reuses existing files by size and optional
@@ -1114,7 +1103,7 @@ the storage target, not of each file.
 content_roots
   root_id
   root_path
-  layout                 -- modern | legacy
+  layout                 -- modern | classic
   volume_id
   filesystem_type
   timestamp_capability   -- supported | unsupported | unknown
@@ -1156,7 +1145,6 @@ Files record only their own timestamp values and state:
 ```text
 desired_timestamp_utc, desired_timestamp_source
 site_uploaded_at_utc, site_published_at_utc
-local_mapping_timestamp_utc, local_mapping_source
 archive_metadata_present, archive_metadata_encrypted
 archive_metadata_timestamp_utc, archive_metadata_source
 archive_metadata_matches_api_uploaded_at, archive_metadata_delta_seconds
@@ -1179,7 +1167,7 @@ Behavior:
   `synthdb_only`.
 - `unknown`: probe before deciding; do not assume unsupported.
 
-Implemented as `TimestampState` on each `MapZMetadata` and `ContentFileRecord`. The
+Implemented as `TimestampState` on each `MapMetadata` and `ContentFileRecord`. The
 SynthDB update path records desired, filesystem, and SynthDB values and marks unsupported
 roots `synthdb_only`. `srm report <content-key>` prints the provenance fields, including
 archive metadata, archive fallback, publication uncertainty, and the SynthDB table,
@@ -1502,10 +1490,6 @@ Current desktop behavior:
   The original API value stays in the cache; `srm override --clear` restores it. Overrides
   are applied whenever cached API metadata is read, so downloads, reports, and song-name
   repair see the same text.
-- Old `<persistent>/SRQD_api_cache.db`, `<persistent>/SRQD_local.db`, and
-  `<persistent>/libraries/<content-dir-hash>/SRQD_local.db` files are migrated on first
-  load. Old manager-root state is also read once.
-
 The `SharedManagerRoot` and `InstallManagerRoot` layouts above are the target for the
 shared-storage and GUI work. Do not change desktop storage paths without a migration that
 preserves existing data.
@@ -1539,7 +1523,7 @@ preserves existing data.
   not be validated against the API cache.
 - Beat Saber Convert and Automapper are immutable. A confirmed true value is preserved
   when a fallback API omits or reports a sparse false value, so markers do not disappear.
-- Existing old parenthesized markers, legacy bare numeric markers that match the file's map
+- Existing old parenthesized markers, bare numeric markers that match the file's map
   ID, and current compact markers are stripped before one new suffix is added. The marker
   cache is replaced, so migration and repeated runs are idempotent.
 - Maps without a `TracksCache` row are not inserted into SynthDB.
@@ -1639,8 +1623,7 @@ branch was removed during the 1.9.0 review.
 
 - One archive per runtime identifier:
   `SynthRiderzManager-<rid>_v<version with underscores>.zip`.
-- Each archive contains `srm`, the four standalone timestamp executables, and
-  `sr_timestamp_mapping.json`.
+- Each archive contains `srm`, `srm-download`, and `srm-fix`.
 - Executables are platform-named, for example `srm-linux-x64`.
 - `.pdb` files are excluded.
 - Linux/macOS executable bits are restored to `0755`.
@@ -1731,7 +1714,7 @@ stages, avatars, and playlists use their bare-array endpoints. Maps stay on the 
 path and keep their policy rules.
 
 - Published items are downloaded by default. `--all` includes unpublished items.
-- Files go to `CustomSongs`, `CustomStages`, `CustomAvatars` (or legacy `Avatars`), and
+- Files go to `CustomSongs`, `CustomStages`, `CustomAvatars` (or classic `Avatars`), and
   `CustomPlaylists`.
 - A response filename or item filename is reduced to a safe basename. Only known
   extensions are accepted: `.stage`, `.stagequest`, `.spinstagequest`, `.stagedroid` for
@@ -1824,7 +1807,7 @@ Quest/Android:
 Product behavior:
 
 - Does the game support an in-game refresh that picks up new files?
-- Confirm the modern/legacy layout for each supported Synth Riders version.
+- Confirm the modern/classic layout for each supported Synth Riders version.
 - Validate policy thresholds against real site data before enforcing them.
 
 ## 15. Current release state

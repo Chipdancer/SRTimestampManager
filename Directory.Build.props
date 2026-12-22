@@ -9,7 +9,7 @@
     <Authors>bookdude13</Authors>
     <Company>SynthRiderzManager</Company>
     <Product>SynthRiderzManager</Product>
-    <RepositoryUrl>https://github.com/bookdude13/SRTimestampManager</RepositoryUrl>
+    <RepositoryUrl>https://github.com/Chipdancer/SRTimestampManager</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

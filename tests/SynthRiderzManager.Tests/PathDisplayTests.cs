@@ -1,0 +1,29 @@
+using System.IO;
+using SynthRiderzManager.Core;
+using Xunit;
+
+namespace SynthRiderzManager.Tests
+{
+    public sealed class PathDisplayTests
+    {
+        [Fact]
+        public void Relative_ReturnsAPathUnderTheRoot()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "synth-root");
+            string path = Path.Combine(root, "CustomSongs", "REMOVED", "42-song.synth");
+
+            Assert.Equal(
+                Path.Combine("CustomSongs", "REMOVED", "42-song.synth"),
+                PathDisplay.Relative(path, root));
+        }
+
+        [Fact]
+        public void Relative_KeepsAPathOutsideTheRootAbsolute()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "synth-root");
+            string path = Path.Combine(Path.GetTempPath(), "elsewhere", "42-song.synth");
+
+            Assert.Equal(path, PathDisplay.Relative(path, root));
+        }
+    }
+}

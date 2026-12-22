@@ -1,17 +1,28 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps, repairing song timestamps, and generating local timestamp mappings. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, or `srm help [command]`.
 
-The supported entry point is `srm`:
+## Repository layout
+
+The solution is `SynthRiderzManager.sln`. Product code lives under `src/`, with one project
+per responsibility:
+
+| Project | Purpose | Executable |
+| --- | --- | --- |
+| `SynthRiderzManager.Cli` | Primary command-line interface | `srm` |
+| `SynthRiderzManager.Core` | Filesystem, state, logging, timestamps, SynthDB | library |
+| `SynthRiderzManager.Content` | Synthriderz API, CDN, downloads, metadata | library |
+| `SynthRiderzManager.Downloads` | Standalone map/content download entry point | `srm-download` |
+| `SynthRiderzManager.Timestamps` | Standalone timestamp repair entry point | `srm-fix` |
+
+Tests live in `tests/SynthRiderzManager.Tests`. The supported entry point is `srm`:
 
 ```text
 srm download [directory] [options]     # download beatmaps, stages, avatars, or playlists
 srm cdn install [directory] [options]  # install missing CDN versions into a live library
 srm cdn mirror <directory> [options]   # mirror the CDN archive tree
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
-srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply saved timestamp corrections
-srm gen                                # legacy: generate sr_timestamp_mapping.json
-srm fake-times [directory]             # legacy: assign ordered timestamps from beatmap IDs
+srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply resolved timestamps
 srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
 srm report mapper [selector]           # show cached mapper history or refresh it
@@ -34,7 +45,7 @@ srm download --since week "C:\...\SynthRidersUC"
 ```
 
 The CLI accepts a `SynthRidersUC` folder, a parent that contains one, or a `CustomSongs`
-folder, and resolves the modern or legacy layout automatically.
+folder, and resolves the modern or classic layout automatically.
 
 | Platform | Default locations, checked in order |
 | --- | --- |
@@ -57,8 +68,7 @@ other data that is valid across installations. Per-installation state lives unde
 `<SynthRidersUC-directory>/SynthRiderzManager/`; `library.sqlite` holds the installed map
 and content-file records for that content root. Both databases use normalized tables with
 indexed keys and a backup, so an interrupted save leaves the previous database usable.
-State from the older per-user folder and `libraries/<content-dir-hash>/SRQD_local.db` is
-migrated automatically. SynthDB updates run in a transaction and also keep a backup.
+SynthDB updates run in a transaction and also keep a backup.
 
 ## Download (`srm download`)
 
@@ -105,7 +115,7 @@ srm download --type <beatmap|stage|avatar|playlist>[,...] [directory] [options]
 
 Content downloads use the bare-array Synthriderz collections (`/api/models/stages`,
 `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless
-`--all` is given. Files go to `CustomStages`, `CustomAvatars` (or the legacy `Avatars`
+`--all` is given. Files go to `CustomStages`, `CustomAvatars` (or the classic `Avatars`
 folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved
 into place only after the download completes. A response filename is reduced to a safe
 basename, and unsupported extensions are rejected. Stage timestamps are written to
@@ -128,8 +138,8 @@ srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
                 [directory]
 ```
 
-Global policy is stored in `<persistent>/SRQD_policy.json`. A library can have its own
-policy in `<SynthRidersUC>/SynthRiderzManager/SRQD_policy.json`. Pass the SynthRidersUC
+Global policy is stored in `<persistent>/policy.json`. A library can have its own
+policy in `<SynthRidersUC>/SynthRiderzManager/policy.json`. Pass the SynthRidersUC
 path to a policy command to read or write that library's policy:
 
 ```text
@@ -255,7 +265,7 @@ A normal download run leaves old active versions in place so an older version ca
 back manually. `--move-old-versions` archives them explicitly. Downloading a newer version
 always archives the version it replaces.
 
-Timestamps use the Z API first, but only when the installed filename exactly matches the
+Timestamps use the Synthriderz API first, but only when the installed filename exactly matches the
 current API filename. The current version uses the API's published, updated, created, or
 uploaded time. Older versions and drafts have no separate current API record, so they use
 the newest `track.data.json` entry timestamp inside their own `.synth` archive. If that is
@@ -265,13 +275,11 @@ timestamp more than one day away from the newest other JSON/BIN timestamp is rej
 favor of the newer archive timestamp. Existing timestamps are changed only when their value
 differs.
 
-`srm fix` applies saved `sr_timestamp_mapping.json` entries first, then scans every local
-`.synth` file that was not covered by a saved mapping. The fallback total is larger because
-it includes nested archive folders such as `OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`, and
-`REMOVED`; files already handled by a saved mapping are skipped. Progress reports
-`Checked` as files processed, not files changed. `Updated` counts only files whose
-modification time actually changed, so `Updated 0` means every checked timestamp already
-matched.
+`srm fix` resolves each local map timestamp from cached site metadata and the newest
+timestamp inside its own `.synth` archive. The scan includes nested archive folders such as
+`OLD_DRAFTS`, `OLD_VERSIONS`, `UNPUBLISHED`, and `REMOVED`. Progress reports `Checked` as
+files processed, not files changed. `Updated` counts only files whose modification time
+actually changed, so `Updated 0` means every checked timestamp already matched.
 
 On non-dry-run `--scan-all`/`--ids` and `--reconcile` runs, song-name markers are checked
 for every installed map tracked by SynthDB. Regular incremental downloads check only maps
@@ -292,7 +300,7 @@ the end of the title is truncated so the marker is preserved.
 `--reconcile --refresh` rechecks every active map ID, cached missing ID, and DRAFT ID. A
 confirmed missing ID that has no active file is reported separately as `Confirmed missing
 with no active copy`. Confirmed API availability and absence are cached in `api-cache.sqlite`.
-Existing old parenthesized markers, legacy bare numeric markers that match the file's map ID,
+Existing old parenthesized markers, bare numeric markers that match the file's map ID,
 and current compact markers are removed before exactly one new suffix is added, so migration
 and repeated runs are idempotent. The base title comes from
 API metadata (including an `srm override`), then `Name` in the local `beatmap.meta.json`, then
@@ -500,9 +508,9 @@ srm cdn mirror D:\SynthRiderzContent --type playlists --ids 3209
 
 ## Fix (`srm fix`)
 
-Applies the saved `sr_timestamp_mapping.json` timestamp corrections to `.synth` files in
-the Synth Riders content directory and updates the Synth Riders database. Both the
-filesystem timestamps and the database entries are updated.
+Applies resolved timestamps to `.synth` files in the Synth Riders content directory and
+updates the Synth Riders database. Both the filesystem timestamps and the database entries
+are updated.
 
 ```text
 srm fix [directory] [--fix-song-names] [--archive-drafts] [--synth-password <value>|--synth-password-file <path>]
@@ -526,25 +534,6 @@ Example:
 srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
-```
-
-## Generate mapping (`srm gen`, legacy)
-
-Generates `sr_timestamp_mapping.json` from locally installed custom songs and writes it to
-the current working directory. It uses the platform's default Synth Riders custom content
-directory.
-
-```text
-srm gen
-```
-
-## Fake times (`srm fake-times`, legacy)
-
-Legacy workaround that assigns ordered timestamps based on beatmap IDs and updates the
-Synth Riders database. It skips songs whose filename starts with `DRAFT`.
-
-```text
-srm fake-times [directory]
 ```
 
 ## Version 1.16.4
@@ -573,7 +562,7 @@ srm fake-times [directory]
 ## Version 1.16.0
 
 - Policy can now be stored per library in
-  `<SynthRidersUC>/SynthRiderzManager/SRQD_policy.json`.
+  `<SynthRidersUC>/SynthRiderzManager/policy.json`.
 - Library policy values override global policy values while unset values continue to come
   from the global policy.
 - `srm <SynthRidersUC> policy ...` and `srm policy ... <SynthRidersUC>` read and write the
@@ -594,9 +583,8 @@ srm fake-times [directory]
 
 ## Version 1.15.7
 
-- Timestamp progress now distinguishes saved mappings from the fallback scan of local map
-  files, shows how many files were already mapped, and reports processed files separately
-  from files whose modification time actually changed.
+- Timestamp progress reports processed files separately from files whose modification time
+  actually changed.
 
 ## Version 1.15.6
 
@@ -609,7 +597,7 @@ srm fake-times [directory]
   title that ends in a number is no longer mistaken for a marker.
 - Unidentified draft maps now get a `DRAFT` suffix. Draft maps with a usable ID keep
   `Dr<id>`.
-- Legacy bare numeric markers are migrated to `Z-<id>` when the trailing number matches the
+- Bare numeric markers are migrated to `Z-<id>` when the trailing number matches the
   file's map ID.
 
 ## Version 1.15.4
@@ -631,8 +619,6 @@ srm fake-times [directory]
 - `srm download --type` now accepts multiple comma-separated or repeated types, including
   `beatmap`. Beatmaps remain the default when `--type` is omitted.
 - Help and runtime output now use the shared `ConsoleOutput` color rules consistently.
-  `srm gen` and `srm fake-times` are marked legacy; the normal repair flow is `download`
-  and `fix`.
 
 ## Version 1.15.2
 
@@ -674,7 +660,7 @@ srm fake-times [directory]
 - Old versions and drafts now take their timestamp from the newest
   `track.data.json` entry inside their own `.synth` archive. The CDN listing
   `LastModified` value is the next fallback, then archive metadata.
-- The Z API timestamp is used only when the installed filename exactly matches the
+- The Synthriderz API timestamp is used only when the installed filename exactly matches the
   current API filename. A highest-version fallback is still routed as the current
   file, but it no longer receives the current API timestamp, hash, or metadata.
 - `srm fix` clears stale stored API timestamps for archived versions and drafts before
@@ -692,7 +678,7 @@ srm fake-times [directory]
   active versions in place for manual copying. Downloading a newer version still archives
   the version it replaces.
 - Old versions and drafts now take their timestamp from the CDN listing's `LastModified`
-  value. The Z API remains the first choice for the current version; the embedded
+  value. The Synthriderz API remains the first choice for the current version; the embedded
   `synthriderz.meta.json` timestamp is used only when neither the API nor the CDN provides
   a usable value.
 - Added tests for draft retention, explicit old-version moves, CDN timestamp selection,
@@ -731,11 +717,11 @@ srm fake-times [directory]
 ## Version 1.14.5
 
 - `srm fix` now scans every subdirectory under `CustomSongs`, not only the top level.
-  Timestamp selection prefers the cached Z API timestamp, then the local mapping, then the
-  older of the CDN `Last-Modified` value and the timestamp inside the `.synth` archive.
+  Timestamp selection prefers the cached Synthriderz API timestamp, then the older of the CDN
+  `Last-Modified` value and the timestamp inside the `.synth` archive.
 - The API cache records CDN listing metadata (`Last-Modified`, ETag, size, and filename)
   so known beatmaps can be corrected without another API request. CDN and archive values
-  are compared and the older one wins when the Z API has no timestamp.
+  are compared and the older one wins when the Synthriderz API has no timestamp.
 - `srm report summary` treats removed drafts as their own category. Drafts are never
   listed as removed or unpublished, and removed maps stay out of the unpublished list.
 - Content-root resolution now rebases a passed game root onto its `SynthRidersUC` child,
@@ -763,8 +749,7 @@ srm fake-times [directory]
 
 - A renamed map now replaces its old database entry when the old path no longer exists,
   instead of reporting a duplicate hash against the missing filename.
-- The confirmed-missing beatmap ID cache now lives in `api-cache.sqlite`. The legacy
-  `SRDownloadAll_missing_beatmap_ids.json` file is migrated once and removed.
+- The confirmed-missing beatmap ID cache lives in `api-cache.sqlite`.
 - `REMOVED` is now a copy-only backup. Removing or superseding a map copies it to `REMOVED`
   while the active file and its SynthDB row stay in `CustomSongs`. `UNPUBLISHED` remains
   copy-only; when the map is published again, only the backup copy is removed.
@@ -826,9 +811,9 @@ This release intentionally breaks the old CLI surface. There are no command alia
 flag aliases.
 
 - Removed `download-all`, `timestamps`, `generate`, `fake`, `cdn-download`, and
-  `download-cdn`. Use `download`, `fix`, `gen`, `fake-times`, and `cdn`.
+  `download-cdn`. Use `download`, `fix`, and `cdn`.
 - Removed the directory-before-command order. The directory always follows the command.
-- Removed `/?`, the `version` command, and the legacy help aliases. Use `--help`, `-h`,
+- Removed `/?`, the `version` command, and the old help aliases. Use `--help`, `-h`,
   `--version`, and `-V`.
 - Replaced `--last-week`, `--last-month`, `--last-3months`, `--last-year`, and `--all-time`
   with `--since <week|month|3months|year|all>`.
@@ -870,7 +855,7 @@ flag aliases.
 - Removed maps now use the newest other JSON/BIN archive timestamp when `synthriderz.meta.json` is more than one day away from it.
 - Release verification now checks the packaged help for `cdn`, `policy`, `content`, and `report`.
 - Added `srm override --detect` to compare SynthDB track and stage metadata with the API cache and optionally save per-file overrides.
-- Added timestamp provenance: every map and content file records the site timestamps, local mapping, archive metadata and fallback, filesystem value, SynthDB value, source, and state.
+- Added timestamp provenance: every map and content file records the site timestamps, archive metadata and fallback, filesystem value, SynthDB value, source, and state.
 - `srm report <content-key>` prints the timestamp provenance, publication uncertainty, archive metadata source and API match, archive fallback entry, and the SynthDB table, column, and key used for a write.
 - Stage downloads and `--update-existing-timestamps` write `StagesCache.date_created` by `file_name` when the table and row exist. Avatars and playlists have no approved SynthDB table and stay tracked locally.
 - `srm download --type <stage|avatar|playlist> --update-existing-timestamps` refreshes installed content timestamps without downloading the files again.
@@ -884,7 +869,7 @@ flag aliases.
 - `srm report` shows encrypted archive entry counts and the detected encryption method without printing the password.
 - Archive parsing handles `beatmap.meta.bin` JSON, UTF-16 `track.data.json`, and numeric `ModifiedTime` fallback timestamps.
 - SynthDB song-name updates reuse the archive reader, so encrypted maps and `.bin` metadata are read without loading audio entries.
-- Added release-engineering tests for schema v4, archive metadata, timestamp precedence, version parsing, archive copy/move behavior, SynthDB row deletion, encrypted archive metadata, and captured Z API fixtures.
+- Added release-engineering tests for schema v4, archive metadata, timestamp precedence, version parsing, archive copy/move behavior, SynthDB row deletion, encrypted archive metadata, and captured Synthriderz API fixtures.
 - `srm report summary` and `srm report availability` accept repeatable `--only` and `--hide`/`--exclude` category filters.
 
 ## Version 1.12.1
@@ -970,27 +955,26 @@ flag aliases.
 
 - Fixed the interactive progress renderer crashing with `Value cannot be null. (Parameter 'str')` when a log line arrived before both progress lines were set, which aborted Z and Synplicity listing.
 - Fixed failed downloads being reported as downloaded and advancing the last-download cutoff, which made later runs skip them. Failed downloads now trigger fallback sources and stay eligible for retry.
-- `srm` now accepts the legacy directory-before-command order, for example `srm "<SynthRidersUC>" download --last-month`.
+- `srm` now accepts a directory before the command, for example `srm "<SynthRidersUC>" download --last-month`.
 
 ## Version 1.6.0
 
-- Fixed `SRTimestampFixer` ignoring the compact `sr_timestamp_mapping.json` format written by `SRTimestampFileGen`, so the filesystem timestamps of `.synth` files are now updated along with the Synth Riders database. Filename matching is used when the stored hash no longer matches.
-- Fixed `SRTimestampFixer` leaving DRAFT and other maps without a mapping entry at their download time; those files now fall back to the newest timestamp inside the `.synth` archive.
+- Fixed `srm-fix` leaving DRAFT and other maps without a site timestamp; those files now fall back to the newest timestamp inside the `.synth` archive.
 - Avoided rewriting `.synth` timestamps that already match the desired value; file and database timestamps are now updated only when they actually differ.
-- Fixed `SRDownloadAll` fresh downloads so the `.synth` filesystem timestamp uses the API timestamp when available, otherwise the newest timestamp inside the archive. Timestamp repair now writes the resolved time to both the file and SynthDB.
+- Fixed `srm-download` fresh downloads so the `.synth` filesystem timestamp uses the API timestamp when available, otherwise the newest timestamp inside the archive. Timestamp repair now writes the resolved time to both the file and SynthDB.
 - Streamed `.synth` downloads to disk, gave parallel downloads unique temporary paths, prefetched installed-map metadata in parallel, and cleaned up temporary files and directories.
-- Renamed packaged executables to `<tool>-<rid>` (for example `SRDownloadAll-linux-x64`) so names align with .NET runtime identifiers and archive names.
+- Renamed packaged executables to `<tool>-<rid>` (for example `srm-download-linux-x64`) so names align with .NET runtime identifiers and archive names.
 - Updated SQLite native binaries through `sqlite-net-pcl` 1.11.285, resolving the High-severity `SQLitePCLRaw.lib.e_sqlite3` advisory, and updated MemoryPack, Newtonsoft.Json, the test SDK, and xUnit v3.
 - Moved the applications and tests to .NET 10, with the libraries targeting .NET 8 and .NET 10 and the test project using the .NET 10 Microsoft.Testing.Platform runner.
 - Hardened downloads: remote filenames are reduced to a safe `.synth` basename, destinations outside `CustomSongs` are rejected, and oversized map metadata entries are skipped.
 - Added CodeQL scanning, pinned GitHub Actions by commit, cached NuGet packages, and removed shell interpolation of workflow inputs.
-- Replaced the per-project release archives with one `SynthRiderzManager-<rid>_v<version>.zip` per platform, containing `srm` plus the legacy tools.
-- Release archives include all four legacy tools: `SRDownloadAll`, `SRTimestampFixer`, `SRTimestampFileGen`, and `SRTimestampFixerFakeTimes`.
+- Replaced the per-project release archives with one `SynthRiderzManager-<rid>_v<version>.zip` per platform, containing `srm` and the command tools.
+- Release archives include `srm-download`, `srm-fix`, and `srm`.
 - Added `--end-id` to bound `--all-beatmaps` scans; `--start-id` and `--end-id` define an inclusive range.
 - Changed the default `--all-beatmaps` scan end to 100 past the latest published ID (was 1,000), so a full scan does less speculative probing; when `--start-id` is at or beyond the latest published ID, the default end is 100 past the start.
 - Added automatic retries for network requests: three attempts with increasing delays for timeouts, rate limits, and server errors, and one retry for torrent downloads.
 - Added .NET build, lint, test, and release tooling (central version/package files, analyzers, xUnit tests, CI, and a tag-driven release workflow).
-- Renamed the product to SynthRiderzManager and added the `srm` command with `download`, `fix`, `gen`, `fake-times`, `--help`, and `--version`. The legacy executables remain available as aliases.
+- Renamed the product to SynthRiderzManager and added the `srm` command with `download`, `fix`, `--help`, and `--version`.
 - Resolved the Synth Riders content directory on Windows, macOS, Linux native, Flatpak, and Snap installs, and added the `SYNTHRIDERS_UC` environment override.
 - Made shared state crash-safe: serialized local database access with atomic replace and backup recovery, a per-user install lock, transactional SynthDB writes, and a guard that refuses SynthDB writes while Synth Riders is running.
 - Added cancellation support and deterministic temporary-directory cleanup across scans, downloads, and SynthDB updates.
@@ -1006,17 +990,17 @@ flag aliases.
 - Improved installed-map identity reconciliation to prevent repeat downloads of already-present beatmaps.
 - Documented the platform-specific default directories and current command options.
 - Added a reusable versioned release script to build, package, push, and republish all supported release assets.
-- Preserved platform-specific executable names (for example, `SRDownloadAll_linux-x64` and `SRDownloadAll_win-x64.exe`) inside release archives.
-- Included the release version in each ZIP filename, for example `SRTimestampFixer-osx-x64_v1_5_0.zip`.
+- Preserved platform-specific executable names (for example, `srm-download_linux-x64` and `srm-download_win-x64.exe`) inside release archives.
+- Included the release version in each ZIP filename, for example `srm-fix-osx-x64_v1_5_0.zip`.
 
 ## Development
 
 The solution builds with the .NET 10 SDK. Formatting, analyzers, and tests run the same way locally and in CI:
 
 ```powershell
-dotnet format SRTimestampManager.sln --verify-no-changes
-dotnet build SRTimestampManager.sln -c Release -warnaserror
-dotnet test SRTimestampManager.sln -c Release
+dotnet format SynthRiderzManager.sln --verify-no-changes
+dotnet build SynthRiderzManager.sln -c Release -warnaserror
+dotnet test SynthRiderzManager.sln -c Release
 ```
 
 Docs-only changes (Markdown, `docs/`, and `LICENSE`) skip CI. Add `[skip ci]` to a commit message to skip it for other changes.
@@ -1046,4 +1030,4 @@ To publish from a local machine instead (clean worktree, `gh` authenticated):
 pwsh ./scripts/Publish-Release.ps1 -Version 1.13.1
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the timestamp tools: `SRDownloadAll-linux-x64`, `SRTimestampFixer-linux-x64`, `SRTimestampFileGen-linux-x64`, and `SRTimestampFixerFakeTimes-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

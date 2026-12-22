@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>srm</AssemblyName>
+    <RootNamespace>SynthRiderzManager.Cli</RootNamespace>
+    <Title>SynthRiderzManager</Title>
+    <Product>SynthRiderzManager</Product>
+    <PublishSingleFile>True</PublishSingleFile>
+    <PublishTrimmed>False</PublishTrimmed>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SynthRiderzManager.Downloads\SynthRiderzManager.Downloads.csproj" />
+    <ProjectReference Include="..\SynthRiderzManager.Timestamps\SynthRiderzManager.Timestamps.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SynthRiderzManager.Tests" />
+  </ItemGroup>
+
+</Project>

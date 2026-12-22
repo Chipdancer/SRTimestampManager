@@ -48,16 +48,16 @@ jobs:
           cache-dependency-path: Directory.Packages.props
 
       - name: Restore
-        run: dotnet restore SRTimestampManager.sln
+        run: dotnet restore SynthRiderzManager.sln
 
       - name: Check formatting and analyzers
-        run: dotnet format SRTimestampManager.sln --verify-no-changes --no-restore
+        run: dotnet format SynthRiderzManager.sln --verify-no-changes --no-restore
 
       - name: Check analyzer fixes
-        run: dotnet format analyzers SRTimestampManager.sln --verify-no-changes --no-restore
+        run: dotnet format analyzers SynthRiderzManager.sln --verify-no-changes --no-restore
 
       - name: Test
-        run: dotnet test SRTimestampManager.sln -c Release --no-restore
+        run: dotnet test SynthRiderzManager.sln -c Release --no-restore
 
   release:
     name: Build and publish
