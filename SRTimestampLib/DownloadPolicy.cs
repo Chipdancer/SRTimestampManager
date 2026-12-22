@@ -63,8 +63,16 @@ namespace SRTimestampLib
         public double? MaximumDownvoteRatioPercent { get; set; }
         public bool RequireStarMapper { get; set; }
         public bool RequireHotMapper { get; set; }
+        public bool SkipConvertsByDefault { get; set; }
+        public bool SkipAutomapperByDefault { get; set; }
         public List<UploaderBlockEntry> BlockedUploaders { get; set; } = new();
         public List<ContentBlockEntry> BlockedContent { get; set; } = new();
+
+        public bool ResolveSkipConverts(bool? runOverride) =>
+            runOverride ?? SkipConvertsByDefault;
+
+        public bool ResolveSkipAutomapper(bool? runOverride) =>
+            runOverride ?? SkipAutomapperByDefault;
 
         public void Normalize()
         {

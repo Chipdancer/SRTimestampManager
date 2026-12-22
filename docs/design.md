@@ -486,6 +486,11 @@ star/hot mapper rules. The settings and blocks live in
 the cached `/api/beatmappers` flags; a missing mapper entry reports `mapper_unknown`
 instead of silently allowing or rejecting the map.
 
+`SkipConvertsByDefault` and `SkipAutomapperByDefault` make those map filters persistent.
+The per-run `--skip-converts` and `--skip-automapper` flags still force a skip, while
+`--include-converts` and `--include-automapper` force inclusion and override the saved
+default for one run.
+
 ### D13 — Brute force and overrides
 
 Brute-force modes exist for every content type:

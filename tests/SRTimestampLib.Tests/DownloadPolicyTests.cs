@@ -8,6 +8,23 @@ namespace SRTimestampLib.Tests
     public sealed class DownloadPolicyTests
     {
         [Fact]
+        public void DefaultSkipFiltersCanBeOverriddenPerRun()
+        {
+            var settings = new DownloadPolicySettings
+            {
+                SkipConvertsByDefault = true,
+                SkipAutomapperByDefault = true,
+            };
+
+            Assert.True(settings.ResolveSkipConverts(null));
+            Assert.True(settings.ResolveSkipAutomapper(null));
+            Assert.False(settings.ResolveSkipConverts(false));
+            Assert.False(settings.ResolveSkipAutomapper(false));
+            Assert.True(settings.ResolveSkipConverts(true));
+            Assert.True(settings.ResolveSkipAutomapper(true));
+        }
+
+        [Fact]
         public void UploaderBlockIsScopedByContentType()
         {
             var settings = new DownloadPolicySettings();

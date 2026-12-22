@@ -46,7 +46,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `TempDirectoryScope` | ✅ | ➖ | ➖ | ✅ | `SecurityHardeningTests`; cleanup on dispose |
 | `SynthRidersProcessGuard` | ✅ | ✅ | ➖ | ✅ | `SecurityHardeningTests`; process-name detection and write refusal |
 | `CustomFileManager` discovery and filters | ✅ | ✅ | ➖ | ➖ | `FileManagerUnitTests`, `CustomFileManagerPolicyTests`; map/stage/playlist discovery, skip rules, policy skips including cached star/hot mapper rules, brute-force reporting, metadata cache |
-| `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, overrides, reasons, schema migration, round trip and corrupt-file fallback |
+| `DownloadPolicy` and `DownloadPolicyStore` | ✅ | ✅ | ➖ | ➖ | `DownloadPolicyTests`, `DownloadPolicyStoreTests`; type-scoped uploader blocks, content blocks, thresholds, star/hot mapper rules, persistent convert/Automapper skip defaults and per-run include overrides, overrides, reasons, schema migration, round trip and corrupt-file fallback |
 | `CustomFileManager` timestamps and mappings | ✅ | ✅ | ➖ | ✅ | `CustomFileManagerTimestampTests`, `LocalMapTimestampMappingsTests`, `ReleaseEngineeringTests`; compact mapping, hash fallback, metadata-gated archive fallback, nested-subdirectory scanning, cached API timestamps, CDN/archive comparison, stale API state cleared for archived/draft files, provenance, saved-mapping and fallback progress counts, unsupported-root SynthDB-only behavior |
 | `SynthArchiveReader`, `TimestampSelector` | ✅ | ➖ | ➖ | ✅ | `ReleaseEngineeringTests`; metadata validation, mismatch rejection, metadata-gated other-file fallback, API-first precedence, `track.data.json` old-version selection, CDN fallback, and archive fallback |
 | `TimestampResolver` | ✅ | ➖ | ➖ | ✅ | `TimestampResolverTests`; first accepted value is persisted and reused, state provenance is restored, and separate versions of one map keep separate timestamps |
@@ -129,10 +129,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 77.1% lines (11776/15280), 68.7% branches (5826/8482)
+Overall: 77.1% lines (11803/15313), 68.8% branches (5854/8514)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 567 tests, 77.1% lines / 68.7% branches). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 568 tests, 77.1% lines / 68.8% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -174,7 +174,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.15.7:
+Manual gates to run for 1.15.8:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`

@@ -71,6 +71,8 @@ namespace SRTimestampLib.Tests
             Assert.Contains("--include-drafts", capture.Out);
             Assert.Contains("--include-unpublished", capture.Out);
             Assert.Contains("--all-versions", capture.Out);
+            Assert.Contains("--include-converts", capture.Out);
+            Assert.Contains("--include-automapper", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "report", "summary" }));
@@ -474,6 +476,15 @@ namespace SRTimestampLib.Tests
             Assert.Contains("doesn't exist", capture.Error);
 
             capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "download", "--include-converts", "--include-automapper",
+                Path.Combine(_directory, "missing"),
+            }));
+            Assert.DoesNotContain("Invalid arguments.", capture.Error);
+            Assert.Contains("doesn't exist", capture.Error);
+
+            capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "download", "--type", "stage", "--help" }));
             Assert.Contains("srm download", capture.Out);
         }
@@ -532,6 +543,8 @@ namespace SRTimestampLib.Tests
                 "--max-downvote-ratio", "25",
                 "--require-star-mapper", "true",
                 "--require-hot-mapper", "true",
+                "--skip-converts", "true",
+                "--skip-automapper", "true",
             }));
             Assert.Contains("Policy thresholds updated.", capture.Out);
 
@@ -544,6 +557,8 @@ namespace SRTimestampLib.Tests
             Assert.Contains("maximum downvote ratio (%): 25", capture.Out);
             Assert.Contains("require star mapper: yes", capture.Out);
             Assert.Contains("require hot mapper:  yes", capture.Out);
+            Assert.Contains("skip converts by default:   yes", capture.Out);
+            Assert.Contains("skip automapper by default: yes", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[]
@@ -552,6 +567,8 @@ namespace SRTimestampLib.Tests
                 "--min-upvotes", "none",
                 "--require-star-mapper", "false",
                 "--require-hot-mapper", "false",
+                "--skip-converts", "false",
+                "--skip-automapper", "false",
             }));
             Assert.Contains("Policy thresholds updated.", capture.Out);
 
@@ -560,6 +577,8 @@ namespace SRTimestampLib.Tests
             Assert.Contains("minimum upvotes: disabled", capture.Out);
             Assert.Contains("require star mapper: no", capture.Out);
             Assert.Contains("require hot mapper:  no", capture.Out);
+            Assert.Contains("skip converts by default:   no", capture.Out);
+            Assert.Contains("skip automapper by default: no", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "policy", "set", "--min-upvotes", "none" }));

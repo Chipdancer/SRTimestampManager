@@ -43,6 +43,10 @@ internal static class PolicyCommand
         ConsoleOutput.WriteLogLine($"  require star mapper: {(store.Settings.RequireStarMapper ? "yes" : "no")}");
         ConsoleOutput.WriteLogLine($"  require hot mapper:  {(store.Settings.RequireHotMapper ? "yes" : "no")}");
         Console.WriteLine();
+        ConsoleOutput.WriteLogLine("Map filters");
+        ConsoleOutput.WriteLogLine($"  skip converts by default:   {(store.Settings.SkipConvertsByDefault ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"  skip automapper by default: {(store.Settings.SkipAutomapperByDefault ? "yes" : "no")}");
+        Console.WriteLine();
         ConsoleOutput.WriteLogLine("Blocked uploaders");
         if (store.Settings.BlockedUploaders.Count == 0)
         {
@@ -232,6 +236,24 @@ internal static class PolicyCommand
                 changed |= store.Settings.RequireHotMapper != value;
                 store.Settings.RequireHotMapper = value;
             }
+            else if (arg.Equals("--skip-converts", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadBool(args, ref i, out bool value))
+                {
+                    return Invalid("--skip-converts needs true or false.");
+                }
+                changed |= store.Settings.SkipConvertsByDefault != value;
+                store.Settings.SkipConvertsByDefault = value;
+            }
+            else if (arg.Equals("--skip-automapper", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!TryReadBool(args, ref i, out bool value))
+                {
+                    return Invalid("--skip-automapper needs true or false.");
+                }
+                changed |= store.Settings.SkipAutomapperByDefault != value;
+                store.Settings.SkipAutomapperByDefault = value;
+            }
             else if (arg.Equals("--max-downvote-ratio", StringComparison.OrdinalIgnoreCase))
             {
                 if (!TryReadNullableDouble(args, ref i, out double? value) ||
@@ -395,9 +417,12 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("  srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]");
         ConsoleOutput.WriteHelpLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
         ConsoleOutput.WriteHelpLine("                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]");
+        ConsoleOutput.WriteHelpLine("                [--skip-converts <true|false>] [--skip-automapper <true|false>]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
         ConsoleOutput.WriteHelpLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
+        ConsoleOutput.WriteHelpLine("--skip-converts and --skip-automapper make those filters the download default;");
+        ConsoleOutput.WriteHelpLine("use --include-converts or --include-automapper to override them for one run.");
         ConsoleOutput.WriteHelpLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
         ConsoleOutput.WriteHelpLine("one block, and --override-policy --reason bypasses policy for a single download run.");
         Console.WriteLine();
@@ -406,5 +431,6 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         ConsoleOutput.WriteHelpLine("  srm policy block content map:342 --reason \"removed\"");
         ConsoleOutput.WriteHelpLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
+        ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");
     }
 }

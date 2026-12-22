@@ -42,6 +42,8 @@ namespace SRTimestampLib.Tests
                 "bad actor"));
             Assert.True(store.BlockContent(ContentType.Map, 342, "broken"));
             store.Settings.MinimumUpvoteCount = 5;
+            store.Settings.SkipConvertsByDefault = true;
+            store.Settings.SkipAutomapperByDefault = true;
             Assert.True(await store.SaveAsync());
 
             DownloadPolicyStore loaded = await DownloadPolicyStore.LoadAsync(_logger, _path);
@@ -51,6 +53,8 @@ namespace SRTimestampLib.Tests
             Assert.False(loaded.Settings.IsUploaderBlocked(7, ContentType.Avatar));
             Assert.True(loaded.Settings.IsContentBlocked(ContentType.Map, 342));
             Assert.Equal(5, loaded.Settings.MinimumUpvoteCount);
+            Assert.True(loaded.Settings.SkipConvertsByDefault);
+            Assert.True(loaded.Settings.SkipAutomapperByDefault);
         }
 
         [Fact]

@@ -185,7 +185,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("    policy block content <type>:<id>   Block one content item.");
         ConsoleOutput.WriteHelpLine("    policy unblock <uploader|content> <id>");
         ConsoleOutput.WriteHelpLine("                                       Remove a block.");
-        ConsoleOutput.WriteHelpLine("    policy set [options]               Change download thresholds.");
+        ConsoleOutput.WriteHelpLine("    policy set [options]               Change download thresholds and default map filters.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Reports");
         ConsoleOutput.WriteHelpLine("    report <type>:<id>                 Show site version, votes, and local files.");
@@ -214,6 +214,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --dry-run");
         ConsoleOutput.WriteHelpLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
+        ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");
         ConsoleOutput.WriteHelpLine("  srm report map:342");
         ConsoleOutput.WriteHelpLine("  srm report summary");
         ConsoleOutput.WriteHelpLine("  srm help download");

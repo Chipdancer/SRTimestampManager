@@ -38,8 +38,8 @@ public class SRDownloadAll
         bool reconcile = false;
         bool reconcileRefresh = false;
         bool moveOldVersions = false;
-        bool skipBeatSaberConvert = false;
-        bool skipAutomapper = false;
+        bool? skipBeatSaberConvert = null;
+        bool? skipAutomapper = null;
         bool idsSpecified = false;
         bool dryRun = false;
         bool refreshTimestamps = false;
@@ -131,9 +131,17 @@ public class SRDownloadAll
             {
                 skipBeatSaberConvert = true;
             }
+            else if (arg.Equals("--include-converts", StringComparison.OrdinalIgnoreCase))
+            {
+                skipBeatSaberConvert = false;
+            }
             else if (arg.Equals("--skip-automapper", StringComparison.OrdinalIgnoreCase))
             {
                 skipAutomapper = true;
+            }
+            else if (arg.Equals("--include-automapper", StringComparison.OrdinalIgnoreCase))
+            {
+                skipAutomapper = false;
             }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
@@ -195,7 +203,8 @@ public class SRDownloadAll
             (reconcile && policyOptions.HasOverrides) ||
             (reconcile && (scanAll || sinceSpecified || includeDrafts || includeUnpublished ||
                            allVersions || duplicateDraftsSpecified || retryMissing ||
-                           skipBeatSaberConvert || skipAutomapper || recheckRemoved ||
+                           skipBeatSaberConvert.HasValue || skipAutomapper.HasValue ||
+                           recheckRemoved ||
                            refreshTimestamps || useSynplicity || useTorrent)))
         {
             WriteError("Invalid arguments.");
@@ -235,10 +244,20 @@ public class SRDownloadAll
             WriteWarning("Dry run: checking APIs without downloading files or changing local data.");
         }
         var customFileManager = new CustomFileManager(logger);
-        customFileManager.SkipBeatSaberConvert = skipBeatSaberConvert;
-        customFileManager.SkipAutomapper = skipAutomapper;
-        customFileManager.DryRun = dryRun;
         DownloadPolicyStore policyStore = await DownloadPolicyStore.LoadAsync(logger);
+        customFileManager.SkipBeatSaberConvert =
+            policyStore.Settings.ResolveSkipConverts(skipBeatSaberConvert);
+        customFileManager.SkipAutomapper =
+            policyStore.Settings.ResolveSkipAutomapper(skipAutomapper);
+        if (!skipBeatSaberConvert.HasValue && policyStore.Settings.SkipConvertsByDefault)
+        {
+            logger.DebugLog("Skipping Beat Saber converts by policy default.");
+        }
+        if (!skipAutomapper.HasValue && policyStore.Settings.SkipAutomapperByDefault)
+        {
+            logger.DebugLog("Skipping Automapper maps by policy default.");
+        }
+        customFileManager.DryRun = dryRun;
         customFileManager.DownloadPolicy = new DownloadPolicy(policyStore.Settings);
         customFileManager.DownloadPolicyOptions = policyOptions;
         customFileManager.BypassDownloadPolicy = scanAll;
@@ -633,7 +652,9 @@ public class SRDownloadAll
         WriteHelpLine("--duplicate-drafts <archive|delete>");
         WriteHelpLine("  With --scan-all or --ids, archive duplicate drafts (default) or delete them.");
         WriteHelpLine("--skip-converts, --skip-automapper");
-        WriteHelpLine("  Exclude Beat Saber converts or Automapper maps.");
+        WriteHelpLine("  Exclude Beat Saber converts or Automapper maps for this run.");
+        WriteHelpLine("--include-converts, --include-automapper");
+        WriteHelpLine("  Include them even when 'srm policy set' makes skipping the default.");
         WriteHelpLine("--synplicity");
         WriteHelpLine("  Allow the Synplicity fallback when the Z download fails.");
         WriteHelpLine("--torrent");

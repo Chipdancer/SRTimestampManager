@@ -85,11 +85,16 @@ first run, it starts at the Unix epoch. Use `--since` to choose a fixed time win
 | `--retry-missing` | Retry IDs previously cached as missing. |
 | `--recheck-removed` | Check IDs that were previously confirmed removed. |
 | `--duplicate-drafts <archive\|delete>` | With a scan, archive duplicate drafts that match a published map (default) or delete them. |
-| `--skip-converts` | Exclude Beat Saber conversions. |
-| `--skip-automapper` | Exclude Automapper maps. |
+| `--skip-converts` | Exclude Beat Saber conversions for this run. |
+| `--skip-automapper` | Exclude Automapper maps for this run. |
+| `--include-converts` | Include Beat Saber conversions even when skipping is the policy default. |
+| `--include-automapper` | Include Automapper maps even when skipping is the policy default. |
 
 `--since` and `--scan-all`/`--ids` are mutually exclusive. The scan-only options require
-`--scan-all` or `--ids`.
+`--scan-all` or `--ids`. To make skipping permanent, run
+`srm policy set --skip-converts true --skip-automapper true`. Use
+`--include-converts` or `--include-automapper` for a single run that overrides those
+defaults.
 
 ### Content downloads
 
@@ -118,13 +123,16 @@ srm policy unblock content <map|stage|avatar|playlist>:<id>
 srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
                 [--min-rating <0-1>] [--max-downvote-ratio <percent>]
                 [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]
+                [--skip-converts <true|false>] [--skip-automapper <true|false>]
 ```
 
 Policy is stored locally in `<persistent>/SRQD_policy.json`. Uploader blocks are scoped by
 content type, so blocking a mapper for maps does not block their stages or avatars. Content
 blocks identify one item by type and site ID. Thresholds are optional; `none` disables one.
 Rating uses the site's `0` to `1` value. The mapper requirement flags take an explicit
-`true` or `false`.
+`true` or `false`. `--skip-converts` and `--skip-automapper` set the default map filters
+for later downloads; the download flags `--include-converts` and `--include-automapper`
+override those defaults for one run.
 
 Normal downloads skip blocked content and report every reason:
 
@@ -522,6 +530,13 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.15.8
+
+- Added persistent defaults for skipping Beat Saber conversions and Automapper maps:
+  `srm policy set --skip-converts true --skip-automapper true`.
+- Added `--include-converts` and `--include-automapper` to override those defaults for one
+  download run.
 
 ## Version 1.15.7
 
