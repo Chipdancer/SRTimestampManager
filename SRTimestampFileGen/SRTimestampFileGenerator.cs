@@ -46,8 +46,9 @@ namespace SRTimestampFileGenerator
         {
             ConsoleOutput.WriteHelpTitle("srm gen (legacy) - generate sr_timestamp_mapping.json from local custom songs.");
             Console.WriteLine();
-            ConsoleOutput.WriteHelpLine("Usage: srm gen");
-            ConsoleOutput.WriteHelpLine("       srm gen --help | -h");
+            ConsoleOutput.WriteHelpSection("Usage");
+            ConsoleOutput.WriteHelpLine("  srm gen");
+            ConsoleOutput.WriteHelpLine("  srm gen --help | -h");
             Console.WriteLine();
             ConsoleOutput.WriteHelpLine("Reads timestamps from the default Synth Riders custom content directory.");
             ConsoleOutput.WriteHelpLine("Writes sr_timestamp_mapping.json to the current working directory.");

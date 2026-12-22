@@ -1792,6 +1792,22 @@ use ` R-12308` for maps that were once published and are now confirmed missing. 
 drafts keep ` Dr12308v3` because draft wins. Published Z maps use ` 12308`, private maps
 use ` !Z!`, and full scans delete `TracksCache` rows whose files are no longer present.
 
+### D61 — Console color palette
+
+Every console color is defined by `ConsoleOutput`. Callers use semantic helpers instead of
+raw `ConsoleColor` values:
+
+- Titles: white (`WriteTitle`, `WriteHelpTitle`).
+- Sections: cyan (`WriteSection`, `WriteHelpSection`).
+- Subsections: magenta (`WriteSubsection`, `WriteHelpSubsection`).
+- Body text: gray.
+- Status: info blue, success green, warning yellow, error red.
+- Help syntax: dark green options, dark cyan placeholders.
+- Progress: blue primary line, gray detail line.
+
+`WriteLogLine` maps status prefixes to the same palette. Help output uses one title level,
+one section level, and body text; commands do not assign heading colors directly.
+
 ### Open test gates
 
 Quest/Android:

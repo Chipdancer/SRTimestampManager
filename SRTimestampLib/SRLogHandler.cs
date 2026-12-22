@@ -56,11 +56,11 @@ namespace SRTimestampLib
 #else
             if (_progressStartRow >= 0)
             {
-                RecordProgressLog($"ERROR: {message}", ConsoleColor.Red);
+                RecordProgressLog($"ERROR: {message}", ConsoleOutput.ErrorColor);
             }
             else
             {
-                ConsoleOutput.WriteLine(message, ConsoleColor.Red, isError: true);
+                ConsoleOutput.WriteErrorLine(message);
             }
 #endif
         }
@@ -73,11 +73,11 @@ namespace SRTimestampLib
             string warningMessage = $"WARNING: {message}";
             if (_progressStartRow >= 0)
             {
-                RecordProgressLog(warningMessage, ConsoleColor.Yellow);
+                RecordProgressLog(warningMessage, ConsoleOutput.WarningColor);
             }
             else
             {
-                ConsoleOutput.WriteLine(warningMessage, ConsoleColor.Yellow);
+                ConsoleOutput.WriteWarning(warningMessage);
             }
 #endif
         }
@@ -111,7 +111,7 @@ namespace SRTimestampLib
             int lineWidth = GetProgressLineWidth();
             string displayMessage = FitProgressLine(message, lineWidth);
             Console.SetCursorPosition(0, _progressStartRow + line);
-            ConsoleOutput.Write(PadProgressLine(displayMessage, lineWidth), line == 0 ? ConsoleColor.Cyan : ConsoleColor.Gray);
+            ConsoleOutput.Write(PadProgressLine(displayMessage, lineWidth), line == 0 ? ConsoleOutput.ProgressColor : ConsoleOutput.ProgressDetailColor);
             _progressLines[line] = displayMessage;
             Console.SetCursorPosition(0, _progressStartRow + 2);
 #endif
@@ -142,9 +142,9 @@ namespace SRTimestampLib
                 ConsoleOutput.Write(PadProgressLine(line, lineWidth), color);
                 Console.WriteLine();
             }
-            ConsoleOutput.Write(PadProgressLine(_progressLines[0] ?? string.Empty, lineWidth), ConsoleColor.Cyan);
+            ConsoleOutput.Write(PadProgressLine(_progressLines[0] ?? string.Empty, lineWidth), ConsoleOutput.ProgressColor);
             Console.WriteLine();
-            ConsoleOutput.Write(PadProgressLine(_progressLines[1] ?? string.Empty, lineWidth), ConsoleColor.Gray);
+            ConsoleOutput.Write(PadProgressLine(_progressLines[1] ?? string.Empty, lineWidth), ConsoleOutput.ProgressDetailColor);
             Console.WriteLine();
             _progressStartRow = Math.Max(0, Console.CursorTop - 2);
             Console.SetCursorPosition(0, _progressStartRow + 2);

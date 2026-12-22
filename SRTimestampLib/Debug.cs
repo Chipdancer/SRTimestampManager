@@ -9,13 +9,58 @@ namespace SRTimestampLib
         private static readonly Regex HelpTokenRegex =
             new(@"--[A-Za-z0-9-]+|-h|<[^>]+>|\[(?:directory|options)\]", RegexOptions.Compiled);
 
+        // One palette for every console surface. Headings use the first three colors;
+        // status and syntax colors are deliberately separate.
+        public const ConsoleColor TitleColor = ConsoleColor.White;
+        public const ConsoleColor SectionColor = ConsoleColor.Cyan;
+        public const ConsoleColor SubsectionColor = ConsoleColor.Magenta;
+        public const ConsoleColor BodyColor = ConsoleColor.Gray;
+        public const ConsoleColor InfoColor = ConsoleColor.Blue;
+        public const ConsoleColor SuccessColor = ConsoleColor.Green;
+        public const ConsoleColor WarningColor = ConsoleColor.Yellow;
+        public const ConsoleColor ErrorColor = ConsoleColor.Red;
+        public const ConsoleColor HelpOptionColor = ConsoleColor.DarkGreen;
+        public const ConsoleColor HelpPlaceholderColor = ConsoleColor.DarkCyan;
+        public const ConsoleColor ProgressColor = ConsoleColor.Blue;
+        public const ConsoleColor ProgressDetailColor = ConsoleColor.Gray;
+
+        public static void WriteTitle(string message) =>
+            WriteLine(message, TitleColor);
+
+        public static void WriteSection(string message) =>
+            WriteLine(message, SectionColor);
+
+        public static void WriteSubsection(string message) =>
+            WriteLine(message, SubsectionColor);
+
+        public static void WriteInfo(string message) =>
+            WriteLine(message, InfoColor);
+
+        public static void WriteSuccess(string message) =>
+            WriteLine(message, SuccessColor);
+
+        public static void WriteWarning(string message) =>
+            WriteLine(message, WarningColor);
+
+        public static void WriteBody(string message) =>
+            WriteLine(message, BodyColor);
+
+        public static void WriteProgress(string message) =>
+            Write(message, ProgressColor);
+
+        public static void WriteProgressDetail(string message) =>
+            Write(message, ProgressDetailColor);
+
         public static void WriteHelpTitle(string message) =>
-            WriteLine(message, ConsoleColor.Cyan);
+            WriteTitle(message);
 
         public static void WriteHelpSection(string message) =>
-            WriteLine(message, ConsoleColor.Yellow);
+            WriteSection(message);
 
-        public static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray)
+        public static void WriteHelpSubsection(string message) =>
+            WriteSubsection(message);
+
+        public static void WriteHelpLine(string text, ConsoleColor defaultColor = BodyColor)
         {
             int start = 0;
             foreach (Match match in HelpTokenRegex.Matches(text))
@@ -25,8 +70,8 @@ namespace SRTimestampLib
                     match.Value,
                     match.Value.StartsWith("<", StringComparison.Ordinal) ||
                     match.Value.StartsWith("[", StringComparison.Ordinal)
-                        ? ConsoleColor.Yellow
-                        : ConsoleColor.Cyan);
+                        ? HelpPlaceholderColor
+                        : HelpOptionColor);
                 start = match.Index + match.Length;
             }
             WriteLine(text.Substring(start), defaultColor);
@@ -46,7 +91,7 @@ namespace SRTimestampLib
                 text.StartsWith("Recheck of", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Could not", StringComparison.OrdinalIgnoreCase))
             {
-                return ConsoleColor.Red;
+                return ErrorColor;
             }
 
             if (text.StartsWith("Would ", StringComparison.OrdinalIgnoreCase) ||
@@ -57,10 +102,6 @@ namespace SRTimestampLib
                 text.StartsWith("Skipping ", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Skipped:", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Refusing ", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("Thresholds", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("Blocked uploaders", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("Blocked content", StringComparison.OrdinalIgnoreCase) ||
-                text.StartsWith("Cached mappers", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Beatmaps republished", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Beatmaps no longer available", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Unpublished beatmaps", StringComparison.OrdinalIgnoreCase) ||
@@ -74,7 +115,7 @@ namespace SRTimestampLib
                 text.StartsWith("Duplicate map hash", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Map with hash already exists", StringComparison.OrdinalIgnoreCase))
             {
-                return ConsoleColor.Yellow;
+                return WarningColor;
             }
 
             if (text.StartsWith("Done", StringComparison.OrdinalIgnoreCase) ||
@@ -101,7 +142,7 @@ namespace SRTimestampLib
                 text.EndsWith("Done waiting.", StringComparison.OrdinalIgnoreCase) ||
                 text.EndsWith("done processing files.", StringComparison.OrdinalIgnoreCase))
             {
-                return ConsoleColor.Green;
+                return SuccessColor;
             }
 
             if (text.StartsWith("Loading", StringComparison.OrdinalIgnoreCase) ||
@@ -128,10 +169,10 @@ namespace SRTimestampLib
                 text.StartsWith("local files:", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Archive comparison scan", StringComparison.OrdinalIgnoreCase))
             {
-                return ConsoleColor.Cyan;
+                return InfoColor;
             }
 
-            return ConsoleColor.Gray;
+            return BodyColor;
         }
 
         public static void WriteLogLine(string message) =>
@@ -168,7 +209,7 @@ namespace SRTimestampLib
         }
 
         public static void WriteErrorLine(string? message) =>
-            WriteLine(message ?? "", ConsoleColor.Red, isError: true);
+            WriteLine(message ?? "", ErrorColor, isError: true);
     }
 
     /// <summary>
@@ -177,7 +218,7 @@ namespace SRTimestampLib
     public class Debug
     {
         public static void Log(string message) => ConsoleOutput.WriteLogLine(message);
-        public static void LogError(string message) => ConsoleOutput.WriteLine(message, ConsoleColor.Red, isError: true);
+        public static void LogError(string message) => ConsoleOutput.WriteErrorLine(message);
     }
 #endif
 }

@@ -59,11 +59,11 @@ internal static class PolicyCommand
 
     private static int Show(DownloadPolicyStore store)
     {
-        ConsoleOutput.WriteLogLine($"Policy file: {store.Path}");
+        ConsoleOutput.WriteInfo($"Policy file: {store.Path}");
         if (store.LibraryPath != null)
         {
             string state = store.HasLibraryPolicy ? "active" : "not created";
-            ConsoleOutput.WriteLogLine($"Library policy: {store.LibraryPath} ({state})");
+            ConsoleOutput.WriteInfo($"Library policy: {store.LibraryPath} ({state})");
         }
         Console.WriteLine();
 
@@ -73,10 +73,10 @@ internal static class PolicyCommand
             return 0;
         }
 
-        ConsoleOutput.WriteLine("Effective policy", ConsoleColor.Cyan);
+        ConsoleOutput.WriteSection("Effective policy");
         WritePolicy(store.Settings);
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Global policy", ConsoleColor.Green);
+        ConsoleOutput.WriteSection("Global policy");
         WritePolicy(store.GlobalSettings);
         Console.WriteLine();
         WriteLibraryOverrides(store.LibraryOverrides);
@@ -85,7 +85,7 @@ internal static class PolicyCommand
 
     private static void WritePolicy(DownloadPolicySettings settings)
     {
-        ConsoleOutput.WriteLogLine("Thresholds");
+        ConsoleOutput.WriteSubsection("Thresholds");
         WriteThreshold("minimum upvotes", settings.MinimumUpvoteCount);
         WriteThreshold("minimum vote difference", settings.MinimumVoteDiff);
         WriteThreshold("minimum downloads", settings.MinimumDownloadCount);
@@ -94,20 +94,20 @@ internal static class PolicyCommand
         ConsoleOutput.WriteLogLine($"  require star mapper: {(settings.RequireStarMapper ? "yes" : "no")}");
         ConsoleOutput.WriteLogLine($"  require hot mapper:  {(settings.RequireHotMapper ? "yes" : "no")}");
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Map filters");
+        ConsoleOutput.WriteSubsection("Map filters");
         ConsoleOutput.WriteLogLine($"  skip converts by default:   {(settings.SkipConvertsByDefault ? "yes" : "no")}");
         ConsoleOutput.WriteLogLine($"  skip automapper by default: {(settings.SkipAutomapperByDefault ? "yes" : "no")}");
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Blocked uploaders");
+        ConsoleOutput.WriteSubsection("Blocked uploaders");
         WriteBlockedUploaders(settings.BlockedUploaders);
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Blocked content");
+        ConsoleOutput.WriteSubsection("Blocked content");
         WriteBlockedContent(settings.BlockedContent);
     }
 
     private static void WriteLibraryOverrides(JObject overrides)
     {
-        ConsoleOutput.WriteLine("Library overrides", ConsoleColor.Magenta);
+        ConsoleOutput.WriteSection("Library overrides");
         List<JProperty> properties = overrides.Properties()
             .Where(property => !string.Equals(
                 property.Name,

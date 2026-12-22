@@ -78,7 +78,7 @@ namespace SRTimestampLib.Tests
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "report", "summary" }));
-            Assert.Contains("Usage: srm report summary", capture.Out);
+            Assert.Contains("srm report summary", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "help", "policy" }));
@@ -412,11 +412,11 @@ namespace SRTimestampLib.Tests
             {
                 "content", "recheck", "stage",
             }));
-            Assert.Contains("Usage: srm content recheck", capture.Out);
+            Assert.Contains("srm content recheck", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "content", "recheck", "--help" }));
-            Assert.Contains("Usage: srm content recheck", capture.Out);
+            Assert.Contains("srm content recheck", capture.Out);
         }
 
         [Theory]
@@ -1479,7 +1479,7 @@ namespace SRTimestampLib.Tests
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));
-            Assert.Contains("Usage: srm report summary", capture.Out);
+            Assert.Contains("srm report summary", capture.Out);
             Assert.Contains("--verbose", capture.Out);
             Assert.Contains("--only", capture.Out);
             Assert.Contains("--exclude", capture.Out);

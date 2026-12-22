@@ -203,9 +203,7 @@ internal static class CdnCommand
             var archiver = new ApiContentArchiver(new ContentApiSource(), logger);
             try
             {
-                ConsoleOutput.WriteLine(
-                    $"Listing {contentType.ToString().ToLowerInvariant()} content from the Synthriderz API...",
-                    ConsoleColor.Cyan);
+                ConsoleOutput.WriteInfo($"Listing {contentType.ToString().ToLowerInvariant()} content from the Synthriderz API...");
                 result = await archiver.ArchiveAsync(
                     contentType,
                     new CdnDownloadOptions(
@@ -246,9 +244,7 @@ internal static class CdnCommand
             new CdnStatusProvider(downloadManager, logger: logger));
         try
         {
-            ConsoleOutput.WriteLine(
-                $"Listing CDN {contentType.ToString().ToLowerInvariant()} inventory...",
-                ConsoleColor.Cyan);
+            ConsoleOutput.WriteInfo($"Listing CDN {contentType.ToString().ToLowerInvariant()} inventory...");
             result = await downloader.DownloadAsync(
                 new CdnDownloadOptions(
                     fullOutput,
@@ -317,9 +313,7 @@ internal static class CdnCommand
             logger);
         try
         {
-            ConsoleOutput.WriteLine(
-                $"Installing CDN archives into {customSongsRoot}...",
-                ConsoleColor.Cyan);
+            ConsoleOutput.WriteInfo($"Installing CDN archives into {customSongsRoot}...");
             CdnRepositoryResult result = await installer.InstallAsync(
                 new CdnRepositoryOptions(
                     customSongsRoot,
@@ -344,11 +338,9 @@ internal static class CdnCommand
 
             if (dryRun)
             {
-                ConsoleOutput.WriteLine(
-                    $"Dry run: {Pluralize.Count(result.ItemsFound, "map")} ({status}), " +
+                ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.ItemsFound, "map")} ({status}), " +
                     $"{Pluralize.Count(result.FilesFound, "file")}, {result.FilesMissing:N0} missing " +
-                    $"({CdnBulkDownloader.FormatBytes(result.BytesPlanned)}); no files written.",
-                    ConsoleColor.Yellow);
+                    $"({CdnBulkDownloader.FormatBytes(result.BytesPlanned)}); no files written.");
                 if (result.FilesIgnored > 0)
                 {
                     ConsoleOutput.WriteLogLine(
@@ -377,12 +369,10 @@ internal static class CdnCommand
             }
             else if (result.Success)
             {
-                ConsoleOutput.WriteLine(
-                    $"CDN install complete: {result.Downloaded:N0} downloaded, " +
+                ConsoleOutput.WriteSuccess($"CDN install complete: {result.Downloaded:N0} downloaded, " +
                     $"{result.FilesReused:N0} reused, {result.FilesMoved:N0} moved, " +
                     $"{result.FilesCopied:N0} copied, " +
-                    $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
-                    ConsoleColor.Green);
+                    $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
             }
             else
             {
@@ -446,9 +436,7 @@ internal static class CdnCommand
             logger);
         try
         {
-            ConsoleOutput.WriteLine(
-                $"Installing CDN stages into {targetDirectory}...",
-                ConsoleColor.Cyan);
+            ConsoleOutput.WriteInfo($"Installing CDN stages into {targetDirectory}...");
             CdnContentInstallResult result = await installer.InstallAsync(
                 new CdnContentInstallOptions(
                     ContentType.Stage,
@@ -466,17 +454,13 @@ internal static class CdnCommand
                 cancellation.Token);
             if (dryRun)
             {
-                ConsoleOutput.WriteLine(
-                    $"Dry run: {Pluralize.Count(result.ItemsSelected, "stage")}, {Pluralize.Count(result.FilesSelected, "file")}, " +
-                    $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.",
-                    ConsoleColor.Yellow);
+                ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.ItemsSelected, "stage")}, {Pluralize.Count(result.FilesSelected, "file")}, " +
+                    $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.");
             }
             else if (result.Success)
             {
-                ConsoleOutput.WriteLine(
-                    $"CDN stage install complete: {result.Downloaded:N0} downloaded, " +
-                    $"{result.Skipped:N0} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
-                    ConsoleColor.Green);
+                ConsoleOutput.WriteSuccess($"CDN stage install complete: {result.Downloaded:N0} downloaded, " +
+                    $"{result.Skipped:N0} skipped, {CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
             }
             else
             {
@@ -538,9 +522,7 @@ internal static class CdnCommand
             customFileManager: files);
         try
         {
-            ConsoleOutput.WriteLine(
-                $"Installing {contentType.ToString().ToLowerInvariant()} content into {targetDirectory}...",
-                ConsoleColor.Cyan);
+            ConsoleOutput.WriteInfo($"Installing {contentType.ToString().ToLowerInvariant()} content into {targetDirectory}...");
             ContentDownloadResult result = await manager.DownloadAsync(
                 contentType,
                 includeUnpublished: includeDrafts || includeUnpublished,
@@ -552,17 +534,13 @@ internal static class CdnCommand
                 endId: endId);
             if (dryRun)
             {
-                ConsoleOutput.WriteLine(
-                    $"Dry run: {Pluralize.Count(result.Found, "item")}, {result.Planned:N0} would be downloaded; " +
-                    "no files written.",
-                    ConsoleColor.Yellow);
+                ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.Found, "item")}, {result.Planned:N0} would be downloaded; " +
+                    "no files written.");
             }
             else if (result.Success)
             {
-                ConsoleOutput.WriteLine(
-                    $"CDN {contentType.ToString().ToLowerInvariant()} install complete: " +
-                    $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped.",
-                    ConsoleColor.Green);
+                ConsoleOutput.WriteSuccess($"CDN {contentType.ToString().ToLowerInvariant()} install complete: " +
+                    $"{result.Downloaded:N0} downloaded, {result.Skipped:N0} skipped.");
             }
             else
             {
@@ -597,18 +575,14 @@ internal static class CdnCommand
             string size = result.BytesPlanned > 0
                 ? CdnBulkDownloader.FormatBytes(result.BytesPlanned)
                 : "size not reported by the API";
-            ConsoleOutput.WriteLine(
-                $"Dry run: {Pluralize.Count(result.ItemsSelected, $"{label} item")}, " +
-                $"{Pluralize.Count(result.FilesSelected, "file")}, {size}; no files written.",
-                ConsoleColor.Yellow);
+            ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.ItemsSelected, $"{label} item")}, " +
+                $"{Pluralize.Count(result.FilesSelected, "file")}, {size}; no files written.");
         }
         else if (result.Success)
         {
-            ConsoleOutput.WriteLine(
-                $"CDN {label} mirror complete: {Pluralize.Count(result.Downloaded, "file")} downloaded, " +
+            ConsoleOutput.WriteSuccess($"CDN {label} mirror complete: {Pluralize.Count(result.Downloaded, "file")} downloaded, " +
                 $"{result.Skipped:N0} skipped, " +
-                $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.",
-                ConsoleColor.Green);
+                $"{CdnBulkDownloader.FormatBytes(result.BytesDownloaded)}.");
         }
         else
         {
@@ -659,34 +633,33 @@ internal static class CdnCommand
 
     private static void PrintHelp()
     {
-        ConsoleOutput.WriteLine(
-            "srm cdn - mirror the Synthriderz CDN or install archives into a library.",
-            ConsoleColor.Cyan);
+        ConsoleOutput.WriteHelpTitle(
+            "srm cdn - mirror the Synthriderz CDN or install archives into a library.");
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
+        ConsoleOutput.WriteHelpSection("Usage");
         ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn --help | -h");
         Console.WriteLine();
-        ConsoleOutput.WriteHelpLine("Modes");
+        ConsoleOutput.WriteHelpSection("Modes");
         ConsoleOutput.WriteHelpLine("  install   Place content in the live library and apply timestamps.");
         ConsoleOutput.WriteHelpLine("            [directory] is an optional SynthRidersUC root.");
         ConsoleOutput.WriteHelpLine("  mirror    Copy the bucket layout to <directory>/<prefix>/<id>/<filename>.");
         ConsoleOutput.WriteHelpLine("            The target directory is required.");
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Content types", ConsoleColor.Yellow);
+        ConsoleOutput.WriteHelpSection("Content types");
         ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists   Default: maps.");
         ConsoleOutput.WriteHelpLine("  Maps and stages are read from the CDN object listing.");
         ConsoleOutput.WriteHelpLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Selection", ConsoleColor.Yellow);
+        ConsoleOutput.WriteHelpSection("Selection");
         ConsoleOutput.WriteHelpLine("  --all-versions             Keep every stored version for each ID.");
         ConsoleOutput.WriteHelpLine("  --include-drafts           Include draft items.");
         ConsoleOutput.WriteHelpLine("  --include-unpublished      Include unpublished items.");
         ConsoleOutput.WriteHelpLine("  --ids <start>[-<end>]      Include content IDs in an explicit range.");
         ConsoleOutput.WriteHelpLine("  Default: highest version per ID; stages keep every platform variant.");
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Options", ConsoleColor.Yellow);
+        ConsoleOutput.WriteHelpSection("Options");
         ConsoleOutput.WriteHelpLine("  --dry-run                  Report the plan without writing files.");
         ConsoleOutput.WriteHelpLine("  --overwrite                Download files even when a matching file exists.");
         ConsoleOutput.WriteHelpLine("  --verify-etag              Verify single-part ETags (MD5) after download.");

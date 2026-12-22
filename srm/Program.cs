@@ -32,7 +32,7 @@ internal static class Program
 
         if (IsVersion(args[0]))
         {
-            ConsoleOutput.WriteLine($"{ProductName} {GetVersion()}", ConsoleColor.Cyan);
+            ConsoleOutput.WriteTitle($"{ProductName} {GetVersion()}");
             return 0;
         }
 
@@ -44,7 +44,7 @@ internal static class Program
 
         if (!IsCommand(args[0]) && args.Any(IsVersion))
         {
-            ConsoleOutput.WriteLine($"{ProductName} {GetVersion()}", ConsoleColor.Cyan);
+            ConsoleOutput.WriteTitle($"{ProductName} {GetVersion()}");
             return 0;
         }
 
@@ -218,7 +218,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  srm help download");
         ConsoleOutput.WriteHelpLine("  srm help report");
         Console.WriteLine();
-        ConsoleOutput.WriteHelpLine("Content directory");
+        ConsoleOutput.WriteHelpSection("Content directory");
         ConsoleOutput.WriteHelpLine("  Order: directory argument, SYNTHRIDERS_UC, then platform Steam locations.");
         ConsoleOutput.WriteHelpLine("  Installation state: <SynthRidersUC>/SynthRiderzManager/");
         ConsoleOutput.WriteHelpLine("    library.sqlite    installed maps and content files");
@@ -227,7 +227,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("    api-cache.sqlite  API availability, markers, votes, and tombstones");
         ConsoleOutput.WriteHelpLine("    SRQD_policy.json  global policy used by every library");
         Console.WriteLine();
-        ConsoleOutput.WriteHelpLine("Exit codes");
+        ConsoleOutput.WriteHelpSection("Exit codes");
         ConsoleOutput.WriteHelpLine("  0 success, 1 runtime/download failure, 2 invalid arguments.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Run 'srm <command> --help' for command-specific options.");

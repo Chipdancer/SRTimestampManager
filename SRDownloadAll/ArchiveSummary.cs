@@ -47,10 +47,7 @@ internal static class ArchiveSummary
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                ConsoleOutput.WriteLine(
-                    $"Failed to read backup map IDs from {folder}: {e.Message}",
-                    ConsoleColor.Red,
-                    isError: true);
+                ConsoleOutput.WriteErrorLine($"Failed to read backup map IDs from {folder}: {e.Message}");
             }
         }
 
@@ -95,13 +92,13 @@ internal static class ArchiveSummary
         var totalTimer = Stopwatch.StartNew();
         if (!Directory.Exists(customSongsDirectory))
         {
-            ConsoleOutput.WriteLine($"Custom songs directory not found: {customSongsDirectory}", ConsoleColor.Red, isError: true);
+            ConsoleOutput.WriteErrorLine($"Custom songs directory not found: {customSongsDirectory}");
             return;
         }
 
         if (dryRun)
         {
-            ConsoleOutput.WriteLine("Dry run: previewing archive cleanup without changing files or database/cache.", ConsoleColor.Yellow);
+            ConsoleOutput.WriteWarning("Dry run: previewing archive cleanup without changing files or database/cache.");
         }
 
         CustomFileManager? synthDbManager = null;
@@ -119,7 +116,7 @@ internal static class ArchiveSummary
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
         {
-            ConsoleOutput.WriteLine($"Failed to enumerate archive summary files: {e.Message}", ConsoleColor.Red, isError: true);
+            ConsoleOutput.WriteErrorLine($"Failed to enumerate archive summary files: {e.Message}");
             return;
         }
 
@@ -153,7 +150,7 @@ internal static class ArchiveSummary
             LogStep(progressLogger, verbose, "Saving local database changes...");
             if (!await localDb.Save())
             {
-                ConsoleOutput.WriteLine("Failed to save local database after archive summary reconciliation.", ConsoleColor.Red, isError: true);
+                ConsoleOutput.WriteErrorLine("Failed to save local database after archive summary reconciliation.");
             }
         }
 
@@ -183,11 +180,9 @@ internal static class ArchiveSummary
             int unpublishedUnidentified = files.Count(file =>
                 string.Equals(file.Folder, "UNPUBLISHED", StringComparison.OrdinalIgnoreCase) &&
                 !identifiedPaths.Contains(Path.GetFullPath(file.Path)));
-            ConsoleOutput.WriteLine(
-                $"Files without readable beatmap IDs: {unidentifiedFileCount} " +
+            ConsoleOutput.WriteWarning($"Files without readable beatmap IDs: {unidentifiedFileCount} " +
                 $"(CustomSongs: {currentUnidentified} counted as Not on Z, " +
-                $"UNPUBLISHED: {unpublishedUnidentified} counted as UNPUBLISHED, archives omitted from version groups).",
-                ConsoleColor.Yellow);
+                $"UNPUBLISHED: {unpublishedUnidentified} counted as UNPUBLISHED, archives omitted from version groups).");
         }
 
         LogStep(progressLogger, verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
@@ -384,7 +379,7 @@ internal static class ArchiveSummary
                             progressLogger,
                             $"Would remove byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
-                            ConsoleColor.Yellow);
+                            ConsoleOutput.WarningColor);
                     }
                     else
                     {
@@ -393,7 +388,7 @@ internal static class ArchiveSummary
                             progressLogger,
                             $"Removed byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
-                            ConsoleColor.Green);
+                            ConsoleOutput.SuccessColor);
                         databaseChanged |= localDb.RemoveMapByPath(duplicateCandidate.Path);
                         synthDbManager?.DeleteSynthDbRowsForFileName(
                             Path.GetFileName(duplicateCandidate.Path),
@@ -421,7 +416,7 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progressLogger,
                         $"Version disappeared before it could be archived: {oldFile.Path}",
-                        ConsoleColor.Red,
+                        ConsoleOutput.ErrorColor,
                         isError: true);
                     continue;
                 }
@@ -455,7 +450,7 @@ internal static class ArchiveSummary
                         progressLogger,
                         $"Would move superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                         $"to {destinationFolder}",
-                        ConsoleColor.Yellow);
+                        ConsoleOutput.WarningColor);
                     continue;
                 }
 
@@ -467,7 +462,7 @@ internal static class ArchiveSummary
                     progressLogger,
                     $"Moved superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                     $"to {Path.GetRelativePath(customSongsDirectory, destinationPath)}",
-                    ConsoleColor.Green);
+                    ConsoleOutput.SuccessColor);
                 databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
                 synthDbManager?.DeleteSynthDbRowsForFileName(
                     Path.GetFileName(oldFile.Path),
@@ -555,7 +550,7 @@ internal static class ArchiveSummary
                 }
                 catch (Exception e)
                 {
-                    ConsoleOutput.WriteLine($"Failed to compare archived copy {archivedPath}: {e.Message}", ConsoleColor.Red, isError: true);
+                    ConsoleOutput.WriteErrorLine($"Failed to compare archived copy {archivedPath}: {e.Message}");
                     continue;
                 }
 
@@ -570,7 +565,7 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progressLogger,
                         $"Would remove byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
-                        ConsoleColor.Yellow);
+                        ConsoleOutput.WarningColor);
                 }
                 else
                 {
@@ -578,7 +573,7 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progressLogger,
                         $"Removed byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
-                        ConsoleColor.Green);
+                        ConsoleOutput.SuccessColor);
                     synthDbManager?.DeleteSynthDbRowsForFileName(
                         Path.GetFileName(archivedPath),
                         null);
@@ -767,12 +762,12 @@ internal static class ArchiveSummary
 
         int totalCurrentCount = draftCount + unpublishedCount + unconfirmedCount +
             unknownCount + removedCount + publishedCount + notOnZCount;
-        ConsoleOutput.WriteLine(
+        ConsoleOutput.WriteInfo(
             $"Current beatmaps: {totalCurrentCount} | Not on Z: {notOnZCount} | DRAFT: {draftCount} | " +
             $"UNPUBLISHED: {unpublishedCount} | UNCONFIRMED: {unconfirmedCount} | " +
-            $"UNCHECKED: {unknownCount} | REMOVED: {removedCount} | PUBLISHED: {publishedCount}",
-            ConsoleColor.Cyan);
-        ConsoleOutput.WriteLine($"Current map types: Beat Saber converts {convertCount} | Automapper {automapperCount}", ConsoleColor.Cyan);
+            $"UNCHECKED: {unknownCount} | REMOVED: {removedCount} | PUBLISHED: {publishedCount}");
+        ConsoleOutput.WriteInfo(
+            $"Current map types: Beat Saber converts {convertCount} | Automapper {automapperCount}");
 
         int[] missingWithoutActiveCopy = localDb.GetConfirmedMissingApiMapIdsCopy()
             .Where(id => !activeMapsById.ContainsKey(id))
@@ -782,10 +777,8 @@ internal static class ArchiveSummary
         {
             string idList = string.Join(", ", missingWithoutActiveCopy.Take(20));
             string suffix = missingWithoutActiveCopy.Length > 20 ? ", ..." : "";
-            ConsoleOutput.WriteLine(
-                $"Confirmed missing with no active copy: {missingWithoutActiveCopy.Length} " +
-                $"(IDs {idList}{suffix})",
-                ConsoleColor.Yellow);
+            ConsoleOutput.WriteWarning($"Confirmed missing with no active copy: {missingWithoutActiveCopy.Length} " +
+                $"(IDs {idList}{suffix})");
         }
     }
 
@@ -821,11 +814,11 @@ internal static class ArchiveSummary
 
         if (groups.Count == 0)
         {
-            ConsoleOutput.WriteLine("No beatmap IDs with multiple versions found.", ConsoleColor.Gray);
+            ConsoleOutput.WriteBody("No beatmap IDs with multiple versions found.");
             return;
         }
 
-        ConsoleOutput.WriteLine($"Found {Pluralize.Count(groups.Count, "beatmap ID", "beatmap IDs")} with multiple versions:", ConsoleColor.Cyan);
+        ConsoleOutput.WriteInfo($"Found {Pluralize.Count(groups.Count, "beatmap ID", "beatmap IDs")} with multiple versions:");
         foreach (var group in groups)
         {
             bool hasCurrent = group.Versions.Any(version => version.Files.Any(map => map.IsCurrent));
@@ -849,7 +842,7 @@ internal static class ArchiveSummary
                     : continuationIndent;
                 ConsoleOutput.WriteLine(
                     $"{prefix}{string.Join(" | ", versionFiles)}",
-                    isCurrent ? ConsoleColor.Green : versionIndex == 0 && !hasCurrent ? ConsoleColor.Yellow : ConsoleColor.Gray);
+                    isCurrent ? ConsoleOutput.SuccessColor : versionIndex == 0 && !hasCurrent ? ConsoleOutput.WarningColor : ConsoleOutput.BodyColor);
             }
         }
     }

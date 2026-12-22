@@ -714,7 +714,7 @@ internal static class ReportCommand
                 ConsoleOutput.WriteLogLine("No cached mapper history.");
                 return 0;
             }
-            ConsoleOutput.WriteLogLine("Cached mappers");
+            ConsoleOutput.WriteSubsection("Cached mappers");
             foreach (MapperSnapshot snapshot in snapshots)
             {
                 string flags = snapshot.IsCurated ? "star" : "";
@@ -816,7 +816,8 @@ internal static class ReportCommand
 
     private static void PrintHelp()
     {
-        ConsoleOutput.WriteHelpLine("Usage: srm report <type>:<id>");
+        ConsoleOutput.WriteHelpSection("Usage");
+        ConsoleOutput.WriteHelpLine("  srm report <type>:<id>");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
         ConsoleOutput.WriteHelpLine("and retained map-version history.");
@@ -857,8 +858,9 @@ internal static class ReportCommand
 
     private static void PrintSummaryHelp()
     {
+        ConsoleOutput.WriteHelpSection("Usage");
         ConsoleOutput.WriteHelpLine(
-            "Usage: srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
+            "  srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Scans the current CustomSongs folder and reports availability categories separately.");
         Console.WriteLine();
@@ -874,8 +876,9 @@ internal static class ReportCommand
 
     private static void PrintMapperHelp()
     {
-        ConsoleOutput.WriteHelpLine("Usage: srm report mapper [--refresh]");
-        ConsoleOutput.WriteHelpLine("       srm report mapper <username|user-id>");
+        ConsoleOutput.WriteHelpSection("Usage");
+        ConsoleOutput.WriteHelpLine("  srm report mapper [--refresh]");
+        ConsoleOutput.WriteHelpLine("  srm report mapper <username|user-id>");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("--refresh fetches /api/beatmappers and updates the shared mapper cache.");
         ConsoleOutput.WriteHelpLine("Without a selector, lists the current cached mapper snapshot for each user.");

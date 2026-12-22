@@ -6,33 +6,53 @@ namespace SRTimestampLib.Tests
     public class ConsoleOutputTests
     {
         [Theory]
-        [InlineData("ERROR: could not write file", ConsoleColor.Red)]
-        [InlineData("Failed to move file", ConsoleColor.Red)]
-        [InlineData("Invalid timestamp", ConsoleColor.Red)]
-        [InlineData("Warning: duplicate map", ConsoleColor.Yellow)]
-        [InlineData("Would move 3 files", ConsoleColor.Yellow)]
-        [InlineData("Dry run: no changes", ConsoleColor.Yellow)]
-        [InlineData("Downloaded 12 maps", ConsoleColor.Green)]
-        [InlineData("Downloads complete.", ConsoleColor.Green)]
-        [InlineData("Scanned 5,521 current beatmaps.", ConsoleColor.Green)]
-        [InlineData("Summary complete", ConsoleColor.Green)]
-        [InlineData("Loading database", ConsoleColor.Cyan)]
-        [InlineData("Scanning installed maps", ConsoleColor.Cyan)]
-        [InlineData("Content root: C:\\SynthRidersUC", ConsoleColor.Cyan)]
-        [InlineData("Beatmaps no longer available on the site: 484 (CustomSongs\\)", ConsoleColor.Yellow)]
-        [InlineData("No cached mapper history.", ConsoleColor.Yellow)]
-        [InlineData("Recheck of map 5 failed", ConsoleColor.Red)]
-        [InlineData("Everything is fine", ConsoleColor.Gray)]
+        [InlineData("ERROR: could not write file", ConsoleOutput.ErrorColor)]
+        [InlineData("Failed to move file", ConsoleOutput.ErrorColor)]
+        [InlineData("Invalid timestamp", ConsoleOutput.ErrorColor)]
+        [InlineData("Warning: duplicate map", ConsoleOutput.WarningColor)]
+        [InlineData("Would move 3 files", ConsoleOutput.WarningColor)]
+        [InlineData("Dry run: no changes", ConsoleOutput.WarningColor)]
+        [InlineData("Downloaded 12 maps", ConsoleOutput.SuccessColor)]
+        [InlineData("Downloads complete.", ConsoleOutput.SuccessColor)]
+        [InlineData("Scanned 5,521 current beatmaps.", ConsoleOutput.SuccessColor)]
+        [InlineData("Summary complete", ConsoleOutput.SuccessColor)]
+        [InlineData("Loading database", ConsoleOutput.InfoColor)]
+        [InlineData("Scanning installed maps", ConsoleOutput.InfoColor)]
+        [InlineData("Content root: C:\\SynthRidersUC", ConsoleOutput.InfoColor)]
+        [InlineData("Beatmaps no longer available on the site: 484 (CustomSongs\\)", ConsoleOutput.WarningColor)]
+        [InlineData("No cached mapper history.", ConsoleOutput.WarningColor)]
+        [InlineData("Recheck of map 5 failed", ConsoleOutput.ErrorColor)]
+        [InlineData("Everything is fine", ConsoleOutput.BodyColor)]
         public void GetLogColor_MapsMessagesToSeverityColors(string message, ConsoleColor expected)
         {
             Assert.Equal(expected, ConsoleOutput.GetLogColor(message));
         }
 
         [Fact]
+        public void Palette_HeadingStatusAndSyntaxColorsAreDistinct()
+        {
+            ConsoleColor[] colors =
+            {
+                ConsoleOutput.TitleColor,
+                ConsoleOutput.SectionColor,
+                ConsoleOutput.SubsectionColor,
+                ConsoleOutput.BodyColor,
+                ConsoleOutput.InfoColor,
+                ConsoleOutput.SuccessColor,
+                ConsoleOutput.WarningColor,
+                ConsoleOutput.ErrorColor,
+                ConsoleOutput.HelpOptionColor,
+                ConsoleOutput.HelpPlaceholderColor,
+            };
+
+            Assert.Equal(colors.Length, colors.Distinct().Count());
+        }
+
+        [Fact]
         public void GetLogColor_IgnoresTheSummaryPrefixAndCase()
         {
-            Assert.Equal(ConsoleColor.Green, ConsoleOutput.GetLogColor("[summary] downloaded 2 maps"));
-            Assert.Equal(ConsoleColor.Red, ConsoleOutput.GetLogColor("  error: missing file"));
+            Assert.Equal(ConsoleOutput.SuccessColor, ConsoleOutput.GetLogColor("[summary] downloaded 2 maps"));
+            Assert.Equal(ConsoleOutput.ErrorColor, ConsoleOutput.GetLogColor("  error: missing file"));
         }
     }
 }

@@ -547,6 +547,14 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.16.4
+
+- Centralized the console palette in `ConsoleOutput` and moved help, status, progress, and
+  policy output onto semantic color helpers.
+- Titles, section headings, and subsection headings now use separate colors, and headings
+  no longer reuse status colors.
+- Normalized `Usage` and section headings across every command help page.
+
 ## Version 1.16.3
 
 - Changed the `Global policy` heading color so it no longer matches the policy

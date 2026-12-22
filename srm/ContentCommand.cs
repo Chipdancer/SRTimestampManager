@@ -328,7 +328,8 @@ internal static class ContentCommand
 
     private static void PrintRecheckHelp()
     {
-        ConsoleOutput.WriteHelpLine("Usage: srm content recheck <map|stage|avatar|playlist>:<id> [directory] [--verbose]");
+        ConsoleOutput.WriteHelpSection("Usage");
+        ConsoleOutput.WriteHelpLine("  srm content recheck <map|stage|avatar|playlist>:<id> [directory] [--verbose]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Clears a confirmed-removed tombstone and checks the item again.");
         ConsoleOutput.WriteHelpLine("Maps are probed immediately; other content types are checked by the next download.");

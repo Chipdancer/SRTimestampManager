@@ -625,22 +625,22 @@ public class SRDownloadAll
 
     private static void PrintHelp()
     {
-        ConsoleOutput.WriteLine("srm download - download available custom content.", ConsoleColor.Cyan);
+        ConsoleOutput.WriteHelpTitle("srm download - download available custom content.");
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Usage", ConsoleColor.Yellow);
+        ConsoleOutput.WriteHelpSection("Usage");
         WriteHelpLine("  srm download [directory] [options]");
         WriteHelpLine("  srm download --type <beatmap|stage|avatar|playlist>[,...] [options] [directory]");
         WriteHelpLine("  srm download --help | -h");
         Console.WriteLine();
 
-        WriteHelpLine("[directory]");
+        ConsoleOutput.WriteHelpSection("[directory]");
         WriteHelpLine("  SynthRidersUC root, a parent containing one, or CustomSongs. Default locations:");
         WriteHelpLine(@"    Windows  C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC");
         WriteHelpLine("    Mac      ~/Library/Application Support/Steam/steamapps/common/SynthRiders/SynthRidersUC");
         WriteHelpLine("    Linux    ~/.steam/steam/steamapps/common/SynthRiders/SynthRidersUC");
         Console.WriteLine();
 
-        ConsoleOutput.WriteLine("Map selection", ConsoleColor.Cyan);
+        ConsoleOutput.WriteHelpSection("Map selection");
         WriteHelpLine("--since <week|month|3months|year|all>");
         WriteHelpLine("  Download published maps from a time window. Default: since the last successful run.");
         WriteHelpLine("--scan-all");
@@ -664,7 +664,7 @@ public class SRDownloadAll
         WriteHelpLine("  Allow the torrent fallback when the enabled listing sources fail.");
         Console.WriteLine();
 
-        ConsoleOutput.WriteLine("Policy", ConsoleColor.Cyan);
+        ConsoleOutput.WriteHelpSection("Policy");
         WriteHelpLine("--allow-uploader <id> [--types <list>]");
         WriteHelpLine("  Allow one blocked uploader for this run, optionally for selected content types.");
         WriteHelpLine("--allow-content <map|stage|avatar|playlist>:<id>");
@@ -675,7 +675,7 @@ public class SRDownloadAll
         WriteHelpLine("Manage persistent blocks and thresholds with 'srm policy'.");
         Console.WriteLine();
 
-        ConsoleOutput.WriteLine("Content downloads", ConsoleColor.Cyan);
+        ConsoleOutput.WriteHelpSection("Content downloads");
         WriteHelpLine("--type <beatmap|stage|avatar|playlist>[,...] [--all] [--recheck-removed] [--refresh-timestamps]");
         WriteHelpLine("  Download one or more content types. Default: beatmap when --type is omitted.");
         WriteHelpLine("  Values may be comma-separated or repeated. Plural names are accepted.");
@@ -683,7 +683,7 @@ public class SRDownloadAll
         WriteHelpLine("  Content goes to CustomSongs, CustomStages, CustomAvatars (or legacy Avatars), and CustomPlaylists.");
         Console.WriteLine();
 
-        ConsoleOutput.WriteLine("Maintenance", ConsoleColor.Cyan);
+        ConsoleOutput.WriteHelpSection("Maintenance");
         WriteHelpLine("--reconcile [--refresh] [--dry-run]");
         WriteHelpLine("  Reconcile archives and print the installed-map inventory.");
         WriteHelpLine("  --refresh rechecks cached unpublished, DRAFT, and UNPUBLISHED-folder IDs.");
@@ -700,19 +700,19 @@ public class SRDownloadAll
         WriteHelpLine("  Read encrypted .synth metadata with a runtime-only password. Use one option.");
     }
 
-    private static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleColor.Gray) =>
+    private static void WriteHelpLine(string text, ConsoleColor defaultColor = ConsoleOutput.BodyColor) =>
         ConsoleOutput.WriteHelpLine(text, defaultColor);
 
     private static void WriteInfo(string message) =>
-        ConsoleOutput.WriteLine(message, ConsoleColor.Cyan);
+        ConsoleOutput.WriteInfo(message);
 
     private static void WriteSuccess(string message) =>
-        ConsoleOutput.WriteLine(message, ConsoleColor.Green);
+        ConsoleOutput.WriteSuccess(message);
 
     private static void WriteWarning(string message) =>
-        ConsoleOutput.WriteLine(message, ConsoleColor.Yellow);
+        ConsoleOutput.WriteWarning(message);
 
     private static void WriteError(string message) =>
-        ConsoleOutput.WriteLine(message, ConsoleColor.Red, isError: true);
+        ConsoleOutput.WriteErrorLine(message);
 }
 #endif

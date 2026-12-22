@@ -112,8 +112,9 @@ namespace SRTimestampFixer
         {
             ConsoleOutput.WriteHelpTitle("srm fix - apply saved timestamp corrections to local custom songs.");
             Console.WriteLine();
-            ConsoleOutput.WriteHelpLine("Usage: srm fix [SynthRidersUC-directory] [--fix-song-names] [--archive-drafts] [--verbose] [--synth-password <value>|--synth-password-file <path>]");
-            ConsoleOutput.WriteHelpLine("       srm fix --help | -h");
+            ConsoleOutput.WriteHelpSection("Usage");
+            ConsoleOutput.WriteHelpLine("  srm fix [SynthRidersUC-directory] [--fix-song-names] [--archive-drafts] [--verbose] [--synth-password <value>|--synth-password-file <path>]");
+            ConsoleOutput.WriteHelpLine("  srm fix --help | -h");
             Console.WriteLine();
             ConsoleOutput.WriteHelpLine("If no directory is provided, the default Synth Riders custom content directory is used.");
             ConsoleOutput.WriteHelpLine("The tool updates .synth file timestamps and the Synth Riders database.");

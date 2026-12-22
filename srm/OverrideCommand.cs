@@ -273,11 +273,12 @@ internal static class OverrideCommand
     {
         ConsoleOutput.WriteHelpTitle("srm override - replace API metadata for one content item or detect SynthDB edits.");
         Console.WriteLine();
-        ConsoleOutput.WriteHelpLine("Usage: srm override <type>:<id> [--title <text>] [--artist <text>]");
+        ConsoleOutput.WriteHelpSection("Usage");
+        ConsoleOutput.WriteHelpLine("  srm override <type>:<id> [--title <text>] [--artist <text>]");
         ConsoleOutput.WriteHelpLine("                              [--mapper <text>] [--name <text>] [--author <text>]");
-        ConsoleOutput.WriteHelpLine("       srm override <type>:<id> --clear");
-        ConsoleOutput.WriteHelpLine("       srm override --detect [content-directory] [--yes]");
-        ConsoleOutput.WriteHelpLine("       srm override --help | -h");
+        ConsoleOutput.WriteHelpLine("  srm override <type>:<id> --clear");
+        ConsoleOutput.WriteHelpLine("  srm override --detect [content-directory] [--yes]");
+        ConsoleOutput.WriteHelpLine("  srm override --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("--detect compares SynthDB TracksCache and StagesCache metadata with the API");
         ConsoleOutput.WriteHelpLine("cache and asks, per file, whether to keep the SynthDB values as overrides.");
