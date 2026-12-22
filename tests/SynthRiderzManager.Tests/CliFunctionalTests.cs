@@ -690,19 +690,27 @@ namespace SynthRiderzManager.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper" }));
             Assert.Contains("Cached mappers", capture.Out);
-            Assert.Contains("KuritsaDBS (user 21)", capture.Out);
+            Assert.Contains("KuritsaDBS (User ID: 21, Mapper ID: 9)", capture.Out);
             Assert.Contains("flags star", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "KuritsaDBS" }));
-            Assert.Contains("mapper id:  9", capture.Out);
-            Assert.Contains("star:       yes", capture.Out);
-            Assert.Contains("hot:        no", capture.Out);
-            Assert.Contains("buckets:", capture.Out);
+            Assert.Contains(
+                "KuritsaDBS (User ID: 21, Mapper ID: 9)",
+                capture.Out);
+            Assert.Contains(
+                "    User:       https://synthriderz.com/profile/KuritsaDBS",
+                capture.Out);
+            Assert.Contains(
+                "    Mapper:     https://synthriderz.com/profile/KuritsaDBS/beatmaps",
+                capture.Out);
+            Assert.Contains("    star:       yes", capture.Out);
+            Assert.Contains("    hot:        no", capture.Out);
+            Assert.Contains("    buckets:", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "21" }));
-            Assert.Contains("KuritsaDBS (user 21)", capture.Out);
+            Assert.Contains("KuritsaDBS (User ID: 21, Mapper ID: 9)", capture.Out);
 
             using var server = new TestHttpServer();
             server.Enqueue(200, """
@@ -753,11 +761,20 @@ namespace SynthRiderzManager.Tests
                 new ContentApiSource(server.BaseUrl)));
 
             Assert.DoesNotContain("Failed to load local database", capture.Out);
-            Assert.Contains("fractal (user 62)", capture.Out);
-            Assert.Contains($"downloads:  {NumberFormatter.FormatCount(1253443)}", capture.Out);
-            Assert.Contains($"votes:      {NumberFormatter.FormatCount(2215)} up / " +
+            Assert.Contains("fractal (User ID: 62, Mapper ID: 11)", capture.Out);
+            Assert.Contains(
+                "    User:       https://synthriderz.com/profile/fractal",
+                capture.Out);
+            Assert.Contains(
+                "    Mapper:     https://synthriderz.com/profile/fractal/beatmaps",
+                capture.Out);
+            Assert.Contains(
+                $"    downloads:  {NumberFormatter.FormatCount(1253443)} " +
+                $"(avg {NumberFormatter.FormatCount(113949)} per beatmap)",
+                capture.Out);
+            Assert.Contains($"    votes:      {NumberFormatter.FormatCount(2215)} up / " +
                 $"{NumberFormatter.FormatCount(58)} down", capture.Out);
-            Assert.Contains($"score:      {NumberFormatter.FormatScore("615.1355741")} (site score)", capture.Out);
+            Assert.Contains($"    score:      {NumberFormatter.FormatScore("615.1355741")} (site score)", capture.Out);
         }
 
         [Fact]
@@ -790,7 +807,7 @@ namespace SynthRiderzManager.Tests
                 $"Mapper cache is {NumberFormatter.FormatCount(8)} days old. " +
                 "Run 'srm report mapper --refresh' to update it.",
                 capture.Out);
-            Assert.Contains("fractal (user 62)", capture.Out);
+            Assert.Contains("fractal (User ID: 62, Mapper ID: 11)", capture.Out);
         }
 
         [Fact]

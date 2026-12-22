@@ -9,9 +9,10 @@ namespace SynthRiderzManager.Core
         private static readonly Regex HelpTokenRegex =
             new(@"--[A-Za-z0-9-]+|-h|<[^>]+>|\[(?:directory|options)\]", RegexOptions.Compiled);
 
-        // One palette for every console surface. Headings use the first three colors;
-        // status and syntax colors are deliberately separate.
+        // One palette for every console surface. Headings use the title, accent, section,
+        // and subsection colors; status and syntax colors are deliberately separate.
         public const ConsoleColor TitleColor = ConsoleColor.White;
+        public const ConsoleColor AccentTitleColor = ConsoleColor.Yellow;
         public const ConsoleColor SectionColor = ConsoleColor.Cyan;
         public const ConsoleColor SubsectionColor = ConsoleColor.Magenta;
         public const ConsoleColor BodyColor = ConsoleColor.Gray;
@@ -24,8 +25,8 @@ namespace SynthRiderzManager.Core
         public const ConsoleColor ProgressColor = ConsoleColor.Blue;
         public const ConsoleColor ProgressDetailColor = ConsoleColor.Gray;
 
-        public static void WriteTitle(string message) =>
-            WriteLine(message, TitleColor);
+        public static void WriteTitle(string message, ConsoleColor color = TitleColor) =>
+            WriteLine(message, color);
 
         public static void WriteSection(string message) =>
             WriteLine(message, SectionColor);

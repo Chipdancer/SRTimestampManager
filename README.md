@@ -217,10 +217,26 @@ If the cache is empty or the selector is not cached, the command refreshes autom
 and retries. If the
 cache is more than seven days old, it prints a warning recommending `--refresh`.
 
-The selector is either a Synthriderz username or numeric user id. The user id is the site
-account; the mapper id is the separate beatmapper profile id. The score is the site's
-mapper score, shown to two decimal places. Counts use the current locale, so an en-US
-console shows `1,253,443` downloads.
+The selector is either a Synthriderz username or numeric User ID. The User ID is the site
+account; the Mapper ID is the separate beatmapper profile id. The report links to both
+profiles and includes average downloads per beatmap. The score is the site's mapper score,
+shown to two decimal places. Counts use the current locale, so an en-US console shows
+`1,253,443` downloads.
+
+```text
+ExtremeCalibre (User ID: 4958, Mapper ID: 225)
+  Account
+    User:       https://synthriderz.com/profile/ExtremeCalibre
+    Mapper:     https://synthriderz.com/profile/ExtremeCalibre/beatmaps
+  Activity
+    beatmaps:   119
+    rating:     0.98
+    score:      615.15 (site score)
+    votes:      2,215 up / 58 down (diff 2,157)
+    downloads:  1,253,447 (avg 10,533 per beatmap)
+    star:       yes
+    hot:        yes
+```
 
 ### Metadata overrides
 

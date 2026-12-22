@@ -382,9 +382,10 @@ This is a comparison convenience, not the primary identity.
 Mapper data uses `/api/beatmappers` (paged envelope) and keeps bucketed history using the
 same local-cache approach as votes. The user id is the Synthriderz account and the mapper
 id is the beatmapper profile id; both are stored because the policy block list targets the
-account. Reports show current values, the site mapper score to two decimal places, and
-trend buckets. An empty cache or an uncached selector refreshes automatically. A cache older than
-seven days prints a recommendation to run `--refresh`.
+account. Reports show current values, links to the account and mapper profiles, average
+downloads per beatmap, the site mapper score to two decimal places, and trend buckets. An
+empty cache or an uncached selector refreshes automatically. A cache older than seven days
+prints a recommendation to run `--refresh`.
 
 ### D11 — Uploader block list
 
