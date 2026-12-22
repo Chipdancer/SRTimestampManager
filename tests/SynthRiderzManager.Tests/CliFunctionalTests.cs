@@ -704,7 +704,10 @@ namespace SynthRiderzManager.Tests
             Assert.Contains(
                 "    Mapper:       https://synthriderz.com/profile/KuritsaDBS/beatmaps",
                 capture.Out);
-            Assert.Contains("    Star/Hot:     Yes / No", capture.Out);
+            Assert.Contains(
+                $"    Star/Hot:     Yes / No " +
+                $"(Score {NumberFormatter.FormatScore("612.9")})",
+                capture.Out);
             Assert.True(
                 capture.Out.IndexOf("    Star/Hot:", StringComparison.Ordinal) <
                 capture.Out.IndexOf("    Beatmaps:", StringComparison.Ordinal));
@@ -786,9 +789,9 @@ namespace SynthRiderzManager.Tests
                 $"(diff {NumberFormatter.FormatCount(2157)})",
                 capture.Out);
             Assert.Contains(
-                $"    Score:        {NumberFormatter.FormatScore("615.1355741")} (site score)",
+                $"    Star/Hot:     No / Yes " +
+                $"(Score {NumberFormatter.FormatScore("615.1355741")})",
                 capture.Out);
-            Assert.Contains("    Star/Hot:     No / Yes", capture.Out);
         }
 
         [Fact]

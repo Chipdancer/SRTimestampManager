@@ -878,7 +878,8 @@ internal static class ReportCommand
         ConsoleOutput.WriteSubsection("  Activity");
         WriteMapperField(
             "Star/Hot",
-            $"{(current.IsCurated ? "Yes" : "No")} / {(current.IsHot ? "Yes" : "No")}",
+            $"{(current.IsCurated ? "Yes" : "No")} / {(current.IsHot ? "Yes" : "No")} " +
+            $"(Score {NumberFormatter.FormatScore(current.Score)})",
             current.IsCurated || current.IsHot
                 ? ConsoleOutput.SuccessColor
                 : ConsoleOutput.BodyColor);
@@ -889,7 +890,6 @@ internal static class ReportCommand
             $"{NumberFormatter.FormatCount(current.UpvoteCount)} up / " +
             $"{NumberFormatter.FormatCount(current.DownvoteCount)} down " +
             $"(diff {NumberFormatter.FormatCount(current.VoteDiff)})");
-        WriteMapperField("Score", $"{NumberFormatter.FormatScore(current.Score)} (site score)");
         string averageDownloads = current.BeatmapCount > 0
             ? NumberFormatter.FormatCount(current.DownloadCount / current.BeatmapCount)
             : "n/a";

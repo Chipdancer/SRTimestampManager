@@ -219,9 +219,9 @@ cache is more than seven days old, it prints a warning recommending `--refresh`.
 
 The selector is either a Synthriderz username or numeric User ID. The User ID is the site
 account; the Mapper ID is the separate beatmapper profile id. The report links to both
-profiles and includes average downloads per beatmap. The score is the site's mapper score,
-shown to two decimal places. Counts use the current locale, so an en-US console shows
-`1,253,443` downloads.
+profiles and includes average downloads per beatmap. The site's hotness score is shown
+with `Star/Hot` to two decimal places. Counts use the current locale, so an en-US console
+shows `1,253,443` downloads.
 
 ```text
 ExtremeCalibre (User ID: 4958, Mapper ID: 225)
@@ -229,10 +229,9 @@ ExtremeCalibre (User ID: 4958, Mapper ID: 225)
     User:         https://synthriderz.com/profile/ExtremeCalibre
     Mapper:       https://synthriderz.com/profile/ExtremeCalibre/beatmaps
   Activity
-    Star/Hot:       Yes / Yes
+    Star/Hot:       Yes / Yes (Score 615.15)
     Beatmaps:       119
     Rating/Votes:   0.98 / 2,215 up / 58 down (diff 2,157)
-    Score:          615.15 (site score)
     Downloads:      1,253,447 (avg 10,533 per beatmap)
   History (2026-12-22 through 2026-12-22)
     2026-12-22  Beatmaps 119  Rating 0.98  Star Yes  Hot Yes
