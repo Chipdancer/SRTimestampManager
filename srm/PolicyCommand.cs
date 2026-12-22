@@ -73,10 +73,10 @@ internal static class PolicyCommand
             return 0;
         }
 
-        ConsoleOutput.WriteLogLine("Effective policy");
+        ConsoleOutput.WriteLine("Effective policy", ConsoleColor.Cyan);
         WritePolicy(store.Settings);
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Global policy");
+        ConsoleOutput.WriteLine("Global policy", ConsoleColor.Yellow);
         WritePolicy(store.GlobalSettings);
         Console.WriteLine();
         WriteLibraryOverrides(store.LibraryOverrides);
@@ -107,7 +107,7 @@ internal static class PolicyCommand
 
     private static void WriteLibraryOverrides(JObject overrides)
     {
-        ConsoleOutput.WriteLogLine("Library overrides");
+        ConsoleOutput.WriteLine("Library overrides", ConsoleColor.Magenta);
         List<JProperty> properties = overrides.Properties()
             .Where(property => !string.Equals(
                 property.Name,
