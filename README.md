@@ -547,6 +547,11 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 srm fake-times [directory]
 ```
 
+## Version 1.16.3
+
+- Changed the `Global policy` heading color so it no longer matches the policy
+  sub-headings.
+
 ## Version 1.16.2
 
 - Colored the `Effective policy`, `Global policy`, and `Library overrides` headings in

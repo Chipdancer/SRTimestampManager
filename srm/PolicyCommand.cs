@@ -76,7 +76,7 @@ internal static class PolicyCommand
         ConsoleOutput.WriteLine("Effective policy", ConsoleColor.Cyan);
         WritePolicy(store.Settings);
         Console.WriteLine();
-        ConsoleOutput.WriteLine("Global policy", ConsoleColor.Yellow);
+        ConsoleOutput.WriteLine("Global policy", ConsoleColor.Green);
         WritePolicy(store.GlobalSettings);
         Console.WriteLine();
         WriteLibraryOverrides(store.LibraryOverrides);
