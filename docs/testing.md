@@ -171,7 +171,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.16.4:
+Manual gates to run for 1.17.0:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`

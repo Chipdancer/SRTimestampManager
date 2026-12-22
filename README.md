@@ -544,6 +544,21 @@ srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
 
+## Version 1.17.0
+
+- Removed the legacy `FileGen` and `FakeTimes` projects and the `srm gen` and
+  `srm fake-times` commands.
+- Removed the timestamp-mapping pipeline, `sr_timestamp_mapping.json`, and the old
+  `SRQD_*` state migration paths.
+- Renamed the remaining product identifiers to SynthRiderzManager.
+- `srm report mapper` now auto-refreshes an empty cache or an uncached selector, works
+  without a local library database, and recommends `--refresh` when the cache is older
+  than seven days.
+- `srm report mapper` accepts a content directory, distinguishes the Synthriderz user id
+  from the beatmapper profile id, and shows the site score to two decimal places.
+- Added locale-aware number formatting across CLI and download output, plus colored
+  key/value mapper report lines.
+
 ## Version 1.16.4
 
 - Centralized the console palette in `ConsoleOutput` and moved help, status, progress, and
