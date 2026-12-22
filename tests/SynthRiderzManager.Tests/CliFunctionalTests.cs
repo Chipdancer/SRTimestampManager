@@ -689,9 +689,9 @@ namespace SynthRiderzManager.Tests
             using var capture = new ConsoleCapture();
 
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper" }));
-            Assert.Contains("Cached mappers", capture.Out);
+            Assert.Contains("Cached Mappers", capture.Out);
             Assert.Contains("KuritsaDBS (User ID: 21, Mapper ID: 9)", capture.Out);
-            Assert.Contains("flags star", capture.Out);
+            Assert.Contains("Flags Star", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "KuritsaDBS" }));
@@ -699,14 +699,18 @@ namespace SynthRiderzManager.Tests
                 "KuritsaDBS (User ID: 21, Mapper ID: 9)",
                 capture.Out);
             Assert.Contains(
-                "    User:       https://synthriderz.com/profile/KuritsaDBS",
+                "    User:         https://synthriderz.com/profile/KuritsaDBS",
                 capture.Out);
             Assert.Contains(
-                "    Mapper:     https://synthriderz.com/profile/KuritsaDBS/beatmaps",
+                "    Mapper:       https://synthriderz.com/profile/KuritsaDBS/beatmaps",
                 capture.Out);
-            Assert.Contains("    star:       yes", capture.Out);
-            Assert.Contains("    hot:        no", capture.Out);
-            Assert.Contains("    buckets:", capture.Out);
+            Assert.Contains("    Star/Hot:     Yes / No", capture.Out);
+            Assert.Contains(
+                "  History (2026-12-17 through 2026-12-17)",
+                capture.Out);
+            Assert.Contains(
+                "    2026-12-17  Beatmaps 33  Rating 0.96  Star Yes  Hot No",
+                capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "21" }));
@@ -740,7 +744,7 @@ namespace SynthRiderzManager.Tests
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "mapper", "fractal" }));
-            Assert.Contains("hot:        yes", capture.Out);
+            Assert.Contains("    Star/Hot:     No / Yes", capture.Out);
         }
 
         [Fact]
@@ -763,18 +767,25 @@ namespace SynthRiderzManager.Tests
             Assert.DoesNotContain("Failed to load local database", capture.Out);
             Assert.Contains("fractal (User ID: 62, Mapper ID: 11)", capture.Out);
             Assert.Contains(
-                "    User:       https://synthriderz.com/profile/fractal",
+                "    User:         https://synthriderz.com/profile/fractal",
                 capture.Out);
             Assert.Contains(
-                "    Mapper:     https://synthriderz.com/profile/fractal/beatmaps",
+                "    Mapper:       https://synthriderz.com/profile/fractal/beatmaps",
                 capture.Out);
             Assert.Contains(
-                $"    downloads:  {NumberFormatter.FormatCount(1253443)} " +
+                $"    Downloads:    {NumberFormatter.FormatCount(1253443)} " +
                 $"(avg {NumberFormatter.FormatCount(113949)} per beatmap)",
                 capture.Out);
-            Assert.Contains($"    votes:      {NumberFormatter.FormatCount(2215)} up / " +
-                $"{NumberFormatter.FormatCount(58)} down", capture.Out);
-            Assert.Contains($"    score:      {NumberFormatter.FormatScore("615.1355741")} (site score)", capture.Out);
+            Assert.Contains(
+                $"    Rating/Votes: {NumberFormatter.FormatDecimal(0.98)} / " +
+                $"{NumberFormatter.FormatCount(2215)} up / " +
+                $"{NumberFormatter.FormatCount(58)} down " +
+                $"(diff {NumberFormatter.FormatCount(2157)})",
+                capture.Out);
+            Assert.Contains(
+                $"    Score:        {NumberFormatter.FormatScore("615.1355741")} (site score)",
+                capture.Out);
+            Assert.Contains("    Star/Hot:     No / Yes", capture.Out);
         }
 
         [Fact]

@@ -226,16 +226,16 @@ shown to two decimal places. Counts use the current locale, so an en-US console 
 ```text
 ExtremeCalibre (User ID: 4958, Mapper ID: 225)
   Account
-    User:       https://synthriderz.com/profile/ExtremeCalibre
-    Mapper:     https://synthriderz.com/profile/ExtremeCalibre/beatmaps
+    User:         https://synthriderz.com/profile/ExtremeCalibre
+    Mapper:       https://synthriderz.com/profile/ExtremeCalibre/beatmaps
   Activity
-    beatmaps:   119
-    rating:     0.98
-    score:      615.15 (site score)
-    votes:      2,215 up / 58 down (diff 2,157)
-    downloads:  1,253,447 (avg 10,533 per beatmap)
-    star:       yes
-    hot:        yes
+    Beatmaps:       119
+    Rating/Votes:   0.98 / 2,215 up / 58 down (diff 2,157)
+    Score:          615.15 (site score)
+    Downloads:      1,253,447 (avg 10,533 per beatmap)
+    Star/Hot:       Yes / Yes
+  History (2026-12-22 through 2026-12-22)
+    2026-12-22  Beatmaps 119  Rating 0.98  Star Yes  Hot Yes
 ```
 
 ### Metadata overrides

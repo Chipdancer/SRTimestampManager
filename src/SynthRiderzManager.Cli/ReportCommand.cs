@@ -653,7 +653,7 @@ internal static class ReportCommand
 
     private const int MapperCacheStaleDays = 7;
     private const string MapperFieldIndent = "    ";
-    private const int MapperFieldLabelWidth = 12;
+    private const int MapperFieldLabelWidth = 14;
 
     private static async Task<int> RunMapperReportAsync(
         string[] args,
@@ -844,20 +844,20 @@ internal static class ReportCommand
 
     private static void WriteCachedMappers(IReadOnlyList<MapperSnapshot> snapshots)
     {
-        ConsoleOutput.WriteSubsection("Cached mappers");
+        ConsoleOutput.WriteSubsection("Cached Mappers");
         foreach (MapperSnapshot snapshot in snapshots)
         {
-            string flags = snapshot.IsCurated ? "star" : "";
+            string flags = snapshot.IsCurated ? "Star" : "";
             if (snapshot.IsHot)
             {
-                flags = flags.Length == 0 ? "hot" : flags + ", hot";
+                flags = flags.Length == 0 ? "Hot" : flags + ", Hot";
             }
             ConsoleOutput.WriteKeyValue(
                 $"  {snapshot.Username ?? "unknown"} " +
                 $"(User ID: {snapshot.UserId}, Mapper ID: {snapshot.MapperId})  ",
-                $"beatmaps {NumberFormatter.FormatCount(snapshot.BeatmapCount)}  " +
-                $"rating {NumberFormatter.FormatDecimal(snapshot.Rating)}  " +
-                $"flags {(flags.Length == 0 ? "none" : flags)}",
+                $"Beatmaps {NumberFormatter.FormatCount(snapshot.BeatmapCount)}  " +
+                $"Rating {NumberFormatter.FormatDecimal(snapshot.Rating)}  " +
+                $"Flags {(flags.Length == 0 ? "None" : flags)}",
                 valueColor: snapshot.IsCurated || snapshot.IsHot
                     ? ConsoleOutput.SuccessColor
                     : ConsoleOutput.BodyColor);
@@ -876,47 +876,42 @@ internal static class ReportCommand
         WriteMapperField("Mapper", MapperProfileUrl(current));
 
         ConsoleOutput.WriteSubsection("  Activity");
-        WriteMapperField("beatmaps", NumberFormatter.FormatCount(current.BeatmapCount));
-        WriteMapperField("rating", NumberFormatter.FormatDecimal(current.Rating));
-        WriteMapperField("score", $"{NumberFormatter.FormatScore(current.Score)} (site score)");
+        WriteMapperField("Beatmaps", NumberFormatter.FormatCount(current.BeatmapCount));
         WriteMapperField(
-            "votes",
+            "Rating/Votes",
+            $"{NumberFormatter.FormatDecimal(current.Rating)} / " +
             $"{NumberFormatter.FormatCount(current.UpvoteCount)} up / " +
             $"{NumberFormatter.FormatCount(current.DownvoteCount)} down " +
             $"(diff {NumberFormatter.FormatCount(current.VoteDiff)})");
+        WriteMapperField("Score", $"{NumberFormatter.FormatScore(current.Score)} (site score)");
         string averageDownloads = current.BeatmapCount > 0
             ? NumberFormatter.FormatCount(current.DownloadCount / current.BeatmapCount)
             : "n/a";
         WriteMapperField(
-            "downloads",
+            "Downloads",
             $"{NumberFormatter.FormatCount(current.DownloadCount)} " +
             $"(avg {averageDownloads} per beatmap)");
         WriteMapperField(
-            "star",
-            current.IsCurated ? "yes" : "no",
-            current.IsCurated ? ConsoleOutput.SuccessColor : ConsoleOutput.BodyColor);
-        WriteMapperField(
-            "hot",
-            current.IsHot ? "yes" : "no",
-            current.IsHot ? ConsoleOutput.SuccessColor : ConsoleOutput.BodyColor);
+            "Star/Hot",
+            $"{(current.IsCurated ? "Yes" : "No")} / {(current.IsHot ? "Yes" : "No")}",
+            current.IsCurated || current.IsHot
+                ? ConsoleOutput.SuccessColor
+                : ConsoleOutput.BodyColor);
 
         List<MapperSnapshot> history = database.GetMapperHistoryCopy(current.UserId);
         if (history.Count > 0)
         {
-            ConsoleOutput.WriteSubsection("  History");
-            WriteMapperField(
-                "history",
-                $"{history[0].BucketStartUtc:yyyy-MM-dd} through " +
-                $"{history[^1].BucketStartUtc:yyyy-MM-dd}");
-            ConsoleOutput.WriteLogLine($"{MapperFieldIndent}buckets:");
+            ConsoleOutput.WriteSubsection(
+                $"  History ({history[0].BucketStartUtc:yyyy-MM-dd} through " +
+                $"{history[^1].BucketStartUtc:yyyy-MM-dd})");
             foreach (MapperSnapshot bucket in history)
             {
                 ConsoleOutput.WriteLogLine(
-                    $"      {bucket.BucketStartUtc:yyyy-MM-dd}  " +
-                    $"beatmaps {NumberFormatter.FormatCount(bucket.BeatmapCount)}  " +
-                    $"rating {NumberFormatter.FormatDecimal(bucket.Rating)}  " +
-                    $"star {(bucket.IsCurated ? "yes" : "no")}  " +
-                    $"hot {(bucket.IsHot ? "yes" : "no")}");
+                    $"    {bucket.BucketStartUtc:yyyy-MM-dd}  " +
+                    $"Beatmaps {NumberFormatter.FormatCount(bucket.BeatmapCount)}  " +
+                    $"Rating {NumberFormatter.FormatDecimal(bucket.Rating)}  " +
+                    $"Star {(bucket.IsCurated ? "Yes" : "No")}  " +
+                    $"Hot {(bucket.IsHot ? "Yes" : "No")}");
             }
         }
     }
