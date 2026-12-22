@@ -498,7 +498,9 @@ library file stores only differences, so later global changes still apply to uns
 List properties such as blocked uploaders and blocked content replace the global list when
 the library file contains them. Downloads and content downloads load the effective policy
 for their selected content root. Policy commands without a directory use global scope;
-passing a SynthRidersUC path selects the library scope.
+passing a SynthRidersUC path selects the library scope. In library scope,
+`srm policy show` prints the effective policy, the global policy, and the library
+overrides separately.
 
 ### D13 — Brute force and overrides
 

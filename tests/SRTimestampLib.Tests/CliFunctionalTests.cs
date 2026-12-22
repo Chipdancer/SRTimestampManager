@@ -543,14 +543,17 @@ namespace SRTimestampLib.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[]
             {
-                "policy", "set", "--skip-converts", "true",
+                "policy", "set", "--skip-converts", "true", "--min-upvotes", "10",
             }));
             Assert.Contains("Policy thresholds updated.", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[]
             {
-                _contentRoot, "policy", "set", "--skip-converts", "false",
+                _contentRoot, "policy", "set",
+                "--skip-converts", "false",
+                "--min-upvotes", "none",
+                "--require-star-mapper", "true",
             }));
             Assert.Contains("Policy thresholds updated.", capture.Out);
             Assert.True(File.Exists(Path.Combine(
@@ -559,14 +562,33 @@ namespace SRTimestampLib.Tests
                 "SRQD_policy.json")));
 
             capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                _contentRoot, "policy", "block", "content", "map:42",
+                "--reason", "library block",
+            }));
+            Assert.Contains("Blocked map:42.", capture.Out);
+
+            capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "policy", "show" }));
             Assert.Contains("Library policy", capture.Out);
+            Assert.Contains("Effective policy", capture.Out);
+            Assert.Contains("Global policy", capture.Out);
+            Assert.Contains("Library overrides", capture.Out);
+            Assert.Contains("skip converts by default:   yes", capture.Out);
             Assert.Contains("skip converts by default:   no", capture.Out);
+            Assert.Contains("minimum upvotes: 10", capture.Out);
+            Assert.Contains("minimum upvotes: disabled", capture.Out);
+            Assert.Contains("require star mapper: yes", capture.Out);
+            Assert.Contains("blocked content (replaces global list)", capture.Out);
+            Assert.Contains("map:42; reason: library block", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
             Assert.Contains("skip converts by default:   yes", capture.Out);
+            Assert.Contains("minimum upvotes: 10", capture.Out);
             Assert.DoesNotContain("Library policy", capture.Out);
+            Assert.DoesNotContain("map:42", capture.Out);
         }
 
         [Fact]

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using Newtonsoft.Json.Linq;
 using SRTimestampLib;
 using SRTimestampLib.Models;
 
@@ -65,57 +66,148 @@ internal static class PolicyCommand
             ConsoleOutput.WriteLogLine($"Library policy: {store.LibraryPath} ({state})");
         }
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Thresholds");
-        WriteThreshold("minimum upvotes", store.Settings.MinimumUpvoteCount);
-        WriteThreshold("minimum vote difference", store.Settings.MinimumVoteDiff);
-        WriteThreshold("minimum downloads", store.Settings.MinimumDownloadCount);
-        WriteThreshold("minimum rating (0-1)", store.Settings.MinimumRating);
-        WriteThreshold("maximum downvote ratio (%)", store.Settings.MaximumDownvoteRatioPercent);
-        ConsoleOutput.WriteLogLine($"  require star mapper: {(store.Settings.RequireStarMapper ? "yes" : "no")}");
-        ConsoleOutput.WriteLogLine($"  require hot mapper:  {(store.Settings.RequireHotMapper ? "yes" : "no")}");
+
+        if (store.LibraryPath == null)
+        {
+            WritePolicy(store.Settings);
+            return 0;
+        }
+
+        ConsoleOutput.WriteLogLine("Effective policy");
+        WritePolicy(store.Settings);
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Map filters");
-        ConsoleOutput.WriteLogLine($"  skip converts by default:   {(store.Settings.SkipConvertsByDefault ? "yes" : "no")}");
-        ConsoleOutput.WriteLogLine($"  skip automapper by default: {(store.Settings.SkipAutomapperByDefault ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine("Global policy");
+        WritePolicy(store.GlobalSettings);
         Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Blocked uploaders");
-        if (store.Settings.BlockedUploaders.Count == 0)
-        {
-            ConsoleOutput.WriteLogLine("  none");
-        }
-        else
-        {
-            foreach (UploaderBlockEntry entry in store.Settings.BlockedUploaders)
-            {
-                string identity = entry.UserId > 0 ? $"user {entry.UserId}" : "unknown user";
-                if (!string.IsNullOrWhiteSpace(entry.Username))
-                {
-                    identity += $" ({entry.Username})";
-                }
-                string types = entry.ContentTypes.Count == 0
-                    ? "all"
-                    : string.Join(", ", entry.ContentTypes.Select(type => type.ToString().ToLowerInvariant()));
-                string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
-                ConsoleOutput.WriteLogLine($"  {identity}; types: {types}{reason}");
-            }
-        }
-        Console.WriteLine();
-        ConsoleOutput.WriteLogLine("Blocked content");
-        if (store.Settings.BlockedContent.Count == 0)
-        {
-            ConsoleOutput.WriteLogLine("  none");
-        }
-        else
-        {
-            foreach (ContentBlockEntry entry in store.Settings.BlockedContent)
-            {
-                string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
-                ConsoleOutput.WriteLogLine(
-                    $"  {DownloadPolicy.FormatContentKey(entry.ContentType, entry.ContentId)}{reason}");
-            }
-        }
+        WriteLibraryOverrides(store.LibraryOverrides);
         return 0;
     }
+
+    private static void WritePolicy(DownloadPolicySettings settings)
+    {
+        ConsoleOutput.WriteLogLine("Thresholds");
+        WriteThreshold("minimum upvotes", settings.MinimumUpvoteCount);
+        WriteThreshold("minimum vote difference", settings.MinimumVoteDiff);
+        WriteThreshold("minimum downloads", settings.MinimumDownloadCount);
+        WriteThreshold("minimum rating (0-1)", settings.MinimumRating);
+        WriteThreshold("maximum downvote ratio (%)", settings.MaximumDownvoteRatioPercent);
+        ConsoleOutput.WriteLogLine($"  require star mapper: {(settings.RequireStarMapper ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"  require hot mapper:  {(settings.RequireHotMapper ? "yes" : "no")}");
+        Console.WriteLine();
+        ConsoleOutput.WriteLogLine("Map filters");
+        ConsoleOutput.WriteLogLine($"  skip converts by default:   {(settings.SkipConvertsByDefault ? "yes" : "no")}");
+        ConsoleOutput.WriteLogLine($"  skip automapper by default: {(settings.SkipAutomapperByDefault ? "yes" : "no")}");
+        Console.WriteLine();
+        ConsoleOutput.WriteLogLine("Blocked uploaders");
+        WriteBlockedUploaders(settings.BlockedUploaders);
+        Console.WriteLine();
+        ConsoleOutput.WriteLogLine("Blocked content");
+        WriteBlockedContent(settings.BlockedContent);
+    }
+
+    private static void WriteLibraryOverrides(JObject overrides)
+    {
+        ConsoleOutput.WriteLogLine("Library overrides");
+        List<JProperty> properties = overrides.Properties()
+            .Where(property => !string.Equals(
+                property.Name,
+                nameof(DownloadPolicySettings.SchemaVersion),
+                StringComparison.Ordinal))
+            .ToList();
+        if (properties.Count == 0)
+        {
+            ConsoleOutput.WriteLogLine("  none");
+            return;
+        }
+
+        foreach (JProperty property in properties)
+        {
+            switch (property.Name)
+            {
+                case nameof(DownloadPolicySettings.MinimumUpvoteCount):
+                    WriteThreshold("minimum upvotes", property.Value.ToObject<int?>());
+                    break;
+                case nameof(DownloadPolicySettings.MinimumVoteDiff):
+                    WriteThreshold("minimum vote difference", property.Value.ToObject<int?>());
+                    break;
+                case nameof(DownloadPolicySettings.MinimumDownloadCount):
+                    WriteThreshold("minimum downloads", property.Value.ToObject<int?>());
+                    break;
+                case nameof(DownloadPolicySettings.MinimumRating):
+                    WriteThreshold("minimum rating (0-1)", property.Value.ToObject<double?>());
+                    break;
+                case nameof(DownloadPolicySettings.MaximumDownvoteRatioPercent):
+                    WriteThreshold(
+                        "maximum downvote ratio (%)",
+                        property.Value.ToObject<double?>());
+                    break;
+                case nameof(DownloadPolicySettings.RequireStarMapper):
+                    WriteBool("require star mapper", property.Value.ToObject<bool?>());
+                    break;
+                case nameof(DownloadPolicySettings.RequireHotMapper):
+                    WriteBool("require hot mapper", property.Value.ToObject<bool?>());
+                    break;
+                case nameof(DownloadPolicySettings.SkipConvertsByDefault):
+                    WriteBool("skip converts by default", property.Value.ToObject<bool?>());
+                    break;
+                case nameof(DownloadPolicySettings.SkipAutomapperByDefault):
+                    WriteBool("skip automapper by default", property.Value.ToObject<bool?>());
+                    break;
+                case nameof(DownloadPolicySettings.BlockedUploaders):
+                    ConsoleOutput.WriteLogLine("  blocked uploaders (replaces global list)");
+                    WriteBlockedUploaders(
+                        property.Value.ToObject<List<UploaderBlockEntry>>() ?? new List<UploaderBlockEntry>());
+                    break;
+                case nameof(DownloadPolicySettings.BlockedContent):
+                    ConsoleOutput.WriteLogLine("  blocked content (replaces global list)");
+                    WriteBlockedContent(
+                        property.Value.ToObject<List<ContentBlockEntry>>() ?? new List<ContentBlockEntry>());
+                    break;
+            }
+        }
+    }
+
+    private static void WriteBlockedUploaders(IReadOnlyList<UploaderBlockEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            ConsoleOutput.WriteLogLine("  none");
+            return;
+        }
+
+        foreach (UploaderBlockEntry entry in entries)
+        {
+            string identity = entry.UserId > 0 ? $"user {entry.UserId}" : "unknown user";
+            if (!string.IsNullOrWhiteSpace(entry.Username))
+            {
+                identity += $" ({entry.Username})";
+            }
+            string types = entry.ContentTypes.Count == 0
+                ? "all"
+                : string.Join(", ", entry.ContentTypes.Select(type => type.ToString().ToLowerInvariant()));
+            string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
+            ConsoleOutput.WriteLogLine($"  {identity}; types: {types}{reason}");
+        }
+    }
+
+    private static void WriteBlockedContent(IReadOnlyList<ContentBlockEntry> entries)
+    {
+        if (entries.Count == 0)
+        {
+            ConsoleOutput.WriteLogLine("  none");
+            return;
+        }
+
+        foreach (ContentBlockEntry entry in entries)
+        {
+            string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
+            ConsoleOutput.WriteLogLine(
+                $"  {DownloadPolicy.FormatContentKey(entry.ContentType, entry.ContentId)}{reason}");
+        }
+    }
+
+    private static void WriteBool(string label, bool? value) =>
+        ConsoleOutput.WriteLogLine($"  {label}: {(value.HasValue ? (value.Value ? "yes" : "no") : "not set")}");
 
     private static async Task<int> ChangeBlockAsync(
         string[] args,

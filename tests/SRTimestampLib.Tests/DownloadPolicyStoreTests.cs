@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using SRTimestampLib;
 using SRTimestampLib.Models;
 using Xunit;
@@ -74,9 +75,11 @@ namespace SRTimestampLib.Tests
                 includeLibrary: true,
                 libraryPath: libraryPath);
             Assert.True(library.Settings.SkipConvertsByDefault);
+            Assert.True(library.GlobalSettings.SkipConvertsByDefault);
             Assert.Equal(10, library.Settings.MinimumUpvoteCount);
             Assert.True(library.Settings.RequireStarMapper);
             Assert.True(library.Settings.IsContentBlocked(ContentType.Map, 1));
+            Assert.Empty(library.LibraryOverrides);
 
             library.Settings.SkipConvertsByDefault = false;
             library.Settings.MinimumUpvoteCount = null;
@@ -90,9 +93,14 @@ namespace SRTimestampLib.Tests
                 includeLibrary: true,
                 libraryPath: libraryPath);
             Assert.False(reloaded.Settings.SkipConvertsByDefault);
+            Assert.True(reloaded.GlobalSettings.SkipConvertsByDefault);
             Assert.Null(reloaded.Settings.MinimumUpvoteCount);
             Assert.True(reloaded.Settings.RequireStarMapper);
             Assert.True(reloaded.Settings.IsContentBlocked(ContentType.Map, 1));
+            Assert.False(reloaded.LibraryOverrides.Value<bool>(
+                nameof(DownloadPolicySettings.SkipConvertsByDefault)));
+            Assert.Equal(JTokenType.Null, reloaded.LibraryOverrides[
+                nameof(DownloadPolicySettings.MinimumUpvoteCount)]!.Type);
         }
 
         [Fact]

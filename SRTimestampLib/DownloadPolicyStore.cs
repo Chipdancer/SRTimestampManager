@@ -42,6 +42,8 @@ namespace SRTimestampLib
         public string? LibraryPath { get; }
         public bool HasLibraryPolicy { get; private set; }
         public DownloadPolicySettings Settings { get; private set; } = new();
+        public DownloadPolicySettings GlobalSettings { get; private set; } = new();
+        public JObject LibraryOverrides { get; private set; } = new();
 
         public static string GetDefaultPath() =>
             System.IO.Path.Combine(FileUtils.GetPersistentFolder(), "SRQD_policy.json");
@@ -90,6 +92,7 @@ namespace SRTimestampLib
             int storedVersion = settings.SchemaVersion;
             settings.SchemaVersion = StateSchema.Migrate(storedVersion);
             store.Settings = settings;
+            store.GlobalSettings = settings;
             store._globalPolicy = JObject.FromObject(settings);
             if (StateSchema.NeedsMigration(storedVersion))
             {
@@ -105,6 +108,7 @@ namespace SRTimestampLib
                 if (libraryJson != null)
                 {
                     store.HasLibraryPolicy = true;
+                    store.LibraryOverrides = (JObject)libraryJson.DeepClone();
                     JObject merged = (JObject)store._globalPolicy.DeepClone();
                     foreach (JProperty property in libraryJson.Properties())
                     {
@@ -145,6 +149,7 @@ namespace SRTimestampLib
             if (saved)
             {
                 HasLibraryPolicy = true;
+                LibraryOverrides = (JObject)delta.DeepClone();
             }
             return saved;
         }
@@ -161,6 +166,7 @@ namespace SRTimestampLib
             if (saved)
             {
                 _globalPolicy = JObject.FromObject(Settings);
+                GlobalSettings = Settings;
             }
             return saved;
         }

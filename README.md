@@ -147,7 +147,8 @@ are optional; `none` disables one. Rating uses the site's `0` to `1` value. The 
 requirement flags take an explicit `true` or `false`. `--skip-converts` and
 `--skip-automapper` set the default map filters for later downloads; the download flags
 `--include-converts` and `--include-automapper` override those defaults for one run.
-`srm policy show` prints all effective settings.
+`srm policy show` prints the effective settings. With a library path, it prints the
+effective policy, the global policy, and the library overrides separately.
 
 Normal downloads skip blocked content and report every reason:
 
@@ -545,6 +546,11 @@ Synth Riders database. It skips songs whose filename starts with `DRAFT`.
 ```text
 srm fake-times [directory]
 ```
+
+## Version 1.16.1
+
+- `srm policy show <library>` now prints the effective policy, the global policy, and the
+  library overrides separately, so it is clear where each value comes from.
 
 ## Version 1.16.0
 
