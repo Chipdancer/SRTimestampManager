@@ -514,9 +514,10 @@ Brute-force modes exist for every content type:
 --all
 ```
 
-`--scan-all` and `--ids` scan map IDs. `--all` is the content-download brute-force mode.
-`--include-drafts` and `--include-unpublished` widen a map scan. Brute force bypasses
-download policy but still enforces integrity and safety:
+`--scan-all` and `--ids` scan map IDs. `--all` scans all map IDs with unpublished maps
+included, and is also the brute-force mode for non-map content. `--include-drafts` and
+`--include-unpublished` widen a map scan. Brute force bypasses download policy but still
+enforces integrity and safety:
 
 - valid archive/file;
 - path containment;
@@ -531,8 +532,8 @@ Would have failed policy: map 999: uploader blocked (user 4958)
 Would have failed policy: map 123: below minimum rating
 ```
 
-This is implemented for `--scan-all` and for the content `--all` modes. Normal map
-and content downloads apply the same evaluator and skip with `Skipped by policy: ...`
+This is implemented for `--scan-all` and for the map and content `--all` modes. Normal
+map and content downloads apply the same evaluator and skip with `Skipped by policy: ...`
 reasons.
 
 Explicit overrides for normal downloads:

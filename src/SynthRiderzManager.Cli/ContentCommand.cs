@@ -459,7 +459,7 @@ internal static class ContentCommand
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Options");
         ConsoleOutput.WriteHelpLine("  --all");
-        ConsoleOutput.WriteHelpLine("      Include unpublished items and bypass policy. The default downloads published items only.");
+        ConsoleOutput.WriteHelpLine("      Include unpublished items and bypass policy. With beatmaps, also scan all map IDs.");
         ConsoleOutput.WriteHelpLine("  --dry-run");
         ConsoleOutput.WriteHelpLine("      List what would be downloaded without writing files.");
         ConsoleOutput.WriteHelpLine("  --allow-uploader <id> [--types <list>], --allow-content <type>:<id>");

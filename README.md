@@ -88,6 +88,7 @@ first run, it starts at the Unix epoch. Use `--since` to choose a fixed time win
 | --- | --- |
 | `--since <week\|month\|3months\|year\|all>` | Download published maps from a fixed window. The default is the incremental window since the last successful run. |
 | `--scan-all` | Probe map IDs instead of using the published-at listing. Scans `1` through 100 past the latest published ID. |
+| `--all` | Scan all map IDs, include unpublished maps, and bypass policy. Equivalent to `--scan-all --include-unpublished`. |
 | `--ids <start>[-<end>]` | Probe an explicit ID range. Implies `--scan-all`. Omit the end to scan 100 past the latest ID. A single ID scans only that ID. |
 | `--include-drafts` | Include `DRAFT-` and `is_draft` maps in a scan. |
 | `--include-unpublished` | Include visible unpublished maps in a scan. |
@@ -100,8 +101,8 @@ first run, it starts at the Unix epoch. Use `--since` to choose a fixed time win
 | `--include-converts` | Include Beat Saber conversions even when skipping is the policy default. |
 | `--include-automapper` | Include Automapper maps even when skipping is the policy default. |
 
-`--since` and `--scan-all`/`--ids` are mutually exclusive. The scan-only options require
-`--scan-all` or `--ids`. To make skipping permanent, run
+`--since` and scan modes (`--scan-all`, `--all`, `--ids`) are mutually exclusive. The
+scan-only options require a scan mode. To make skipping permanent, run
 `srm policy set --skip-converts true --skip-automapper true`. Use
 `--include-converts` or `--include-automapper` for a single run that overrides those
 defaults. `srm policy show` lists every persistent policy setting, including the map

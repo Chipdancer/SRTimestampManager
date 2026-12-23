@@ -61,6 +61,11 @@ public class DownloadAllCommand
             {
                 scanAll = true;
             }
+            else if (arg.Equals("--all", StringComparison.OrdinalIgnoreCase))
+            {
+                scanAll = true;
+                includeUnpublished = true;
+            }
             else if (arg.Equals("--ids", StringComparison.OrdinalIgnoreCase))
             {
                 if (idsSpecified || i + 1 >= args.Length ||
@@ -645,14 +650,16 @@ public class DownloadAllCommand
         WriteHelpLine("  Download published maps from a time window. Default: since the last successful run.");
         WriteHelpLine("--scan-all");
         WriteHelpLine("  Probe map IDs instead of using the published-at listing. Scans 1 through 100 past the latest ID.");
+        WriteHelpLine("--all");
+        WriteHelpLine("  Scan all map IDs, include unpublished maps, and bypass policy.");
         WriteHelpLine("--ids <start>[-<end>]");
         WriteHelpLine("  Probe an explicit ID range. Implies --scan-all. Omit the end to scan 100 past the latest ID.");
         WriteHelpLine("--include-drafts, --include-unpublished, --all-versions");
-        WriteHelpLine("  With --scan-all or --ids, include drafts, unpublished maps, or older CDN versions.");
+        WriteHelpLine("  With --scan-all, --all, or --ids, include drafts, unpublished maps, or older CDN versions.");
         WriteHelpLine("--retry-missing, --recheck-removed");
-        WriteHelpLine("  With --scan-all or --ids, retry cached missing IDs or previously removed IDs.");
+        WriteHelpLine("  With --scan-all, --all, or --ids, retry cached missing IDs or previously removed IDs.");
         WriteHelpLine("--duplicate-drafts <archive|delete>");
-        WriteHelpLine("  With --scan-all or --ids, archive duplicate drafts (default) or delete them.");
+        WriteHelpLine("  With --scan-all, --all, or --ids, archive duplicate drafts (default) or delete them.");
         WriteHelpLine("--skip-converts, --skip-automapper");
         WriteHelpLine("  Exclude Beat Saber converts or Automapper maps for this run.");
         WriteHelpLine("--include-converts, --include-automapper");

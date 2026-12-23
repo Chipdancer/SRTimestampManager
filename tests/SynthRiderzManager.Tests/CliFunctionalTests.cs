@@ -962,6 +962,7 @@ namespace SynthRiderzManager.Tests
 
             await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(new[] { "--help" });
             Assert.Contains("Map selection", capture.Out);
+            Assert.Contains("--all", capture.Out);
             Assert.Contains("--synplicity", capture.Out);
             Assert.Contains("--torrent", capture.Out);
             Assert.Contains("--move-old-versions", capture.Out);
@@ -1001,6 +1002,25 @@ namespace SynthRiderzManager.Tests
             await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(
                 new[] { Path.Combine(_directory, "missing"), "--since", "month" });
 
+            Assert.Contains("doesn't exist", capture.Error);
+        }
+
+        [Fact]
+        public async Task DownloadAllCommand_AllScansMapsAndIncludesUnpublished()
+        {
+            using var capture = new ConsoleCapture();
+            string missing = Path.Combine(_directory, "missing");
+
+            await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(
+                new[] { missing, "--all" });
+
+            Assert.DoesNotContain("Invalid arguments.", capture.Error);
+            Assert.Contains("doesn't exist", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(
+                new[] { "download", "--type", "beatmap", "--all", missing }));
+            Assert.DoesNotContain("Invalid arguments.", capture.Error);
             Assert.Contains("doesn't exist", capture.Error);
         }
 
