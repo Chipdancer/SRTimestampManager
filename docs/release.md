@@ -2,7 +2,7 @@
 
 The pipeline has one implementation, `scripts/Publish-Release.ps1`, and two ways to start
 it: by hand and from `.github/workflows/release.yml`. Both produce the same archives, named
-the same way, from the version in `Directory.Build.props`. The current release is `1.19.0`;
+the same way, from the version in `Directory.Build.props`. The current release is `1.19.1`;
 the examples below use it as the concrete version.
 
 ## The version
@@ -26,7 +26,7 @@ SynthRiderzManager-<rid>_v<version>.zip
 ```
 
 `<rid>` is one of `win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`.
-`<version>` replaces its dots with underscores, for example `_v1_19_0`.
+`<version>` replaces its dots with underscores, for example `_v1_19_1`.
 
 Each archive holds self-contained single-file builds of `srm`, `srm-download`, and
 `srm-fix`, with `.pdb` files removed. The executables keep their runtime identifier, for
@@ -62,8 +62,8 @@ archive and `SHA256SUMS.txt`, and replace the notes.
 ### From GitHub
 
 ```sh
-git tag v1.19.0
-git push origin v1.19.0
+git tag v1.19.1
+git push origin v1.19.1
 ```
 
 `.github/workflows/release.yml` then verifies formatting and tests, builds the archives,
@@ -76,7 +76,7 @@ section has no bullets, the commit subjects since the previous tag are used.
 ### From a local machine
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.19.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.19.1
 ```
 
 The script requires a clean worktree that includes `origin/main`, the .NET SDK, and an
@@ -88,7 +88,7 @@ the same version.
 ### From CI without pushing
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.19.0 -NoPush -OutputDirectory dist/release
+pwsh ./scripts/Publish-Release.ps1 -Version 1.19.1 -NoPush -OutputDirectory dist/release
 ```
 
 `-NoPush` requires the tag to exist and uses `GH_TOKEN` (or an authenticated `gh`) to

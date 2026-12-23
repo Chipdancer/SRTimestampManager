@@ -591,6 +591,13 @@ srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
 
+## Version 1.19.1
+
+- Archive cleanup and republished-map rows now alternate between the base color and its
+  dark shade, so long cleanup lists are easier to scan.
+- Local database saves now finish with a `Saved local database (N maps) in Xs.` line
+  instead of leaving the progress line on `...`.
+
 ## Version 1.19.0
 
 - Stage, avatar, and playlist installs now identify content by hash. A renamed local file
@@ -1100,8 +1107,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.19.0
-git push origin v1.19.0
+git tag v1.19.1
+git push origin v1.19.1
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1115,7 +1122,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.19.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.19.1
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_19_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_19_1.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

@@ -1894,11 +1894,12 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.19.0 is the current release. It makes stage, avatar, playlist, and map
-downloads hash-first, so renamed files keep their records and filenames instead of being
-downloaded again. It also carries the Phase 0 evidence review and the 1.18.0 `srm cdn
---all`, named CLI diagnostics, alternating row shades, and map-only `srm download --type
-beatmap --all` fixes.
+Version 1.19.1 is the current release. It fixes archive cleanup rows so they alternate
+colors, and closes local database saves with a completion line that includes the elapsed
+time. Version 1.19.0 made stage, avatar, playlist, and map downloads hash-first, so renamed
+files keep their records and filenames instead of being downloaded again. It also carries
+the Phase 0 evidence review and the 1.18.0 `srm cdn --all`, named CLI diagnostics,
+alternating row shades, and map-only `srm download --type beatmap --all` fixes.
 
 Version 1.17.0 removed the legacy `FileGen`/`FakeTimes` projects, the timestamp-mapping
 pipeline, and the old `SRQD_*` state paths; added mapper auto-refresh, locale-aware number
