@@ -380,8 +380,8 @@ srm download --override-policy --reason "manual review"
 The CDN command has two subcommands and supports four content types.
 
 ```text
-srm cdn install [directory] [--type maps|stages|avatars|playlists] [options]
-srm cdn mirror <directory> [--type maps|stages|avatars|playlists] [options]
+srm cdn install [directory] [--type maps|stages|avatars|playlists|all] [options]
+srm cdn mirror <directory> [--type maps|stages|avatars|playlists|all] [options]
 ```
 
 `--type` defaults to `maps`. Maps and stages are read from the public CDN object listing.
@@ -480,7 +480,7 @@ API and creates the destination directories as needed.
 
 | Option | Behavior |
 | --- | --- |
-| `--type <type>` | Select `maps`, `stages`, `avatars`, or `playlists`. Default: `maps`. |
+| `--type <type|all>` | Select `maps`, `stages`, `avatars`, `playlists`, or `all`. Default: `maps`. |
 | `--all` | Shorthand for `--all-versions --include-drafts --include-unpublished`. Applies to `install` and `mirror` for every type and does not change `--type` or `--ids`. |
 | `--all-versions` | Keep every stored CDN version for each ID. Maps and stages only. |
 | `--include-drafts` | Include draft items. |
@@ -492,6 +492,11 @@ API and creates the destination directories as needed.
 | `--max-concurrent <1-16>` | Parallel CDN downloads. Default: `4`. |
 | `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
 | `--verbose` | Show listing progress, ignored-file counts, removed IDs, missing files, and skipped files. |
+
+Single-dash aliases such as `-type` and `-ids` are accepted. On Windows, avoid ending a
+quoted path with a backslash: PowerShell treats `\"` as an escaped quote, so
+`"D:\Mirror\"` becomes one argument with the following options. Write `"D:\Mirror"` or
+double the final backslash instead.
 
 ### Install destinations
 

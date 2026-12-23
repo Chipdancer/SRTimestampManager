@@ -113,6 +113,47 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CdnOptions_AcceptSingleDashAliasesAndAllTypes()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnCommandOptions.TryParse(
+                new[]
+                {
+                    "mirror", @"D:\SynthRiderzCDN", "-type", "all", "-ids", "1-12700",
+                    "-all", "-verbose",
+                },
+                errors,
+                out CdnCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.True(options!.AllTypes);
+            Assert.True(options.AllVersions);
+            Assert.True(options.IncludeDrafts);
+            Assert.True(options.IncludeUnpublished);
+            Assert.True(options.Verbose);
+            Assert.Equal(1, options.StartId);
+            Assert.Equal(12700, options.EndId);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
+        public void CdnCommand_RepairsPowerShellTrailingBackslashQuote()
+        {
+            Assert.True(CdnCommand.TryRepairWindowsQuotedArgument(
+                @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror\""  -type all --all --verbose",
+                out string[] parts));
+
+            Assert.Equal(
+                new[]
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror\",
+                    "-type", "all", "--all", "--verbose",
+                },
+                parts);
+        }
+
+        [Fact]
         public void CdnAll_IsIdempotentAndLeavesTypeAndIdsAlone()
         {
             var errors = new CliArgumentErrors();

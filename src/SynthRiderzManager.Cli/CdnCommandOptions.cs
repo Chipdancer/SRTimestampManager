@@ -10,6 +10,8 @@ internal sealed class CdnCommandOptions
 
     public ContentType ContentType { get; private set; } = ContentType.Map;
 
+    public bool AllTypes { get; private set; }
+
     public string? Directory { get; private set; }
 
     public bool DryRun { get; private set; }
@@ -33,6 +35,14 @@ internal sealed class CdnCommandOptions
     public int MaxConcurrentDownloads { get; private set; } = 4;
 
     public int TimeoutSeconds { get; private set; } = 120;
+
+    internal static readonly ContentType[] AllContentTypes =
+    {
+        ContentType.Map,
+        ContentType.Stage,
+        ContentType.Avatar,
+        ContentType.Playlist,
+    };
 
     internal static bool TryParse(
         string[] args,
@@ -64,7 +74,8 @@ internal sealed class CdnCommandOptions
 
         for (int i = 1; i < args.Length; i++)
         {
-            string arg = args[i];
+            string rawArg = args[i];
+            string arg = NormalizeOption(rawArg);
             if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
             {
                 if (typeSpecified)
@@ -73,13 +84,19 @@ internal sealed class CdnCommandOptions
                 }
                 if (i + 1 >= args.Length)
                 {
-                    errors.MissingValue("--type", "maps, stages, avatars, or playlists");
+                    errors.MissingValue("--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
                 string value = args[++i];
+                if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
+                {
+                    parsed.AllTypes = true;
+                    typeSpecified = true;
+                    continue;
+                }
                 if (!TryParseContentType(value, out ContentType contentType))
                 {
-                    errors.InvalidValue(value, "--type", "maps, stages, avatars, or playlists");
+                    errors.InvalidValue(value, "--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
                 parsed.ContentType = contentType;
@@ -92,9 +109,15 @@ internal sealed class CdnCommandOptions
                     errors.Repeated("--type");
                 }
                 string value = arg["--type=".Length..];
+                if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
+                {
+                    parsed.AllTypes = true;
+                    typeSpecified = true;
+                    continue;
+                }
                 if (!TryParseContentType(value, out ContentType contentType))
                 {
-                    errors.InvalidValue(value, "--type", "maps, stages, avatars, or playlists");
+                    errors.InvalidValue(value, "--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
                 parsed.ContentType = contentType;
@@ -197,7 +220,7 @@ internal sealed class CdnCommandOptions
             }
             else if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                errors.UnknownOption(arg);
+                errors.UnknownOption(rawArg);
             }
             else if (parsed.Directory == null)
             {
@@ -222,6 +245,9 @@ internal sealed class CdnCommandOptions
         options = parsed;
         return true;
     }
+
+    private static string NormalizeOption(string arg) =>
+        arg.Length > 1 && arg[0] == '-' && arg[1] != '-' ? "-" + arg : arg;
 
     private static bool TryParseContentType(string value, out ContentType contentType)
     {

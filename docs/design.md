@@ -901,7 +901,8 @@ refreshes installed content files and then writes the stage rows.
 ### D64 — CDN archive sources and mirror
 
 `srm cdn` is a backup path, separate from the normal install path. `--type` selects
-`maps`, `stages`, `avatars`, or `playlists`; maps are the default. The public CDN is an
+`maps`, `stages`, `avatars`, `playlists`, or `all`; maps are the default, and `all` runs
+each type in that order. Single-dash aliases such as `-type` and `-ids` are accepted. The public CDN is an
 S3-compatible bucket at `https://cdn.synthriderz.com/synthriderz/`. Its listable top-level
 prefixes are `beatmaps/`, `models/stages/`, and `events/`. There are no
 `models/avatars/` or `playlists/` objects, so avatars and playlists come from the
@@ -930,7 +931,8 @@ platform variant whose filename has the highest version. `--all-versions` keeps 
 listed CDN version for maps and stages. `--all` is the shorthand for
 `--all-versions --include-drafts --include-unpublished`; it applies to `install` and
 `mirror` for every type, is idempotent, and leaves `--type` and `--ids` unchanged. The API
-types expose only the current item.
+types expose only the current item. `--type all` mirrors or installs maps, stages, avatars,
+and playlists in sequence and returns the highest exit code.
 
 Files preserve the source layout:
 

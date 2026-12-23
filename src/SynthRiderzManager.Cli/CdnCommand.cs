@@ -8,6 +8,7 @@ internal static class CdnCommand
 {
     internal static async Task<int> RunAsync(string[] args)
     {
+        args = RepairWindowsQuotedArguments(args);
         if (args.Length == 0 || args.Any(IsHelpOption))
         {
             PrintHelp();
@@ -20,8 +21,29 @@ internal static class CdnCommand
             return InvalidArguments(argumentErrors);
         }
 
-        bool install = options!.Install;
-        ContentType contentType = options.ContentType;
+        if (options!.Install && options.Directory != null && !Directory.Exists(options.Directory))
+        {
+            argumentErrors.Add($"Install directory does not exist: '{options.Directory}'.");
+            return InvalidArguments(argumentErrors);
+        }
+
+        if (!options.AllTypes)
+        {
+            return await RunForTypeAsync(options, options.ContentType);
+        }
+
+        int exitCode = 0;
+        foreach (ContentType contentType in CdnCommandOptions.AllContentTypes)
+        {
+            exitCode = Math.Max(exitCode, await RunForTypeAsync(options, contentType));
+        }
+
+        return exitCode;
+    }
+
+    private static async Task<int> RunForTypeAsync(CdnCommandOptions options, ContentType contentType)
+    {
+        bool install = options.Install;
         string? directory = options.Directory;
         bool dryRun = options.DryRun;
         bool overwrite = options.Overwrite;
@@ -37,12 +59,6 @@ internal static class CdnCommand
 
         if (install)
         {
-            if (directory != null && !Directory.Exists(directory))
-            {
-                argumentErrors.Add($"Install directory does not exist: '{directory}'.");
-                return InvalidArguments(argumentErrors);
-            }
-
             if (contentType == ContentType.Map)
             {
                 return await RunInstallAsync(
@@ -91,8 +107,8 @@ internal static class CdnCommand
 
         if (string.IsNullOrWhiteSpace(directory))
         {
-            argumentErrors.MissingRequiredArgument("<directory>");
-            return InvalidArguments(argumentErrors);
+            ConsoleOutput.WriteErrorLine("Missing required argument: <directory>.");
+            return 2;
         }
 
         string fullOutput;
@@ -189,6 +205,90 @@ internal static class CdnCommand
             ConsoleOutput.WriteErrorLine($"CDN mirror failed: {e.Message}");
             return 1;
         }
+    }
+
+    internal static string[] RepairWindowsQuotedArguments(string[] args)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return args;
+        }
+
+        var repaired = new List<string>(args.Length);
+        bool changed = false;
+        foreach (string arg in args)
+        {
+            if (TryRepairWindowsQuotedArgument(arg, out string[] parts))
+            {
+                repaired.AddRange(parts);
+                changed = true;
+            }
+            else
+            {
+                repaired.Add(arg);
+            }
+        }
+
+        return changed ? repaired.ToArray() : args;
+    }
+
+    internal static bool TryRepairWindowsQuotedArgument(string arg, out string[] parts)
+    {
+        parts = Array.Empty<string>();
+        int quote = arg.IndexOf('"');
+        if (quote <= 0)
+        {
+            return false;
+        }
+
+        string path = arg[..quote];
+        if (!path.EndsWith('\\'))
+        {
+            return false;
+        }
+
+        string tail = arg[(quote + 1)..].Trim();
+        if (tail.Length == 0)
+        {
+            parts = new[] { path };
+            return true;
+        }
+
+        var tailParts = new List<string>();
+        var current = new System.Text.StringBuilder();
+        bool quoted = false;
+        foreach (char c in tail)
+        {
+            if (c == '"')
+            {
+                quoted = !quoted;
+            }
+            else if (char.IsWhiteSpace(c) && !quoted)
+            {
+                if (current.Length > 0)
+                {
+                    tailParts.Add(current.ToString());
+                    current.Clear();
+                }
+            }
+            else
+            {
+                current.Append(c);
+            }
+        }
+
+        if (current.Length > 0)
+        {
+            tailParts.Add(current.ToString());
+        }
+
+        if (tailParts.Count == 0)
+        {
+            return false;
+        }
+
+        parts = new[] { path }.Concat(tailParts).ToArray();
+        return true;
     }
 
     private static async Task<int> RunInstallAsync(
@@ -534,8 +634,8 @@ internal static class CdnCommand
             "srm cdn - mirror the Synthriderz CDN or install archives into a library.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type>] [options]");
-        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type|all>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type|all>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Modes");
@@ -545,7 +645,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("            The target directory is required.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Content types");
-        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists   Default: maps.");
+        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists|all   Default: maps.");
         ConsoleOutput.WriteHelpLine("  Maps and stages are read from the CDN object listing.");
         ConsoleOutput.WriteHelpLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
         Console.WriteLine();
@@ -571,6 +671,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  srm cdn install --type avatars");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --all --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type all --all --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
     }
