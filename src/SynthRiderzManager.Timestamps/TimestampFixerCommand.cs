@@ -25,25 +25,51 @@ namespace SynthRiderzManager.Timestamps
                 return;
             }
 
-            bool fixSongNames = args.Any(arg =>
-                arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase));
-            bool archiveDrafts = args.Any(arg =>
-                arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase));
-            bool verbose = args.Any(arg =>
-                arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase));
-            args = args
-                .Where(arg =>
-                    !arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase) &&
-                    !arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase) &&
-                    !arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
+            bool fixSongNames = false;
+            bool archiveDrafts = false;
+            bool verbose = false;
+            var positional = new List<string>();
+            var errors = new CliArgumentErrors();
+            foreach (string arg in args)
+            {
+                if (arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase))
+                {
+                    fixSongNames = true;
+                }
+                else if (arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase))
+                {
+                    archiveDrafts = true;
+                }
+                else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
+                {
+                    verbose = true;
+                }
+                else if (arg.StartsWith("-", StringComparison.Ordinal))
+                {
+                    errors.UnknownOption(arg);
+                }
+                else
+                {
+                    positional.Add(arg);
+                }
+            }
 
-            if (args.Length > 1 || args.Any(arg => arg.StartsWith("-", StringComparison.Ordinal)))
+            if (positional.Count > 1)
+            {
+                foreach (string extra in positional.Skip(1))
+                {
+                    errors.Unexpected(extra);
+                }
+            }
+
+            if (errors.HasErrors)
             {
                 ConsoleOutput.WriteErrorLine("Invalid arguments.");
+                errors.WriteToStderr();
                 PrintHelp();
                 return;
             }
+            args = positional.ToArray();
 
             var logger = new ConsoleLogHandler
             {

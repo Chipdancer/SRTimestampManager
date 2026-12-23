@@ -41,6 +41,8 @@ public class DownloadAllCommand
         bool? skipBeatSaberConvert = null;
         bool? skipAutomapper = null;
         bool idsSpecified = false;
+        bool scanAllSpecified = false;
+        bool allSpecified = false;
         bool dryRun = false;
         bool refreshTimestamps = false;
         bool useSynplicity = false;
@@ -51,8 +53,8 @@ public class DownloadAllCommand
         int startId = 1;
         int? endId = null;
         string? synthDir = null;
-        bool invalidArguments = false;
         var policyOptions = new DownloadPolicyOptions();
+        var errors = new CliArgumentErrors();
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -60,19 +62,30 @@ public class DownloadAllCommand
             if (arg.Equals("--scan-all", StringComparison.OrdinalIgnoreCase))
             {
                 scanAll = true;
+                scanAllSpecified = true;
             }
             else if (arg.Equals("--all", StringComparison.OrdinalIgnoreCase))
             {
                 scanAll = true;
                 includeUnpublished = true;
+                allSpecified = true;
             }
             else if (arg.Equals("--ids", StringComparison.OrdinalIgnoreCase))
             {
-                if (idsSpecified || i + 1 >= args.Length ||
-                    !IdRange.TryParse(args[++i], out startId, out endId))
+                if (idsSpecified)
                 {
-                    invalidArguments = true;
-                    break;
+                    errors.Repeated("--ids");
+                }
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue("--ids", "<start>[-<end>]");
+                    continue;
+                }
+                string value = args[++i];
+                if (!IdRange.TryParse(value, out startId, out endId))
+                {
+                    errors.InvalidValue(value, "--ids", "<start>[-<end>]");
+                    continue;
                 }
                 idsSpecified = true;
                 scanAll = true;
@@ -91,10 +104,14 @@ public class DownloadAllCommand
             }
             else if (arg.Equals("--duplicate-drafts", StringComparison.OrdinalIgnoreCase))
             {
-                if (duplicateDraftsSpecified || i + 1 >= args.Length)
+                if (duplicateDraftsSpecified)
                 {
-                    invalidArguments = true;
-                    break;
+                    errors.Repeated("--duplicate-drafts");
+                }
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue("--duplicate-drafts", "archive or delete");
+                    continue;
                 }
                 string value = args[++i];
                 if (value.Equals("archive", StringComparison.OrdinalIgnoreCase))
@@ -107,8 +124,8 @@ public class DownloadAllCommand
                 }
                 else
                 {
-                    invalidArguments = true;
-                    break;
+                    errors.InvalidValue(value, "--duplicate-drafts", "archive or delete");
+                    continue;
                 }
                 duplicateDraftsSpecified = true;
             }
@@ -172,25 +189,35 @@ public class DownloadAllCommand
             {
                 if (policyError != null)
                 {
-                    WriteError(policyError);
-                    invalidArguments = true;
-                    break;
+                    errors.Add(policyError);
                 }
             }
             else if (arg.Equals("--since", StringComparison.OrdinalIgnoreCase))
             {
-                if (sinceSpecified || i + 1 >= args.Length ||
-                    !TryParseSince(args[++i], out since))
+                if (sinceSpecified)
                 {
-                    invalidArguments = true;
-                    break;
+                    errors.Repeated("--since");
+                }
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue("--since", "week, month, 3months, year, or all");
+                    continue;
+                }
+                string value = args[++i];
+                if (!TryParseSince(value, out since))
+                {
+                    errors.InvalidValue(value, "--since", "week, month, 3months, year, or all");
+                    continue;
                 }
                 sinceSpecified = true;
             }
-            else if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
+            else if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                invalidArguments = true;
-                break;
+                errors.UnknownOption(arg);
+            }
+            else if (synthDir != null)
+            {
+                errors.Unexpected(arg);
             }
             else
             {
@@ -198,21 +225,117 @@ public class DownloadAllCommand
             }
         }
 
-        if (invalidArguments ||
-            (scanAll && sinceSpecified) ||
-            ((includeDrafts || includeUnpublished || allVersions || duplicateDraftsSpecified ||
-              retryMissing || recheckRemoved) && !scanAll) ||
-            (reconcileRefresh && !reconcile) ||
-            (reconcile && moveOldVersions) ||
-            !DownloadPolicyArguments.IsValid(policyOptions) ||
-            (reconcile && policyOptions.HasOverrides) ||
-            (reconcile && (scanAll || sinceSpecified || includeDrafts || includeUnpublished ||
-                           allVersions || duplicateDraftsSpecified || retryMissing ||
-                           skipBeatSaberConvert.HasValue || skipAutomapper.HasValue ||
-                           recheckRemoved ||
-                           refreshTimestamps || useSynplicity || useTorrent)))
+        if (sinceSpecified && (scanAllSpecified || allSpecified || idsSpecified))
+        {
+            string scanFlag = allSpecified ? "--all" : idsSpecified ? "--ids" : "--scan-all";
+            errors.Incompatible(scanFlag, "--since", "choose a time window or an ID scan");
+        }
+
+        if (!scanAll)
+        {
+            if (includeDrafts)
+            {
+                errors.Requires("--include-drafts", "--scan-all or --all");
+            }
+            if (includeUnpublished)
+            {
+                errors.Requires("--include-unpublished", "--scan-all or --all");
+            }
+            if (allVersions)
+            {
+                errors.Requires("--all-versions", "--scan-all or --all");
+            }
+            if (duplicateDraftsSpecified)
+            {
+                errors.Requires("--duplicate-drafts", "--scan-all or --all");
+            }
+            if (retryMissing)
+            {
+                errors.Requires("--retry-missing", "--scan-all or --all");
+            }
+            if (recheckRemoved)
+            {
+                errors.Requires("--recheck-removed", "--scan-all or --all");
+            }
+        }
+
+        if (reconcileRefresh && !reconcile)
+        {
+            errors.Requires("--refresh", "--reconcile");
+        }
+        if (reconcile && moveOldVersions)
+        {
+            errors.Incompatible("--reconcile", "--move-old-versions");
+        }
+        if (reconcile && policyOptions.HasOverrides)
+        {
+            errors.Incompatible("--reconcile", "--override-policy");
+        }
+        if (reconcile)
+        {
+            if (scanAll)
+            {
+                errors.Incompatible("--reconcile", allSpecified ? "--all" : "--scan-all");
+            }
+            if (sinceSpecified)
+            {
+                errors.Incompatible("--reconcile", "--since");
+            }
+            if (includeDrafts)
+            {
+                errors.Incompatible("--reconcile", "--include-drafts");
+            }
+            if (includeUnpublished && !allSpecified)
+            {
+                errors.Incompatible("--reconcile", "--include-unpublished");
+            }
+            if (allVersions)
+            {
+                errors.Incompatible("--reconcile", "--all-versions");
+            }
+            if (duplicateDraftsSpecified)
+            {
+                errors.Incompatible("--reconcile", "--duplicate-drafts");
+            }
+            if (retryMissing)
+            {
+                errors.Incompatible("--reconcile", "--retry-missing");
+            }
+            if (recheckRemoved)
+            {
+                errors.Incompatible("--reconcile", "--recheck-removed");
+            }
+            if (skipBeatSaberConvert.HasValue)
+            {
+                errors.Incompatible("--reconcile", "--skip-converts/--include-converts");
+            }
+            if (skipAutomapper.HasValue)
+            {
+                errors.Incompatible("--reconcile", "--skip-automapper/--include-automapper");
+            }
+            if (refreshTimestamps)
+            {
+                errors.Incompatible("--reconcile", "--refresh-timestamps");
+            }
+            if (useSynplicity)
+            {
+                errors.Incompatible("--reconcile", "--synplicity");
+            }
+            if (useTorrent)
+            {
+                errors.Incompatible("--reconcile", "--torrent");
+            }
+        }
+
+        if (policyOptions.BypassPolicy && string.IsNullOrWhiteSpace(policyOptions.OverrideReason))
+        {
+            errors.Requires("--override-policy", "--reason");
+        }
+
+        if (errors.HasErrors)
         {
             WriteError("Invalid arguments.");
+            errors.WriteToStderr();
             PrintHelp();
             return;
         }

@@ -39,10 +39,34 @@ internal static class ReportCommand
             return 0;
         }
 
-        if (args.Length != 1 ||
-            !DownloadPolicy.TryParseContentKey(args[0], out ContentType type, out int id))
+        if (args.Length != 1)
         {
-            ConsoleOutput.WriteErrorLine("Report needs one content key such as map:342.");
+            var errors = new CliArgumentErrors();
+            if (args.Length == 0)
+            {
+                errors.MissingRequiredArgument("<type>:<id>");
+            }
+            foreach (string arg in args)
+            {
+                if (arg.StartsWith("-", StringComparison.Ordinal))
+                {
+                    errors.UnknownOption(arg);
+                }
+                else if (args.Length > 1)
+                {
+                    errors.Unexpected(arg);
+                }
+            }
+            ConsoleOutput.WriteErrorLine("Invalid arguments.");
+            errors.WriteToStderr();
+            PrintHelp();
+            return 2;
+        }
+
+        if (!DownloadPolicy.TryParseContentKey(args[0], out ContentType type, out int id))
+        {
+            ConsoleOutput.WriteErrorLine(
+                $"Invalid value '{args[0]}' for content key; expected <type>:<id>.");
             return 2;
         }
 
@@ -305,6 +329,7 @@ internal static class ReportCommand
         bool verbose = false;
         bool onlySpecified = false;
         string? synthDir = null;
+        var errors = new CliArgumentErrors();
         var selectedCategories = new HashSet<AvailabilityCategory>(
             Enum.GetValues<AvailabilityCategory>());
         for (int index = 0; index < args.Length; index++)
@@ -324,15 +349,15 @@ internal static class ReportCommand
                 TryReadCategoryOption(arg, args, ref index, "--exclude", out onlyValue))
             {
                 bool isOnly = arg.StartsWith("--only", StringComparison.OrdinalIgnoreCase);
-                if (onlyValue == null ||
-                    !TryParseCategories(onlyValue, out HashSet<AvailabilityCategory> categories))
+                if (onlyValue == null)
                 {
-                    ConsoleOutput.WriteErrorLine(
-                        onlyValue == null
-                            ? $"Missing value for {arg}."
-                            : $"Unknown availability category in '{onlyValue}'.");
-                    PrintSummaryHelp();
-                    return 2;
+                    errors.MissingValue(arg, "a comma-separated category list");
+                    continue;
+                }
+                if (!TryParseCategories(onlyValue, out HashSet<AvailabilityCategory> categories))
+                {
+                    errors.InvalidValue(onlyValue, arg, "a comma-separated category list");
+                    continue;
                 }
                 if (isOnly)
                 {
@@ -349,13 +374,26 @@ internal static class ReportCommand
                 }
                 continue;
             }
-            if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
+            if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                ConsoleOutput.WriteErrorLine("Invalid arguments.");
-                PrintSummaryHelp();
-                return 2;
+                errors.UnknownOption(arg);
             }
-            synthDir = arg;
+            else if (synthDir != null)
+            {
+                errors.Unexpected(arg);
+            }
+            else
+            {
+                synthDir = arg;
+            }
+        }
+
+        if (errors.HasErrors)
+        {
+            ConsoleOutput.WriteErrorLine("Invalid arguments.");
+            errors.WriteToStderr();
+            PrintSummaryHelp();
+            return 2;
         }
 
         if (synthDir != null)
@@ -617,6 +655,7 @@ internal static class ReportCommand
             return;
         }
 
+        var rowColors = new RowColorAlternator();
         foreach (MapAvailabilityEntry entry in entries)
         {
             string prefix = entry.SiteId.HasValue &&
@@ -629,8 +668,9 @@ internal static class ReportCommand
                       ? ""
                       : $" ({entry.ReplacementFileName})")
                 : "";
-            ConsoleOutput.WriteLogLine(
-                $"  {prefix}{FormatSummaryPath(entry.FilePath, songsFolder)}{replacement}");
+            ConsoleOutput.WriteRowLine(
+                $"  {prefix}{FormatSummaryPath(entry.FilePath, songsFolder)}{replacement}",
+                rowColors);
         }
     }
 
@@ -675,6 +715,7 @@ internal static class ReportCommand
         bool refresh = false;
         string? selector = null;
         string? synthDir = null;
+        var errors = new CliArgumentErrors();
         for (int index = 0; index < args.Length; index++)
         {
             string arg = args[index];
@@ -686,22 +727,31 @@ internal static class ReportCommand
             {
                 if (synthDir != null)
                 {
-                    ConsoleOutput.WriteErrorLine("Invalid arguments.");
-                    PrintMapperHelp();
-                    return 2;
+                    errors.Unexpected(arg);
+                    continue;
                 }
                 synthDir = arg;
             }
-            else if (arg.StartsWith("-", StringComparison.Ordinal) || selector != null)
+            else if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                ConsoleOutput.WriteErrorLine("Invalid arguments.");
-                PrintMapperHelp();
-                return 2;
+                errors.UnknownOption(arg);
+            }
+            else if (selector != null)
+            {
+                errors.Unexpected(arg);
             }
             else
             {
                 selector = arg;
             }
+        }
+
+        if (errors.HasErrors)
+        {
+            ConsoleOutput.WriteErrorLine("Invalid arguments.");
+            errors.WriteToStderr();
+            PrintMapperHelp();
+            return 2;
         }
 
         if (synthDir != null)
@@ -956,12 +1006,14 @@ internal static class ReportCommand
                 return;
             }
 
+            var rowColors = new RowColorAlternator();
             for (int index = 0; index < maps.Count; index++)
             {
                 string status = File.Exists(maps[index].FilePath) ? "installed" : "missing";
                 string primary = index == 0 ? "primary" : "       ";
-                ConsoleOutput.WriteLogLine(
-                    $"    {status,-9} {primary}  {PathDisplay.Relative(maps[index].FilePath)}");
+                ConsoleOutput.WriteRowLine(
+                    $"    {status,-9} {primary}  {PathDisplay.Relative(maps[index].FilePath)}",
+                    rowColors);
             }
             return;
         }
@@ -975,11 +1027,14 @@ internal static class ReportCommand
             return;
         }
 
+        var contentRows = new RowColorAlternator();
         foreach (ContentFileRecord file in files)
         {
             string status = File.Exists(file.FilePath) ? file.Status : "missing";
             string primary = file.IsPrimary ? "primary" : "       ";
-            ConsoleOutput.WriteLogLine($"    {status,-9} {primary}  {PathDisplay.Relative(file.FilePath)}");
+            ConsoleOutput.WriteRowLine(
+                $"    {status,-9} {primary}  {PathDisplay.Relative(file.FilePath)}",
+                contentRows);
         }
     }
 

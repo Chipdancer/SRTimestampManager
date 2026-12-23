@@ -24,6 +24,7 @@ internal static class OverrideCommand
         bool clear = false;
         bool detect = args.Any(arg => arg.Equals("--detect", StringComparison.OrdinalIgnoreCase));
         bool acceptAll = false;
+        var errors = new CliArgumentErrors();
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
@@ -36,8 +37,8 @@ internal static class OverrideCommand
                 case "--author":
                     if (i + 1 >= args.Length || args[i + 1].StartsWith("-", StringComparison.Ordinal))
                     {
-                        ConsoleOutput.WriteErrorLine($"{arg} needs a value.");
-                        return 2;
+                        errors.MissingValue(arg, "a text value");
+                        continue;
                     }
                     string value = args[++i];
                     switch (arg)
@@ -70,22 +71,21 @@ internal static class OverrideCommand
                 default:
                     if (arg.StartsWith("-", StringComparison.Ordinal))
                     {
-                        ConsoleOutput.WriteErrorLine($"Unexpected argument: {arg}");
-                        return 2;
+                        errors.UnknownOption(arg);
+                        break;
                     }
                     if (detect)
                     {
                         if (detectDirectory != null)
                         {
-                            ConsoleOutput.WriteErrorLine("Detect accepts at most one content directory.");
-                            return 2;
+                            errors.Unexpected(arg);
+                            break;
                         }
                         detectDirectory = arg;
                     }
                     else if (contentKey != null)
                     {
-                        ConsoleOutput.WriteErrorLine($"Unexpected argument: {arg}");
-                        return 2;
+                        errors.Unexpected(arg);
                     }
                     else
                     {
@@ -97,42 +97,74 @@ internal static class OverrideCommand
 
         if (detect)
         {
-            if (contentKey != null ||
-                title != null ||
-                artist != null ||
-                mapper != null ||
-                name != null ||
-                author != null ||
-                clear)
+            if (contentKey != null)
             {
-                ConsoleOutput.WriteErrorLine("--detect cannot be combined with a content key or metadata values.");
-                return 2;
+                errors.Incompatible("--detect", "content key");
             }
+            if (title != null)
+            {
+                errors.Incompatible("--detect", "--title");
+            }
+            if (artist != null)
+            {
+                errors.Incompatible("--detect", "--artist");
+            }
+            if (mapper != null)
+            {
+                errors.Incompatible("--detect", "--mapper");
+            }
+            if (name != null)
+            {
+                errors.Incompatible("--detect", "--name");
+            }
+            if (author != null)
+            {
+                errors.Incompatible("--detect", "--author");
+            }
+            if (clear)
+            {
+                errors.Incompatible("--detect", "--clear");
+            }
+        }
+        else if (acceptAll)
+        {
+            errors.Requires("--yes", "--detect");
+        }
+
+        ContentType type = default;
+        int id = 0;
+        if (!detect)
+        {
+            if (contentKey == null)
+            {
+                errors.MissingRequiredArgument("<type>:<id>");
+            }
+            else if (!DownloadPolicy.TryParseContentKey(contentKey, out type, out id))
+            {
+                errors.InvalidValue(contentKey, "content key", "<type>:<id>");
+            }
+            if (!clear &&
+                string.IsNullOrWhiteSpace(title) &&
+                string.IsNullOrWhiteSpace(artist) &&
+                string.IsNullOrWhiteSpace(mapper) &&
+                string.IsNullOrWhiteSpace(name) &&
+                string.IsNullOrWhiteSpace(author))
+            {
+                errors.MissingRequired("--title/--artist/--mapper/--name/--author or --clear");
+            }
+        }
+
+        if (errors.HasErrors)
+        {
+            ConsoleOutput.WriteErrorLine("Invalid arguments.");
+            errors.WriteToStderr();
+            PrintHelp();
+            return 2;
+        }
+
+        if (detect)
+        {
             return await RunDetectAsync(detectDirectory, acceptAll);
-        }
-
-        if (acceptAll)
-        {
-            ConsoleOutput.WriteErrorLine("--yes is only valid with --detect.");
-            return 2;
-        }
-
-        if (contentKey == null ||
-            !DownloadPolicy.TryParseContentKey(contentKey, out ContentType type, out int id))
-        {
-            ConsoleOutput.WriteErrorLine("Override needs a content key such as map:11556.");
-            return 2;
-        }
-
-        if (!clear &&
-            string.IsNullOrWhiteSpace(title) &&
-            string.IsNullOrWhiteSpace(artist) &&
-            string.IsNullOrWhiteSpace(mapper) &&
-            string.IsNullOrWhiteSpace(name) &&
-            string.IsNullOrWhiteSpace(author))
-        {
-            ConsoleOutput.WriteErrorLine("Provide --title, --artist, --mapper, --name, --author, or --clear.");
-            return 2;
         }
 
         var logger = new ConsoleLogHandler();
@@ -214,15 +246,17 @@ internal static class OverrideCommand
             ConsoleOutput.WriteLogLine(
                 $"{DownloadPolicy.FormatContentKey(review.ContentType, review.ContentId)} " +
                 $"{review.FileName}");
+            var changeRows = new RowColorAlternator();
             foreach (SynthDbMetadataChange change in review.Changes)
             {
                 string marker = change.Preferred ? "*" : " ";
                 string apiValue = string.IsNullOrWhiteSpace(change.ApiValue)
                     ? "<empty>"
                     : $"'{change.ApiValue}'";
-                ConsoleOutput.WriteLogLine(
+                ConsoleOutput.WriteRowLine(
                     $"  {marker} {change.SynthDbColumn}: SynthDB '{change.SynthDbValue}' " +
-                    $"vs API {apiValue} ({change.ApiField})");
+                    $"vs API {apiValue} ({change.ApiField})",
+                    changeRows);
             }
             ConsoleOutput.WriteLogLine("  * = value used when this file is accepted.");
 

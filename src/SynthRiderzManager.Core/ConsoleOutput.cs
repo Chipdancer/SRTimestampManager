@@ -189,6 +189,12 @@ namespace SynthRiderzManager.Core
         public static void WriteLogLine(string message) =>
             WriteLine(message, GetLogColor(message));
 
+        public static void WriteRowLine(
+            string message,
+            RowColorAlternator alternator,
+            ConsoleColor baseColor = BodyColor) =>
+            WriteLine(message, alternator.Next(baseColor));
+
         public static void Write(string message, ConsoleColor color, bool isError = false)
         {
             lock (OutputLock)

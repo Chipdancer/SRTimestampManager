@@ -70,6 +70,29 @@ and content-file records for that content root. Both databases use normalized ta
 indexed keys and a backup, so an interrupted save leaves the previous database usable.
 SynthDB updates run in a transaction and also keep a backup.
 
+## Command-line diagnostics
+
+Invalid options print the usual `Invalid arguments.` line, one indented line per problem,
+and then the command help. Each problem names the flag and the expected value, for example:
+
+```text
+Invalid arguments.
+  Options '--all' and '--since' cannot be used together; choose a time window or an ID scan.
+  Option '--type' requires a value; expected beatmap, stage, avatar, or playlist.
+  Unknown option '--bogus'.
+```
+
+The parser reports every problem it can continue past in one run. Unknown, missing-value,
+invalid-value, repeated, unexpected, and incompatible flags all use this format. Exit codes
+are unchanged: `0` success, `1` runtime failure, and `2` invalid arguments.
+
+## Console output
+
+Bulk one-line-per-item lists alternate between the base color and its dark shade, so long
+reports, CDN missing-file lists, metadata reviews, and archive cleanup rows are easier to
+scan. Headings, summaries, errors, progress lines, help text, and redirected output are
+unchanged.
+
 ## Download (`srm download`)
 
 Downloads beatmaps from SynthRiderz and fallback sources, reconciles installed versions,
@@ -458,6 +481,7 @@ API and creates the destination directories as needed.
 | Option | Behavior |
 | --- | --- |
 | `--type <type>` | Select `maps`, `stages`, `avatars`, or `playlists`. Default: `maps`. |
+| `--all` | Shorthand for `--all-versions --include-drafts --include-unpublished`. Applies to `install` and `mirror` for every type and does not change `--type` or `--ids`. |
 | `--all-versions` | Keep every stored CDN version for each ID. Maps and stages only. |
 | `--include-drafts` | Include draft items. |
 | `--include-unpublished` | Include unpublished items. |
@@ -513,6 +537,10 @@ the timestamp inside `synthriderz.meta.json` is compared with the newest date in
 JSON and BIN entries. When the metadata timestamp is off by more than one day, the newer
 archive timestamp wins.
 
+`--all` is idempotent: repeating it or combining it with any of the three flags it expands
+to leaves the same selection. `srm download --all` is different; it means
+`--scan-all --include-unpublished`.
+
 The bucket can contain tens of thousands of large archives. Use `--dry-run` first and check
 free space.
 
@@ -523,6 +551,7 @@ srm cdn install --type stages --dry-run
 srm cdn install --type avatars --ids 113
 srm cdn install --type playlists --ids 3209
 srm cdn mirror D:\SynthRiderzCDN --dry-run
+srm cdn mirror D:\SynthRiderzCDN --all
 srm cdn mirror D:\SynthRiderzCDN --all-versions
 srm cdn mirror D:\SynthRiderzCDN --ids 6463
 srm cdn mirror D:\SynthRiderzCDN --type stages --ids 174
@@ -559,6 +588,16 @@ srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
+
+## Version 1.18.0
+
+- Added `srm cdn --all` as a shorthand for `--all-versions --include-drafts
+  --include-unpublished` in `install` and `mirror` for every content type.
+- Invalid CLI arguments now name the offending flags, expected values, and conflict reasons,
+  and report multiple problems in one run.
+- Bulk row lists alternate between the base color and its dark shade for easier scanning.
+- Fixed `srm download --type beatmap --all` so map-only downloads forward `--scan-all` and
+  `--refresh-timestamps` instead of rejecting `--all`.
 
 ## Version 1.17.0
 
@@ -881,7 +920,7 @@ flag aliases.
 
 
 
-- `srm cdn` now keeps only the highest published version per map by default in both mirror and install modes. `--all-versions` restores every stored version, and `--latest-only` remains a compatibility alias.
+- `srm cdn` now keeps only the highest published version per map by default in both mirror and install modes. `--all-versions` restores every stored version, and `--latest-only` remains a compatibility alias in this release.
 - Added `--include-drafts` and `--include-unpublished` to `srm cdn` and `srm download --all-beatmaps`. Drafts and unpublished maps are excluded by default.
 - Added `--all-versions` to `srm download --all-beatmaps`, which reuses the CDN installer to add older versions for the scanned map IDs.
 - `srm cdn --output` now classifies maps through the Synthriderz API for publication filters while still writing only the archive tree.
@@ -1051,8 +1090,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.13.0
-git push origin v1.13.0
+git tag v1.18.0
+git push origin v1.18.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1066,7 +1105,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.13.1
+pwsh ./scripts/Publish-Release.ps1 -Version 1.18.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_6_2.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_18_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

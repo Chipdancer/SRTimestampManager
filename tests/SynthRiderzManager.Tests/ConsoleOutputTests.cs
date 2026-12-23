@@ -55,5 +55,43 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(ConsoleOutput.SuccessColor, ConsoleOutput.GetLogColor("[summary] downloaded 2 maps"));
             Assert.Equal(ConsoleOutput.ErrorColor, ConsoleOutput.GetLogColor("  error: missing file"));
         }
+
+        [Fact]
+        public void RowColorAlternator_AlternatesTheDarkShadeAndResetsOnColorChange()
+        {
+            var alternator = new RowColorAlternator();
+
+            Assert.Equal(ConsoleOutput.SuccessColor, alternator.Next(ConsoleOutput.SuccessColor));
+            Assert.Equal(ConsoleColor.DarkGreen, alternator.Next(ConsoleOutput.SuccessColor));
+            Assert.Equal(ConsoleOutput.SuccessColor, alternator.Next(ConsoleOutput.SuccessColor));
+
+            Assert.Equal(ConsoleOutput.WarningColor, alternator.Next(ConsoleOutput.WarningColor));
+            Assert.Equal(ConsoleColor.DarkYellow, alternator.Next(ConsoleOutput.WarningColor));
+        }
+
+        [Fact]
+        public void RowColorAlternator_ResetStartsTheNextBlockOnTheBaseColor()
+        {
+            var alternator = new RowColorAlternator();
+
+            Assert.Equal(ConsoleOutput.BodyColor, alternator.Next(ConsoleOutput.BodyColor));
+            Assert.Equal(ConsoleColor.DarkGray, alternator.Next(ConsoleOutput.BodyColor));
+            alternator.Reset();
+            Assert.Equal(ConsoleOutput.BodyColor, alternator.Next(ConsoleOutput.BodyColor));
+        }
+
+        [Theory]
+        [InlineData(ConsoleColor.DarkGreen)]
+        [InlineData(ConsoleColor.DarkCyan)]
+        [InlineData(ConsoleColor.DarkGray)]
+        [InlineData(ConsoleColor.Black)]
+        public void RowColorAlternator_FallsBackWhenNoDarkShadeExists(ConsoleColor color)
+        {
+            var alternator = new RowColorAlternator();
+
+            Assert.False(RowColorAlternator.TryGetDarkShade(color, out _));
+            Assert.Equal(color, alternator.Next(color));
+            Assert.Equal(color, alternator.Next(color));
+        }
     }
 }

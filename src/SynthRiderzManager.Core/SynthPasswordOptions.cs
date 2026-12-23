@@ -38,7 +38,7 @@ namespace SynthRiderzManager.Core
                 {
                     if (supplied)
                     {
-                        error = "Use only one --synth-password or --synth-password-file option.";
+                        error = "Options '--synth-password' and '--synth-password-file' are mutually exclusive; use one.";
                         break;
                     }
                     if (arg.Contains('='))
@@ -61,7 +61,7 @@ namespace SynthRiderzManager.Core
                 {
                     if (supplied)
                     {
-                        error = "Use only one --synth-password or --synth-password-file option.";
+                        error = "Options '--synth-password' and '--synth-password-file' are mutually exclusive; use one.";
                         break;
                     }
                     string? path = arg.Contains('=')

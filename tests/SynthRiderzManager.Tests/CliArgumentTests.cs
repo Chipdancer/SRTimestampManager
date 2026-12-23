@@ -3,6 +3,7 @@ using System.IO;
 using SynthRiderzManager.Cli;
 using SynthRiderzManager.Content;
 using SynthRiderzManager.Core;
+using SynthRiderzManager.Core.Models;
 using Xunit;
 
 namespace SynthRiderzManager.Tests
@@ -65,6 +66,75 @@ namespace SynthRiderzManager.Tests
         public void IdRange_RejectsInvalidRanges(string text)
         {
             Assert.False(IdRange.TryParse(text, out _, out _));
+        }
+
+        [Fact]
+        public void CliArgumentErrors_NamesTheOptionAndExpectedValue()
+        {
+            var errors = new CliArgumentErrors();
+            errors.UnknownOption("--bogus");
+            errors.MissingValue("--type", "beatmap or stage");
+            errors.InvalidValue("nope", "--since", "week or month");
+            errors.Repeated("--ids");
+            errors.Unexpected("extra");
+            errors.Incompatible("--all", "--since", "choose one");
+            errors.Requires("--override-policy", "--reason");
+
+            Assert.Equal(
+                new[]
+                {
+                    "Unknown option '--bogus'.",
+                    "Option '--type' requires a value; expected beatmap or stage.",
+                    "Invalid value 'nope' for '--since'; expected week or month.",
+                    "Option '--ids' was specified more than once.",
+                    "Unexpected argument 'extra'.",
+                    "Options '--all' and '--since' cannot be used together; choose one.",
+                    "Option '--override-policy' requires '--reason'.",
+                },
+                errors.Messages);
+        }
+
+        [Theory]
+        [InlineData("install")]
+        [InlineData("mirror")]
+        public void CdnAll_ExpandsToEverySelectionFlag(string mode)
+        {
+            var errors = new CliArgumentErrors();
+            string[] args = mode == "install"
+                ? new[] { mode, "--all" }
+                : new[] { mode, @"D:\SynthRiderzCDN", "--all" };
+
+            Assert.True(CdnCommandOptions.TryParse(args, errors, out CdnCommandOptions? options));
+            Assert.NotNull(options);
+            Assert.True(options!.AllVersions);
+            Assert.True(options.IncludeDrafts);
+            Assert.True(options.IncludeUnpublished);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
+        public void CdnAll_IsIdempotentAndLeavesTypeAndIdsAlone()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnCommandOptions.TryParse(
+                new[]
+                {
+                    "mirror", @"D:\SynthRiderzCDN", "--all", "--all",
+                    "--all-versions", "--include-drafts", "--include-unpublished",
+                    "--type", "stages", "--ids", "10-20",
+                },
+                errors,
+                out CdnCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.True(options!.AllVersions);
+            Assert.True(options.IncludeDrafts);
+            Assert.True(options.IncludeUnpublished);
+            Assert.Equal(ContentType.Stage, options.ContentType);
+            Assert.Equal(10, options.StartId);
+            Assert.Equal(20, options.EndId);
+            Assert.False(errors.HasErrors);
         }
 
         [Fact]

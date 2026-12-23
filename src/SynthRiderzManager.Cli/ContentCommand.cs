@@ -47,27 +47,33 @@ internal static class ContentCommand
         bool verbose = false;
         bool recheckRemoved = false;
         bool updateExistingTimestamps = false;
-        bool invalidArguments = false;
         var policyOptions = new DownloadPolicyOptions();
+        var errors = new CliArgumentErrors();
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
             if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
             {
-                if (i + 1 >= args.Length ||
-                    !TryParseContentTypes(args[++i], contentTypes))
+                if (i + 1 >= args.Length)
                 {
-                    invalidArguments = true;
-                    break;
+                    errors.MissingValue("--type", "beatmap, stage, avatar, or playlist");
+                    continue;
+                }
+                string value = args[++i];
+                if (!TryParseContentTypes(value, contentTypes))
+                {
+                    errors.InvalidValue(value, "--type", "beatmap, stage, avatar, or playlist");
+                    continue;
                 }
                 typeSpecified = true;
             }
             else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
             {
-                if (!TryParseContentTypes(arg["--type=".Length..], contentTypes))
+                string value = arg["--type=".Length..];
+                if (!TryParseContentTypes(value, contentTypes))
                 {
-                    invalidArguments = true;
-                    break;
+                    errors.InvalidValue(value, "--type", "beatmap, stage, avatar, or playlist");
+                    continue;
                 }
                 typeSpecified = true;
             }
@@ -80,9 +86,7 @@ internal static class ContentCommand
             {
                 if (policyError != null)
                 {
-                    ConsoleOutput.WriteErrorLine(policyError);
-                    invalidArguments = true;
-                    break;
+                    errors.Add(policyError);
                 }
             }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
@@ -101,10 +105,13 @@ internal static class ContentCommand
             {
                 verbose = true;
             }
-            else if (arg.StartsWith("-", StringComparison.Ordinal) || synthDir != null)
+            else if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                invalidArguments = true;
-                break;
+                errors.UnknownOption(arg);
+            }
+            else if (synthDir != null)
+            {
+                errors.Unexpected(arg);
             }
             else
             {
@@ -112,12 +119,19 @@ internal static class ContentCommand
             }
         }
 
-        if (invalidArguments ||
-            !typeSpecified ||
-            contentTypes.Count == 0 ||
-            !DownloadPolicyArguments.IsValid(policyOptions))
+        if (!typeSpecified || contentTypes.Count == 0)
+        {
+            errors.MissingRequired("--type");
+        }
+        if (policyOptions.BypassPolicy && string.IsNullOrWhiteSpace(policyOptions.OverrideReason))
+        {
+            errors.Requires("--override-policy", "--reason");
+        }
+
+        if (errors.HasErrors)
         {
             ConsoleOutput.WriteErrorLine("Invalid arguments.");
+            errors.WriteToStderr();
             PrintHelp();
             return 2;
         }
@@ -233,6 +247,7 @@ internal static class ContentCommand
         string? contentKey = null;
         string? synthDir = null;
         bool verbose = false;
+        var errors = new CliArgumentErrors();
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
@@ -242,7 +257,7 @@ internal static class ContentCommand
             }
             else if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                return InvalidRecheckArguments();
+                errors.UnknownOption(arg);
             }
             else if (contentKey == null &&
                      DownloadPolicy.TryParseContentKey(arg, out _, out _))
@@ -255,14 +270,24 @@ internal static class ContentCommand
             }
             else
             {
-                return InvalidRecheckArguments();
+                errors.Unexpected(arg);
             }
         }
 
-        if (contentKey == null ||
-            !DownloadPolicy.TryParseContentKey(contentKey, out ContentType contentType, out int contentId))
+        ContentType contentType = default;
+        int contentId = 0;
+        if (contentKey == null)
         {
-            return InvalidRecheckArguments();
+            errors.MissingRequiredArgument("<map|stage|avatar|playlist>:<id>");
+        }
+        else if (!DownloadPolicy.TryParseContentKey(contentKey, out contentType, out contentId))
+        {
+            errors.InvalidValue(contentKey, "content key", "<map|stage|avatar|playlist>:<id>");
+        }
+
+        if (errors.HasErrors)
+        {
+            return InvalidRecheckArguments(errors);
         }
 
         if (synthDir != null)
@@ -319,9 +344,10 @@ internal static class ContentCommand
         return result.Success ? 0 : 1;
     }
 
-    private static int InvalidRecheckArguments()
+    private static int InvalidRecheckArguments(CliArgumentErrors? errors = null)
     {
         ConsoleOutput.WriteErrorLine("Invalid arguments.");
+        errors?.WriteToStderr();
         PrintRecheckHelp();
         return 2;
     }

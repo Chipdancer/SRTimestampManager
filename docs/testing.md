@@ -34,7 +34,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests`; log severity colors and colored key/value output |
+| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests`; log severity colors, colored key/value output, and `RowColorAlternator` base/dark alternation, color-change reset, explicit reset, and no-dark-shade fallback |
 | `NumberFormatter`, `Pluralize` | ✅ | ✅ | ➖ | ➖ | `NumberFormatterTests`, CLI tests; locale grouping, two-decimal scores, invariant API parsing |
 | `ConsoleLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |
@@ -86,15 +86,15 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, and `ContentRootResolver` modern/classic detection |
+| `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, `ContentRootResolver` modern/classic detection, and `CliArgumentErrors` unknown/missing/invalid/repeated/unexpected/incompatible diagnostics with multiple errors per run |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, comma-separated and repeated types, beatmap default, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
+| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, automatic refresh for an uncached selector, stale-cache warning, locale-aware counts, injected mapper refresh, and refresh failure |
 | `srm override` | ✅ | ✅ | ➖ | ✅ | `ContentOverrideTests`, `CliFunctionalTests`; help, title/mapper replacement, partial updates, persistence across reload, clear-to-restore, and cached map reads |
 | `srm content recheck` | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; positional `<type>:<id>`, directory before or after the key, tombstone clearing, invalid arguments, map probe path, `--recheck-removed` |
 | `srm report summary` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `MapAvailabilityReport`; republished maps, removed Synthriderz maps, separate removed drafts, unconfirmed previously published maps, not-checked maps, never-on-site maps, available-map exclusion, category selection/suppression, content-root-once and relative-path output, numeric ID sorting, `--verbose`, directory before the command, help |
-| `srm download` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; `--since`, `--scan-all`, `--ids`, `--reconcile`, `--move-old-versions`, scan-only flag validation, missing directory |
+| `srm download` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; `--since`, `--scan-all`, `--ids`, `--reconcile`, `--move-old-versions`, scan-only flag validation, missing directory, named `--all`/`--since` conflict, `--override-policy` without `--reason`, and unknown/unexpected flag reporting |
 | `srm download --reconcile` flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `ReleaseEngineeringTests`; empty-library reconcile, removed and unconfirmed categories, cached type-marker fallback, newer-draft retention, published-newer draft archiving, and a real local map through `ArchiveSummary.Print` |
 | `srm download` map flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; published-only default, `--include-drafts`, `--include-unpublished`, and `--all-versions` CDN reuse |
 | `srm-fix` (`SynthRiderzManager.Timestamps`) | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests`; resolved timestamps and `--fix-song-names` SynthDB repair |
@@ -128,10 +128,10 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 Latest local run:
 
 ```text
-Overall: 77.2% lines (11561/14976), 68.8% branches (5737/8344)
+Overall: 77.2% lines (11785/15271), 68.6% branches (5838/8510)
 ```
 
-The CI floor is **68% lines / 60% branches** (latest local run: 558 tests, 77.2% lines / 68.8% branches). Raise the floor when coverage rises; do not
+The CI floor is **68% lines / 60% branches** (latest local run: 571 tests, 77.2% lines / 68.6% branches). Raise the floor when coverage rises; do not
 lower it without a documented reason.
 
 ## Known gaps and manual gates
@@ -141,6 +141,8 @@ These are not deterministic CI tests:
 - Live MonoTorrent tracker discovery and transfer.
 - OS-specific game-running detection beyond the current process-name test.
 - SynthDB behavior while the real game is running.
+- Game-specific encrypted `.synth` samples; standard ZipCrypto/AES entries are covered by a
+  SharpZipLib fixture, but a non-standard game container or key derivation is unverified.
 - GUI and Quest application paths; those applications are deferred.
 - Unity-conditional code; it is not compiled by the desktop solution. The 1.9.0 review
   fixed a duplicate request construction there, but a Unity build is still required to
@@ -171,7 +173,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.17.0:
+Manual gates to run for 1.18.0:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`

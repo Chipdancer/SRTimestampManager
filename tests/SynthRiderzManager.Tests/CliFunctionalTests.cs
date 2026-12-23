@@ -141,6 +141,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("srm cdn", capture.Out);
             Assert.Contains("cdn install", capture.Out);
             Assert.Contains("cdn mirror", capture.Out);
+            Assert.Contains("--all", capture.Out);
             Assert.Contains("--all-versions", capture.Out);
             Assert.Contains("--include-drafts", capture.Out);
             Assert.Contains("--include-unpublished", capture.Out);
@@ -202,6 +203,62 @@ namespace SynthRiderzManager.Tests
                 "download", "--scan-all", "--duplicate-drafts", "keep",
             }));
             Assert.Contains("Invalid arguments", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_InvalidArgumentsNameEveryOffendingFlag()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--all", "--since", "week" }));
+            Assert.Contains("Invalid arguments.", capture.Error);
+            Assert.Contains("'--all'", capture.Error);
+            Assert.Contains("'--since'", capture.Error);
+            Assert.Contains("cannot be used together", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--override-policy" }));
+            Assert.Contains("'--override-policy'", capture.Error);
+            Assert.Contains("'--reason'", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "download", "--scan-all", "first", "second", "--bogus",
+            }));
+            Assert.Contains("'--bogus'", capture.Error);
+            Assert.Contains("'second'", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "cdn", "mirror", _directory, "--type",
+            }));
+            Assert.Contains("'--type'", capture.Error);
+            Assert.Contains("requires a value", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "policy", "show", "--bogus" }));
+            Assert.Contains("'--bogus'", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "report", "map:342", "--bogus" }));
+            Assert.Contains("'--bogus'", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_DownloadTypeBeatmapKeepsScanFlagsForTheBeatmapParser()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "download", "--type", "beatmap", "--all", "--refresh-timestamps", "--since", "week",
+            }));
+
+            Assert.Contains("'--all'", capture.Error);
+            Assert.Contains("'--since'", capture.Error);
+            Assert.DoesNotContain("Unknown option '--type'", capture.Error);
         }
 
         [Fact]
@@ -662,7 +719,8 @@ namespace SynthRiderzManager.Tests
             {
                 "policy", "block", "uploader", "7", "--types", "maps,bogus",
             }));
-            Assert.Contains("--types needs", capture.Error);
+            Assert.Contains("'--types'", capture.Error);
+            Assert.Contains("'maps,bogus'", capture.Error);
         }
 
         [Fact]
@@ -867,7 +925,8 @@ namespace SynthRiderzManager.Tests
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "report", "bad" }));
-            Assert.Contains("map:342", capture.Error);
+            Assert.Contains("Invalid value 'bad'", capture.Error);
+            Assert.Contains("content key", capture.Error);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342" }));
@@ -1068,7 +1127,8 @@ namespace SynthRiderzManager.Tests
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "override", "map:42", "--title" }));
-            Assert.Contains("needs a value", capture.Error);
+            Assert.Contains("'--title'", capture.Error);
+            Assert.Contains("requires a value", capture.Error);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "override", "--help" }));
@@ -1545,7 +1605,8 @@ namespace SynthRiderzManager.Tests
                 2,
                 await Program.RunAsync(
                     new[] { "report", "summary", "--only", "not-a-category" }));
-            Assert.Contains("Unknown availability category", capture.Error);
+            Assert.Contains("'--only'", capture.Error);
+            Assert.Contains("'not-a-category'", capture.Error);
 
             capture.Clear();
             Assert.Equal(

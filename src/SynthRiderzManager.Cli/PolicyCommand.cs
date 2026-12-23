@@ -49,7 +49,7 @@ internal static class PolicyCommand
         string subcommand = args[0].ToLowerInvariant();
         return subcommand switch
         {
-            "show" => Show(store),
+            "show" => Show(store, args.Skip(1).ToArray()),
             "block" => await ChangeBlockAsync(args, store, block: true),
             "unblock" => await ChangeBlockAsync(args, store, block: false),
             "set" => await SetThresholdsAsync(args, store),
@@ -57,8 +57,25 @@ internal static class PolicyCommand
         };
     }
 
-    private static int Show(DownloadPolicyStore store)
+    private static int Show(DownloadPolicyStore store, string[] args)
     {
+        var errors = new CliArgumentErrors();
+        foreach (string arg in args)
+        {
+            if (arg.StartsWith("-", StringComparison.Ordinal))
+            {
+                errors.UnknownOption(arg);
+            }
+            else
+            {
+                errors.Unexpected(arg);
+            }
+        }
+        if (errors.HasErrors)
+        {
+            return Invalid("Invalid arguments.", errors);
+        }
+
         ConsoleOutput.WriteInfo($"Policy file: {store.Path}");
         if (store.LibraryPath != null)
         {
@@ -224,35 +241,56 @@ internal static class PolicyCommand
         string? reason = null;
         List<ContentType>? types = null;
         bool hasTypes = false;
+        var errors = new CliArgumentErrors();
         for (int i = 3; i < args.Length; i++)
         {
             string arg = args[i];
             if (kind == "uploader" &&
                 arg.Equals("--username", StringComparison.OrdinalIgnoreCase) &&
-                block && i + 1 < args.Length)
+                block)
             {
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue("--username", "a Synthriderz username");
+                    continue;
+                }
                 username = args[++i];
             }
             else if (block &&
-                     arg.Equals("--reason", StringComparison.OrdinalIgnoreCase) &&
-                     i + 1 < args.Length)
+                     arg.Equals("--reason", StringComparison.OrdinalIgnoreCase))
             {
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                {
+                    errors.MissingValue("--reason", "a non-empty explanation");
+                    continue;
+                }
                 reason = args[++i];
             }
             else if (kind == "uploader" &&
-                     arg.Equals("--types", StringComparison.OrdinalIgnoreCase) &&
-                     i + 1 < args.Length)
+                     arg.Equals("--types", StringComparison.OrdinalIgnoreCase))
             {
-                if (!TryParseTypes(args[++i], out types))
+                if (i + 1 >= args.Length)
                 {
-                    return Invalid("--types needs map, stage, avatar, playlist, or all.");
+                    errors.MissingValue("--types", "map, stage, avatar, playlist, or all");
+                    continue;
+                }
+                string value = args[++i];
+                if (!TryParseTypes(value, out types))
+                {
+                    errors.InvalidValue(value, "--types", "map, stage, avatar, playlist, or all");
+                    continue;
                 }
                 hasTypes = true;
             }
             else
             {
-                return Invalid($"Invalid policy option: {arg}");
+                errors.UnknownOption(arg);
             }
+        }
+
+        if (errors.HasErrors)
+        {
+            return Invalid("Invalid arguments.", errors);
         }
 
         bool changed;
@@ -516,9 +554,10 @@ internal static class PolicyCommand
         ConsoleOutput.WriteLogLine(
             $"  {label}: {(value.HasValue ? value.Value.ToString("0.##", CultureInfo.InvariantCulture) : "disabled")}");
 
-    private static int Invalid(string message)
+    private static int Invalid(string message, CliArgumentErrors? errors = null)
     {
         ConsoleOutput.WriteErrorLine(message);
+        errors?.WriteToStderr();
         PrintHelp();
         return 2;
     }

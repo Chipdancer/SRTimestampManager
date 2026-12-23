@@ -53,6 +53,10 @@ leaves the entry unreadable and fails closed. The
 password is held in memory for the command only and is never written to logs, state, the
 database, or report output.
 
+The decryptor is tested with a SharpZipLib-created fixture, not a real game-encrypted
+`.synth` sample. A non-standard game container or key derivation would also fail closed, so
+real game samples remain a manual verification gate.
+
 ## API comparison
 
 Map 6899 API values:

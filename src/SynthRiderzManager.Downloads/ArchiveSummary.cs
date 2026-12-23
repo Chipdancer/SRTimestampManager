@@ -339,6 +339,7 @@ internal static class ArchiveSummary
         int completedComparisons = 0;
         var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
+        var rowColors = new RowColorAlternator();
         foreach (var idGroup in maps.GroupBy(map => map.Id))
         {
             var currentFiles = idGroup.Where(map => map.IsCurrent).ToList();
@@ -379,7 +380,8 @@ internal static class ArchiveSummary
                             progressLogger,
                             $"Would remove byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
-                            ConsoleOutput.WarningColor);
+                            ConsoleOutput.WarningColor,
+                            alternator: rowColors);
                     }
                     else
                     {
@@ -388,7 +390,8 @@ internal static class ArchiveSummary
                             progressLogger,
                             $"Removed byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
-                            ConsoleOutput.SuccessColor);
+                            ConsoleOutput.SuccessColor,
+                            alternator: rowColors);
                         databaseChanged |= localDb.RemoveMapByPath(duplicateCandidate.Path);
                         synthDbManager?.DeleteSynthDbRowsForFileName(
                             Path.GetFileName(duplicateCandidate.Path),
@@ -450,7 +453,8 @@ internal static class ArchiveSummary
                         progressLogger,
                         $"Would move superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                         $"to {destinationFolder}",
-                        ConsoleOutput.WarningColor);
+                        ConsoleOutput.WarningColor,
+                        alternator: rowColors);
                     continue;
                 }
 
@@ -462,7 +466,8 @@ internal static class ArchiveSummary
                     progressLogger,
                     $"Moved superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                     $"to {Path.GetRelativePath(customSongsDirectory, destinationPath)}",
-                    ConsoleOutput.SuccessColor);
+                    ConsoleOutput.SuccessColor,
+                    alternator: rowColors);
                 databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
                 synthDbManager?.DeleteSynthDbRowsForFileName(
                     Path.GetFileName(oldFile.Path),
@@ -501,6 +506,7 @@ internal static class ArchiveSummary
         int archivedFileCount = archivedFilesByFolder.Values.Sum(paths => paths.Length);
         var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
+        var rowColors = new RowColorAlternator();
         int processed = 0;
         foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
         {
@@ -565,7 +571,8 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progressLogger,
                         $"Would remove byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
-                        ConsoleOutput.WarningColor);
+                        ConsoleOutput.WarningColor,
+                        alternator: rowColors);
                 }
                 else
                 {
@@ -573,7 +580,8 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progressLogger,
                         $"Removed byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
-                        ConsoleOutput.SuccessColor);
+                        ConsoleOutput.SuccessColor,
+                        alternator: rowColors);
                     synthDbManager?.DeleteSynthDbRowsForFileName(
                         Path.GetFileName(archivedPath),
                         null);
@@ -638,8 +646,18 @@ internal static class ArchiveSummary
         IProgressLogHandler? progressLogger,
         string message,
         ConsoleColor color,
-        bool isError = false)
+        bool isError = false,
+        RowColorAlternator? alternator = null)
     {
+        if (isError)
+        {
+            alternator?.Reset();
+        }
+        else
+        {
+            color = alternator?.Next(color) ?? color;
+        }
+
         if (progressLogger != null && !Console.IsOutputRedirected)
         {
             progressLogger.RecordProgressLog(message);

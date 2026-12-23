@@ -14,117 +14,33 @@ internal static class CdnCommand
             return 0;
         }
 
-        string mode = args[0].ToLowerInvariant();
-        if (mode != "install" && mode != "mirror")
+        var argumentErrors = new CliArgumentErrors();
+        if (!CdnCommandOptions.TryParse(args, argumentErrors, out CdnCommandOptions? options))
         {
-            return InvalidArguments();
+            return InvalidArguments(argumentErrors);
         }
 
-        bool install = mode == "install";
-        ContentType contentType = ContentType.Map;
-        string? directory = null;
-        bool dryRun = false;
-        bool overwrite = false;
-        bool allVersions = false;
-        bool includeDrafts = false;
-        bool includeUnpublished = false;
-        bool verifyEtag = false;
-        bool verbose = false;
-        int? startId = null;
-        int? endId = null;
-        int maxConcurrentDownloads = 4;
-        int timeoutSeconds = 120;
-        for (int i = 1; i < args.Length; i++)
-        {
-            string arg = args[i];
-            if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
-            {
-                if (i + 1 >= args.Length ||
-                    !TryParseContentType(args[++i], out contentType))
-                {
-                    return InvalidArguments();
-                }
-            }
-            else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!TryParseContentType(arg["--type=".Length..], out contentType))
-                {
-                    return InvalidArguments();
-                }
-            }
-            else if (arg.Equals("--all-versions", StringComparison.OrdinalIgnoreCase))
-            {
-                allVersions = true;
-            }
-            else if (arg.Equals("--include-drafts", StringComparison.OrdinalIgnoreCase))
-            {
-                includeDrafts = true;
-            }
-            else if (arg.Equals("--include-unpublished", StringComparison.OrdinalIgnoreCase))
-            {
-                includeUnpublished = true;
-            }
-            else if (arg.Equals("--ids", StringComparison.OrdinalIgnoreCase))
-            {
-                if (startId.HasValue || i + 1 >= args.Length ||
-                    !IdRange.TryParse(args[++i], out int start, out int? end))
-                {
-                    return InvalidArguments();
-                }
-                startId = start;
-                endId = end;
-            }
-            else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
-            {
-                dryRun = true;
-            }
-            else if (arg.Equals("--overwrite", StringComparison.OrdinalIgnoreCase))
-            {
-                overwrite = true;
-            }
-            else if (arg.Equals("--verify-etag", StringComparison.OrdinalIgnoreCase))
-            {
-                verifyEtag = true;
-            }
-            else if (arg.Equals("--max-concurrent", StringComparison.OrdinalIgnoreCase))
-            {
-                if (i + 1 >= args.Length ||
-                    !TryParsePositiveInt(args[++i], out int value) ||
-                    value > 16)
-                {
-                    return InvalidArguments();
-                }
-                maxConcurrentDownloads = value;
-            }
-            else if (arg.Equals("--timeout", StringComparison.OrdinalIgnoreCase))
-            {
-                if (i + 1 >= args.Length ||
-                    !TryParsePositiveInt(args[++i], out int value) ||
-                    value < 10 || value > 3600)
-                {
-                    return InvalidArguments();
-                }
-                timeoutSeconds = value;
-            }
-            else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
-            {
-                verbose = true;
-            }
-            else if (arg.StartsWith("-", StringComparison.Ordinal) || directory != null)
-            {
-                return InvalidArguments();
-            }
-            else
-            {
-                directory = arg;
-            }
-        }
+        bool install = options!.Install;
+        ContentType contentType = options.ContentType;
+        string? directory = options.Directory;
+        bool dryRun = options.DryRun;
+        bool overwrite = options.Overwrite;
+        bool allVersions = options.AllVersions;
+        bool includeDrafts = options.IncludeDrafts;
+        bool includeUnpublished = options.IncludeUnpublished;
+        bool verifyEtag = options.VerifyEtag;
+        bool verbose = options.Verbose;
+        int? startId = options.StartId;
+        int? endId = options.EndId;
+        int maxConcurrentDownloads = options.MaxConcurrentDownloads;
+        int timeoutSeconds = options.TimeoutSeconds;
 
         if (install)
         {
             if (directory != null && !Directory.Exists(directory))
             {
-                return InvalidArguments();
+                argumentErrors.Add($"Install directory does not exist: '{directory}'.");
+                return InvalidArguments(argumentErrors);
             }
 
             if (contentType == ContentType.Map)
@@ -175,7 +91,8 @@ internal static class CdnCommand
 
         if (string.IsNullOrWhiteSpace(directory))
         {
-            return InvalidArguments();
+            argumentErrors.MissingRequiredArgument("<directory>");
+            return InvalidArguments(argumentErrors);
         }
 
         string fullOutput;
@@ -360,9 +277,10 @@ internal static class CdnCommand
                     if (result.MissingFiles is { Count: > 0 })
                     {
                         ConsoleOutput.WriteLogLine($"Missing files ({NumberFormatter.FormatCount(result.MissingFiles.Count)}):");
+                        var rowColors = new RowColorAlternator();
                         foreach (string file in result.MissingFiles)
                         {
-                            ConsoleOutput.WriteLogLine($"  {file}");
+                            ConsoleOutput.WriteRowLine($"  {file}", rowColors);
                         }
                     }
                 }
@@ -594,39 +512,14 @@ internal static class CdnCommand
         return result.Success ? 0 : 1;
     }
 
-    private static bool TryParseContentType(string value, out ContentType contentType)
-    {
-        switch (value.Trim().TrimEnd('s').ToLowerInvariant())
-        {
-            case "map":
-            case "beatmap":
-                contentType = ContentType.Map;
-                return true;
-            case "stage":
-                contentType = ContentType.Stage;
-                return true;
-            case "avatar":
-                contentType = ContentType.Avatar;
-                return true;
-            case "playlist":
-                contentType = ContentType.Playlist;
-                return true;
-            default:
-                contentType = default;
-                return false;
-        }
-    }
-
-    private static bool TryParsePositiveInt(string text, out int value) =>
-        int.TryParse(text, out value) && value > 0;
-
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
-    private static int InvalidArguments()
+    private static int InvalidArguments(CliArgumentErrors? errors = null)
     {
         ConsoleOutput.WriteErrorLine("Invalid arguments.");
+        errors?.WriteToStderr();
         PrintHelp();
         return 2;
     }
@@ -653,6 +546,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Selection");
+        ConsoleOutput.WriteHelpLine("  --all                      Shorthand for --all-versions --include-drafts --include-unpublished.");
         ConsoleOutput.WriteHelpLine("  --all-versions             Keep every stored version for each ID.");
         ConsoleOutput.WriteHelpLine("  --include-drafts           Include draft items.");
         ConsoleOutput.WriteHelpLine("  --include-unpublished      Include unpublished items.");
@@ -672,6 +566,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  srm cdn install --type stages --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn install --type avatars");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --all --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
     }

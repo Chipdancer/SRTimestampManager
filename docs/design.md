@@ -13,7 +13,7 @@ live in `docs/testing.md`.
 | ID | Decision | Status |
 | --- | --- | --- |
 | D01 | Product is SynthRiderzManager; primary executable is `srm` | Fixed |
-| D02 | No command or flag aliases | Fixed |
+| D02 | No command aliases or one-to-one flag aliases; composite selection shorthands are explicit | Fixed |
 | D03 | One shared core with thin platform adapters | Fixed |
 | D04 | Releases are self-contained for five runtime identifiers | Fixed |
 | D05 | Version lives only in `Directory.Build.props` | Fixed |
@@ -81,6 +81,8 @@ live in `docs/testing.md`.
 | D67 | Newer drafts stay active with the latest published version, and old versions move only on an explicit flag or a newer download | Fixed |
 | D68 | Old-version timestamps prefer the newest `track.data.json` entry, and only an exact API filename match may use the current API timestamp | Fixed |
 | D69 | SynthDB metadata edits can be reviewed and promoted to local API-cache overrides per file | Fixed |
+| D70 | CLI argument errors name the offending flags, expected values, and conflict reasons | Fixed |
+| D71 | Console colors are semantic, and bulk row lists alternate base and dark shades | Fixed |
 
 ## Implementation status
 
@@ -97,7 +99,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | Decision | Capability | Status | Evidence / remaining work |
 | --- | --- | --- | --- |
 | D01 | Product name and `srm` CLI | Implemented | `src/SynthRiderzManager.Cli/Program.cs`, `CliFunctionalTests` |
-| D02 | No command or flag aliases; directory may appear anywhere | Implemented | `srm` help, `Program.NormalizeArguments`, and `CliFunctionalTests`; standalone executables remain separate builds |
+| D02 | No command or one-to-one flag aliases; composite shorthands are explicit | Implemented | `srm` help, `Program.NormalizeArguments`, `CdnCommandOptions`, and `CliFunctionalTests`; `srm cdn --all` is a documented three-flag shorthand, not a one-to-one alias; standalone executables remain separate builds |
 | D03 | One shared core | Implemented desktop; Quest adapter deferred | `SynthRiderzManager.Core`, `SynthRiderzManager.Content`, `SynthRiderzManager.Cli`; Quest adapter not started |
 | D04 | Five self-contained archives | Implemented | `scripts/Publish-Release.ps1`, package CI |
 | D05 | Version only in `Directory.Build.props` | Implemented | Build and release scripts read it |
@@ -165,6 +167,8 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D67 | Draft retention and explicit old-version moves | Implemented | `ArchiveSummary`, `SynthriderzDownloadManager`, `CdnRepositoryInstaller`, `srm download --move-old-versions`, `ReleaseEngineeringTests`, `DownloadManagerMaintenanceTests`, `CdnRepositoryInstallerTests` |
 | D68 | Track-data timestamp preference and API-current filename matching | Implemented | `SynthArchiveReader`, `TimestampSelector`, `CdnRepositoryInstaller`, `ReleaseEngineeringTests`, `CdnRepositoryInstallerTests` |
 | D69 | SynthDB metadata review and per-file overrides | Implemented | `CustomFileManager.FindSynthDbMetadataChanges`, `srm override --detect`, `SynthDbMetadataReviewTests`, `CliFunctionalTests` |
+| D70 | Named CLI argument diagnostics | Implemented | `CliArgumentErrors`, `CdnCommandOptions`, `CliArgumentTests`, `CliFunctionalTests`; named unknown, missing-value, invalid-value, repeated, unexpected, and incompatible flags accumulate in one run |
+| D71 | Semantic console palette and alternating row shades | Implemented | `ConsoleOutput`, `RowColorAlternator`, `ConsoleOutputTests`; bulk rows alternate base/dark shades without changing text or redirected output |
 
 ## 1. Product and CLI
 
@@ -188,13 +192,15 @@ srm --version
 srm --help
 ```
 
-### D02 — No command or flag aliases
+### D02 — No command or one-to-one flag aliases
 
 The CLI has one name for each command and option. There are no old command aliases,
-no flag aliases, and no `/?` help alias. The optional `[directory]` may appear before the
-command or anywhere among its options; `Program.NormalizeArguments` moves a leading
-directory after the command. Standalone executables remain separate builds, but `srm` is
-the supported interface.
+no one-to-one flag aliases, and no `/?` help alias. A documented composite shorthand that
+selects several independent flags at once is not an alias: `srm cdn --all` means
+`--all-versions --include-drafts --include-unpublished`, and `srm download --all` keeps its
+separate scan meaning. The optional `[directory]` may appear before the command or anywhere
+among its options; `Program.NormalizeArguments` moves a leading directory after the command.
+Standalone executables remain separate builds, but `srm` is the supported interface.
 
 ### D03 — One shared core
 
@@ -914,7 +920,10 @@ playlists from the API collection and each item's `download_url`.
 For maps, the default selection keeps the highest `MapVersionHelper.GetVersionNumber` per
 map ID, with `LastModified` and filename as tie-breakers. For stages, it keeps every
 platform variant whose filename has the highest version. `--all-versions` keeps every
-listed CDN version for maps and stages. The API types expose only the current item.
+listed CDN version for maps and stages. `--all` is the shorthand for
+`--all-versions --include-drafts --include-unpublished`; it applies to `install` and
+`mirror` for every type, is idempotent, and leaves `--type` and `--ids` unchanged. The API
+types expose only the current item.
 
 Files preserve the source layout:
 
@@ -961,7 +970,8 @@ SynthDB, or update `library.sqlite`.
 `srm cdn install --type maps` connects the CDN listing to the live library. By default it
 selects published maps only and keeps the highest version per map. `--include-drafts` and
 `--include-unpublished` widen the API selection; `--all-versions` keeps every stored
-version. Removed maps remain eligible so stale library entries can be cleaned up.
+version. `--all` expands to all three flags for both install and mirror. Removed maps
+remain eligible so stale library entries can be cleaned up.
 `CdnStatusProvider` resolves every CDN map ID against the API:
 
 - HTTP 200 with `is_draft: true` is **Draft**, even when `published` is also true.
@@ -1098,6 +1108,43 @@ preferred.
 A difference is presented one file at a time. Accepting it stores the SynthDB values in
 `content_overrides` in the API cache. SynthDB is only read, never written by this review.
 `--yes` accepts every detected file for non-interactive use.
+
+### D70 — Named CLI diagnostics
+
+Commands collect argument problems in `CliArgumentErrors` instead of returning on the first
+bad flag. The collector names unknown, missing-value, invalid-value, repeated, unexpected,
+and incompatible options, names both flags and the reason for a conflict, and preserves the
+`Invalid arguments.` prefix plus the help-after-error behavior. `CdnCommandOptions` is the
+shared parser for `srm cdn`. Exit codes do not change.
+
+The collector is shared by `download`, `cdn`, `content`, `fix`, `report`, `policy`, and
+`override`. Parsing continues after a recoverable problem so one run reports every
+offending flag. Selection shorthands are defined in D64; `srm download --all` keeps its
+separate scan meaning.
+
+### D71 — Console palette and alternating row shades
+
+Every console color is defined by `ConsoleOutput`. Callers use semantic helpers instead of
+raw `ConsoleColor` values:
+
+- Titles: white (`WriteTitle`, `WriteHelpTitle`).
+- Sections: cyan (`WriteSection`, `WriteHelpSection`).
+- Subsections: magenta (`WriteSubsection`, `WriteHelpSubsection`).
+- Body text: gray.
+- Status: info blue, success green, warning yellow, error red.
+- Help syntax: dark green options, dark cyan placeholders.
+- Progress: blue primary line, gray detail line.
+
+`WriteLogLine` maps status prefixes to the same palette. Help output uses one title level,
+one section level, and body text; commands do not assign heading colors directly.
+
+`RowColorAlternator` returns the base color for the first row and its dark counterpart for
+the next row with the same base color. A color change or `Reset()` starts a new block.
+Colors without a dark counterpart keep the base color. `ConsoleOutput.WriteRowLine` applies
+the alternator, and redirected output is unaffected because color is not written. Bulk
+one-line lists such as archive cleanup, availability reports, local-file reports, CDN
+missing-file lists, and metadata reviews use it; headings, summaries, errors, progress
+lines, and help text do not.
 
 ### D33 — Storage capability belongs to the root
 
@@ -1780,22 +1827,6 @@ use ` R-12308` for maps that were once published and are now confirmed missing. 
 drafts keep ` Dr12308v3` because draft wins. Published Z maps use ` 12308`, private maps
 use ` !Z!`, and full scans delete `TracksCache` rows whose files are no longer present.
 
-### D61 — Console color palette
-
-Every console color is defined by `ConsoleOutput`. Callers use semantic helpers instead of
-raw `ConsoleColor` values:
-
-- Titles: white (`WriteTitle`, `WriteHelpTitle`).
-- Sections: cyan (`WriteSection`, `WriteHelpSection`).
-- Subsections: magenta (`WriteSubsection`, `WriteHelpSubsection`).
-- Body text: gray.
-- Status: info blue, success green, warning yellow, error red.
-- Help syntax: dark green options, dark cyan placeholders.
-- Progress: blue primary line, gray detail line.
-
-`WriteLogLine` maps status prefixes to the same palette. Help output uses one title level,
-one section level, and body text; commands do not assign heading colors directly.
-
 ### Open test gates
 
 Quest/Android:
@@ -1815,21 +1846,25 @@ Product behavior:
 - Confirm the modern/classic layout for each supported Synth Riders version.
 - Validate policy thresholds against real site data before enforcing them.
 
+Archives:
+
+- Verify a real game-encrypted `.synth` sample. Standard ZipCrypto/AES entries are covered
+  by tests, but a non-standard container or key derivation would currently fail closed.
+
 ## 15. Current release state
 
-Version 1.14.9 adds draft retention, explicit old-version moves, and CDN-first old-version
-timestamps. Version 1.12.2 is built and verified as five self-contained archives plus
-`SHA256SUMS.txt` and release notes; publication is the remaining release step. Version
-1.12.1 is the prior published release at `401456e`. The 1.12.2 line includes timestamp
-provenance, `ContentMetadataSnapshot` persistence, normalized schema v4 tables, map
-version history, archive metadata and fallback handling, encrypted `.synth` metadata
-reads, stage/avatar/playlist downloads, the local download policy and `srm policy`
-commands, daily vote history buckets, `srm report` for maps and content, the mapper cache
-and `srm report mapper`, star/hot mapper policy rules, per-file timestamp state with
-content-root capability probes, stage `StagesCache` timestamp writes, timestamp-capability
-refresh after a failed write, empty-filter and short-page fixes, the Unity HTTP parity
-fix, and a writable persistent-state fallback.
+Version 1.18.0 is the current release. It adds `srm cdn --all`, named CLI argument
+diagnostics, alternating row shades for bulk output, and fixes map-only
+`srm download --type beatmap --all` so scan flags reach the map downloader.
 
-The implementation status table above is the source of truth for what remains. The P1
+Version 1.17.0 removed the legacy `FileGen`/`FakeTimes` projects, the timestamp-mapping
+pipeline, and the old `SRQD_*` state paths; added mapper auto-refresh, locale-aware number
+formatting, colored mapper output, and the centralized console palette.
+
+The 1.12–1.16 lines added timestamp provenance, compact SynthDB markers, CDN mirror and
+install, archive lifecycle and draft retention, metadata review and per-file overrides, the
+availability summary, stage/avatar/playlist downloads, and the local download policy. The
+implementation status table above is the source of truth for what remains. The P1
 content-identity, status, tombstone, and ManagerRoot work is implemented. Quest, live mode,
-and the GUI remain deferred.
+and the GUI remain deferred. The only open verification gate is a real game-encrypted
+`.synth` sample.
