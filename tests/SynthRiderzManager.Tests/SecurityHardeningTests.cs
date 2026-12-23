@@ -160,6 +160,18 @@ namespace SynthRiderzManager.Tests
                     process.Kill();
                     process.WaitForExit();
                 }
+
+                // Other tests refuse to write while a SynthRiders process is visible, so wait
+                // for the kernel to drop this fake process before the next test starts.
+                for (int attempt = 0; attempt < 50; attempt++)
+                {
+                    if (SynthRidersProcessGuard.Check(out _) != SynthRidersProcessGuard.CheckResult.Running)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(20);
+                }
             }
         }
 
