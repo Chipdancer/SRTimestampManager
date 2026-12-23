@@ -174,7 +174,7 @@ jobs:
           cache-dependency-path: Directory.Packages.props
 
       - name: Test
-        run: dotnet test SynthRiderzManager.sln -c Release
+        run: dotnet test SynthRiderzManager.sln -c Release --timeout 5m
 
   coverage:
     name: Coverage
