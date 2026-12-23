@@ -174,11 +174,15 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.18.0:
+Manual gates to run for 1.19.0:
 
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
   timestamp, and that the CDN `LastModified` time is used only when track data is absent.
+- Rename an installed stage, avatar, and playlist, then run the matching content install:
+  verify the record follows the new path, the user filename stays unchanged, and no duplicate
+  remote-named file appears. Rename a map, then run a map download: verify the API hash
+  prevents a re-download.
 - For a map whose API filename is missing from the CDN listing, verify the highest-version
   fallback uses its own archive timestamp, not the current API `published_at` value.
 - `srm download --reconcile` with a newer draft and a published version in `CustomSongs`:

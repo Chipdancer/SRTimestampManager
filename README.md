@@ -591,6 +591,14 @@ srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
 
+## Version 1.19.0
+
+- Stage, avatar, and playlist installs now identify content by hash. A renamed local file
+  keeps its existing record and filename, an unchanged version is reused without a
+  download, and an updated version replaces the renamed file in place.
+- Map downloads now trust the API hash over the filename, so a renamed map is not downloaded
+  again.
+
 ## Version 1.18.0
 
 - Added `srm cdn --all` as a shorthand for `--all-versions --include-drafts
@@ -600,11 +608,6 @@ srm fix --archive-drafts
 - Bulk row lists alternate between the base color and its dark shade for easier scanning.
 - Fixed `srm download --type beatmap --all` so map-only downloads forward `--scan-all` and
   `--refresh-timestamps` instead of rejecting `--all`.
-- Stage, avatar, and playlist installs now identify content by hash. A renamed local file
-  keeps its existing record and filename, an unchanged version is reused without a
-  download, and an updated version replaces the renamed file in place.
-- Map downloads now trust the API hash over the filename, so a renamed map is not downloaded
-  again.
 
 ## Version 1.17.0
 
@@ -1097,8 +1100,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.18.0
-git push origin v1.18.0
+git tag v1.19.0
+git push origin v1.19.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1112,7 +1115,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.18.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.19.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_18_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_19_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
