@@ -174,8 +174,11 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.19.1:
+Manual gates to run for 1.19.2:
 
+- On Windows PowerShell, run `srm cdn mirror "D:\Mirror\" -type all --all --dry-run`:
+  verify the trailing backslash no longer swallows the options and all four content types
+  are listed.
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
   timestamp, and that the CDN `LastModified` time is used only when track data is absent.

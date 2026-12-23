@@ -1896,9 +1896,11 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.19.1 is the current release. It fixes archive cleanup rows so they alternate
-colors, and closes local database saves with a completion line that includes the elapsed
-time. Version 1.19.0 made stage, avatar, playlist, and map downloads hash-first, so renamed
+Version 1.19.2 is the current release. It adds `--type all` and single-dash aliases to
+`srm cdn`, and repairs Windows PowerShell paths that end with a backslash before the
+closing quote. Version 1.19.1 fixed archive cleanup rows so they alternate colors and
+closed local database saves with a completion line that includes the elapsed time.
+Version 1.19.0 made stage, avatar, playlist, and map downloads hash-first, so renamed
 files keep their records and filenames instead of being downloaded again. It also carries
 the Phase 0 evidence review and the 1.18.0 `srm cdn --all`, named CLI diagnostics,
 alternating row shades, and map-only `srm download --type beatmap --all` fixes.
