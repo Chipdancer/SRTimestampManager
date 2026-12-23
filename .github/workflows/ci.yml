@@ -174,7 +174,17 @@ jobs:
           cache-dependency-path: Directory.Packages.props
 
       - name: Test
+        if: runner.os != 'macOS'
         run: dotnet test SynthRiderzManager.sln -c Release --timeout 5m
+
+      - name: Test (macOS diagnostic)
+        if: runner.os == 'macOS'
+        run: |
+          set +e
+          perl -e 'alarm 180; exec @ARGV' dotnet test SynthRiderzManager.sln -c Release --logger "console;verbosity=detailed" > test.log 2>&1
+          status=$?
+          tail -400 test.log
+          exit $status
 
   coverage:
     name: Coverage
