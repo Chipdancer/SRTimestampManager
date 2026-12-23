@@ -179,12 +179,33 @@ jobs:
 
       - name: Test (macOS diagnostic)
         if: runner.os == 'macOS'
+        shell: bash
         run: |
-          set +e
-          perl -e 'alarm 180; exec @ARGV' dotnet test SynthRiderzManager.sln -c Release --logger "console;verbosity=detailed" > test.log 2>&1
-          status=$?
-          tail -400 test.log
-          exit $status
+          python3 - <<'PY'
+          import os
+          import signal
+          import subprocess
+          import sys
+
+          log = open("test.log", "w")
+          process = subprocess.Popen(
+              ["dotnet", "test", "SynthRiderzManager.sln", "-c", "Release",
+               "--logger", "console;verbosity=detailed"],
+              stdout=log,
+              stderr=subprocess.STDOUT,
+              start_new_session=True)
+          try:
+              status = process.wait(timeout=180)
+          except subprocess.TimeoutExpired:
+              os.killpg(process.pid, signal.SIGKILL)
+              process.wait()
+              status = 124
+          log.close()
+
+          with open("test.log", "r", errors="replace") as captured:
+              print("".join(captured.readlines()[-400:]))
+          sys.exit(status)
+          PY
 
   coverage:
     name: Coverage
