@@ -61,7 +61,7 @@ database, so SRM must not invent rows for those types.
 - `StagesCache`: 70 rows; all sampled `date_created` values are Unix seconds.
 - `TracksCache` contains duplicate `leaderboard_hash` values and archive-path rows; the
   fixture includes a duplicate hash and an `OLD_VERSIONS/` row for regression tests.
-- `song_name` uses ` <id>` for published Z maps, ` U-<id>`, ` R-<id>`, ` Dr<id>`, or
+- `song_name` uses ` Z-<id>` for published Z maps, ` U-<id>`, ` R-<id>`, ` Dr<id>`, or
   ` !Z!` otherwise, with optional `vN` and `-A`/`-BS`/`-ABS` flags. See `docs/design.md`
   for the full marker rules.
 

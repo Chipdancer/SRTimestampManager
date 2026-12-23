@@ -838,12 +838,17 @@ rows in one transaction and refreshes the `.bak` copy. A load reads the normaliz
 
 ### D62 — Timestamp provenance and archive metadata
 
-`TimestampState` records where a timestamp came from, not only its value. The selection
-order is: API `published_at`, `updated_at`, `created_at`, `uploaded_at`; a rejected
-archive fallback; the older of the validated `synthriderz.meta.json` upload
-timestamp and the CDN `Last-Modified` value; the older of the archive fallback and the CDN
-value; CDN alone; SynthDB `date_created`; then the ID fallback. The `.synth` file mtime is
-never a source.
+`TimestampState` records where a timestamp came from, not only its value. `TimestampResolver`
+reuses a pinned resolved timestamp first. Otherwise the selection order is: API
+`published_at`, `updated_at`, `created_at`, `uploaded_at`; the newest `track.data.json`
+entry timestamp; CDN `Last-Modified` when preferred; a rejected archive fallback; the older
+of the `synthriderz.meta.json` upload timestamp and the CDN value; the older of the archive
+fallback and the CDN value; CDN alone; SynthDB `date_created`; then the ID fallback. A
+`synthriderz.meta.json` timestamp is validated when API `uploaded_at` is within 60 seconds.
+Without API `uploaded_at`, the metadata value and field are recorded as unvalidated and used
+as a lower-priority source. A mismatch against API `uploaded_at` is rejected. For a removed
+item, a difference greater than one day from the newest other archive entry rejects the
+metadata value in favor of that entry. The `.synth` file mtime is never a source.
 
 `ContentMetadataSnapshot` also records CDN listing metadata: the oldest and newest
 `Last-Modified` values, ETag, size, and filename. `ApiCache.RecordCdnMetadata` updates this
@@ -1024,12 +1029,12 @@ filtering, so a later `srm fix` can correct a known beatmap without another API 
 `CdnLastModifiedUtc` is the oldest `LastModified` seen for the content key and
 `CdnNewestLastModifiedUtc` is the newest.
 
-Timestamp selection puts the Synthriderz API first, but only for the file whose name exactly matches
-the current API filename. Old versions and drafts use the newest `track.data.json` entry
-inside their own archive before the CDN `LastModified` value. The CDN value correlates with
-the publication upload, so it is mainly useful for the current version. Archive metadata is
-the final fallback when neither the API, the track data, nor the CDN provides a usable value.
-A rejected archive fallback follows the same order.
+Timestamp selection puts the Synthriderz API first, but only for the file whose name exactly
+matches the current API filename. Old versions and drafts use the newest `track.data.json`
+entry inside their own archive before the CDN `LastModified` value and archive metadata. The
+CDN value correlates with the publication upload, so it is mainly useful for the current
+version. Archive metadata is the final fallback when neither the API, the track data, nor the
+CDN provides a usable value. A rejected archive fallback follows the same order.
 
 `ApplyResolvedTimestamps` scans every `.synth` file under `CustomSongs`, including nested
 archive folders. When the local metadata has no site ID, the archive metadata ID or the

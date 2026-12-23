@@ -28,12 +28,19 @@ timestamps for map 6899.
 - The `.synth` file's own mtime is never a timestamp source. SRM writes that value.
 - `synthriderz.meta.json` is the primary archive metadata source when it contains a
   validated timestamp.
-- If `synthriderz.meta.json` exists but has no validated timestamp, do not use other-file
-  dates.
-- If `synthriderz.meta.json` is absent, use the most recent date from the other readable
-  archive entries as the final fallback.
-- A ZIP entry timestamp is not used as a fallback. The `.synth` file mtime is written by
-  SRM and is never read back as provenance.
+- A metadata timestamp is validated when API `uploaded_at` confirms it within 60 seconds.
+  Without API `uploaded_at`, record the metadata value and field as unvalidated and use it
+  as a lower-priority source. A mismatch against API `uploaded_at` is rejected. For a removed
+  item, a difference greater than one day from the newest other archive entry rejects the
+  metadata value in favor of that entry.
+- If `synthriderz.meta.json` exists but contains no timestamp, do not use the other-file fallback.
+- If `synthriderz.meta.json` is absent, use the most recent date from the readable JSON
+  entries. If none has a date, use `beatmap.meta.bin` `ModifiedTime`. If that is absent,
+  use the newest ZIP entry timestamp as the final fallback.
+- The newest `track.data.json` entry timestamp is a separate source
+  (`archive_track_data_mtime`). It is used before CDN `Last-Modified` and archive metadata
+  for older versions and drafts.
+- The `.synth` file mtime is written by SRM and is never read back as provenance.
 - Encrypted entries are unavailable unless a runtime password is supplied. Never store or
   log the password.
 
@@ -53,9 +60,10 @@ leaves the entry unreadable and fails closed. The
 password is held in memory for the command only and is never written to logs, state, the
 database, or report output.
 
-The decryptor is tested with a SharpZipLib-created fixture, not a real game-encrypted
-`.synth` sample. A non-standard game container or key derivation would also fail closed, so
-real game samples remain a manual verification gate.
+The automated decryptor test uses a SharpZipLib-created ZipCrypto fixture. The real 6899
+sample uses AES entries and was also read through the standard SharpZipLib path with a
+runtime password. A non-standard game container or key derivation would fail closed, so new
+game samples remain a manual verification gate.
 
 ## API comparison
 
@@ -78,6 +86,7 @@ is present.
   `ModifiedTime` Unix timestamp.
 - `track.data.json` is UTF-16LE JSON with a BOM.
 - The reader detects UTF-8, UTF-16LE, and UTF-16BE BOMs before parsing JSON.
-- When `synthriderz.meta.json` is absent, `beatmap.meta.bin` `ModifiedTime` is used as the
-  archive fallback with source `archive_beatmap_modified_time`. When the metadata file is
-  present but has no timestamp, other-file dates are not used.
+- When `synthriderz.meta.json` is absent, the newest JSON date wins; `beatmap.meta.bin`
+  `ModifiedTime` is the next candidate; ZIP entry timestamps are the final fallback. The
+  selected value uses source `archive_fallback_latest`. When the metadata file is present
+  but has no timestamp, other-file dates are not used.

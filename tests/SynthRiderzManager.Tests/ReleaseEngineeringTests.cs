@@ -188,6 +188,25 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void SynthArchiveReader_SelectsUnvalidatedMetadataWithoutApiUploadedAt()
+        {
+            string path = CreateArchive(
+                "{\"id\":42,\"hash\":\"hash-42\",\"uploaded_at\":\"2024-05-06T07:08:08Z\"}");
+            SynthArchiveInfo info = SynthArchiveReader.Read(path);
+            ArchiveTimestampInfo selected = SynthArchiveReader.SelectTimestamp(info, null);
+
+            Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc), selected.TimestampUtc);
+            Assert.Equal(TimestampSources.SynthriderzMetaUploadedAt, selected.Source);
+            Assert.Null(selected.MatchesApiUploadedAt);
+
+            var state = new TimestampState();
+            Assert.Equal(selected.TimestampUtc, TimestampSelector.Select(state, archive: selected));
+            Assert.Equal(selected.TimestampUtc, state.ArchiveMetadataTimestampUtc);
+            Assert.Null(state.ArchiveMetadataMatchesApiUploadedAt);
+            Assert.Equal("uploaded_at", state.ArchiveMetadataField);
+        }
+
+        [Fact]
         public void SynthArchiveReader_RejectsMismatchedMetadataTimestamp()
         {
             string path = CreateArchive(
@@ -359,6 +378,26 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(archive.TrackDataTimestampUtc, selected);
             Assert.Equal(TimestampSources.ArchiveTrackDataMtime, state.DesiredTimestampSource);
             Assert.Equal(archive.TrackDataTimestampUtc, state.ArchiveTrackDataTimestampUtc);
+        }
+
+        [Fact]
+        public void TimestampSelector_PrefersTrackDataMtimeOverArchiveMetadata()
+        {
+            var state = new TimestampState();
+            var archive = new ArchiveTimestampInfo
+            {
+                TimestampUtc = new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+                MetadataTimestampUtc = new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc),
+                Source = TimestampSources.SynthriderzMetaUploadedAt,
+                MetadataPresent = true,
+                TrackDataTimestampUtc = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                TrackDataEntry = "track.data.json",
+            };
+
+            DateTime? selected = TimestampSelector.Select(state, archive: archive, contentId: 42);
+
+            Assert.Equal(archive.TrackDataTimestampUtc, selected);
+            Assert.Equal(TimestampSources.ArchiveTrackDataMtime, state.DesiredTimestampSource);
         }
 
         [Fact]
