@@ -512,7 +512,9 @@ updates `library.sqlite` and applies timestamps.
 Stages install into `CustomStages`, avatars into `CustomAvatars`, and playlists into
 `CustomPlaylists`. Stage installs keep every platform variant of the selected version.
 The content install records files in `library.sqlite` and applies API timestamps; stage
-timestamps also target `StagesCache.date_created` when SynthDB is present.
+timestamps also target `StagesCache.date_created` when SynthDB is present. Renamed stage,
+avatar, and playlist files are matched by hash, so the install keeps the user's filename
+instead of writing a duplicate. Unknown files stay untouched.
 
 ### Mirror versus install
 
@@ -598,6 +600,11 @@ srm fix --archive-drafts
 - Bulk row lists alternate between the base color and its dark shade for easier scanning.
 - Fixed `srm download --type beatmap --all` so map-only downloads forward `--scan-all` and
   `--refresh-timestamps` instead of rejecting `--all`.
+- Stage, avatar, and playlist installs now identify content by hash. A renamed local file
+  keeps its existing record and filename, an unchanged version is reused without a
+  download, and an updated version replaces the renamed file in place.
+- Map downloads now trust the API hash over the filename, so a renamed map is not downloaded
+  again.
 
 ## Version 1.17.0
 

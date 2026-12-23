@@ -243,7 +243,8 @@ namespace SynthRiderzManager.Content
             string allowedRoot,
             CdnDownloadOptions options,
             CancellationToken cancellationToken,
-            Func<string, string?, CancellationToken, Task<bool>>? etagVerifier = null)
+            Func<string, string?, CancellationToken, Task<bool>>? etagVerifier = null,
+            bool forceOverwrite = false)
         {
             Func<string, string?, CancellationToken, Task<bool>> verifyEtag =
                 etagVerifier ?? VerifyEtagAsync;
@@ -254,7 +255,7 @@ namespace SynthRiderzManager.Content
                 return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
             }
 
-            if (!options.Overwrite && File.Exists(finalPath))
+            if (!forceOverwrite && !options.Overwrite && File.Exists(finalPath))
             {
                 long existingLength = new FileInfo(finalPath).Length;
                 bool sizeMatches = file.Size <= 0 || existingLength == file.Size;

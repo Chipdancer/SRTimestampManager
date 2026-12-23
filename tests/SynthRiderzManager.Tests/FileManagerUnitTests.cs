@@ -162,9 +162,11 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void FilterOutExistingMaps_KeepsNewHashesAndFilenameChanges()
+        public void FilterOutExistingMaps_SkipsRenamedAndNewHashes()
         {
             string installedPath = Path.Combine(FileUtils.CustomSongsPath, "installed.synth");
+            Directory.CreateDirectory(Path.GetDirectoryName(installedPath)!);
+            File.WriteAllText(installedPath, "map");
             var database = new LocalDatabase(_logger);
             database.TryAddMap(new MapMetadata(1, "hash-1", installedPath), _logger);
             var manager = new CustomFileManager(_logger) { db = database };
@@ -179,7 +181,24 @@ namespace SynthRiderzManager.Tests
 
             List<MapItem> filtered = manager.FilterOutExistingMaps(candidates);
 
-            Assert.Equal(new[] { 1, 2 }, filtered.Select(map => map.id));
+            Assert.Equal(new[] { 2 }, filtered.Select(map => map.id));
+        }
+
+        [Fact]
+        public void FilterOutExistingMaps_DownloadsWhenTheMatchingFileIsMissing()
+        {
+            string installedPath = Path.Combine(FileUtils.CustomSongsPath, "missing.synth");
+            var database = new LocalDatabase(_logger);
+            database.TryAddMap(new MapMetadata(1, "hash-1", installedPath), _logger);
+            var manager = new CustomFileManager(_logger) { db = database };
+
+            List<MapItem> filtered = manager.FilterOutExistingMaps(new List<MapItem>
+            {
+                new MapItem { id = 1, hash = "hash-1", filename = "renamed.synth" },
+            });
+
+            Assert.Single(filtered);
+            Assert.Equal(1, filtered[0].id);
         }
 
         [Fact]

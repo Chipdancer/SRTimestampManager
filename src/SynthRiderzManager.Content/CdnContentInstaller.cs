@@ -134,6 +134,22 @@ namespace SynthRiderzManager.Content
             }
 
             Directory.CreateDirectory(targetDirectory);
+            ContentFileReconcileResult reconciliation =
+                await ContentFileReconciler.ReconcileAsync(
+                    _files.db,
+                    options.ContentType,
+                    targetDirectory,
+                    _logger,
+                    cancellationToken);
+            if (reconciliation.Renamed > 0 ||
+                reconciliation.Unmanaged > 0 ||
+                reconciliation.Duplicates > 0)
+            {
+                _logger.DebugLog(
+                    $"Content reconciliation: {reconciliation.Renamed} renamed, " +
+                    $"{reconciliation.Unmanaged} unmanaged, {reconciliation.Duplicates} duplicate.");
+            }
+
             var downloadOptions = new CdnDownloadOptions(
                 targetDirectory,
                 DryRun: false,
@@ -146,6 +162,24 @@ namespace SynthRiderzManager.Content
                 VerifyEtag: options.VerifyEtag,
                 ContentType: options.ContentType);
             var results = new CdnFileDownloadResult[selected.Count];
+            var targetPaths = new string[selected.Count];
+            var forceOverwrite = new bool[selected.Count];
+            Dictionary<int, int> selectedCounts = selected
+                .GroupBy(file => file.ContentId)
+                .ToDictionary(group => group.Key, group => group.Count());
+            for (int index = 0; index < selected.Count; index++)
+            {
+                CdnContentFile file = selected[index];
+                statuses.TryGetValue(file.ContentId, out CdnContentStatus? status);
+                ContentTarget target = ResolveContentTarget(
+                    file,
+                    status,
+                    targetDirectory,
+                    selectedCounts[file.ContentId]);
+                targetPaths[index] = target.Path;
+                forceOverwrite[index] = target.Overwrite;
+            }
+
             await Parallel.ForEachAsync(
                 selected.Select((file, index) => (File: file, Index: index)),
                 new ParallelOptions
@@ -155,14 +189,14 @@ namespace SynthRiderzManager.Content
                 },
                 async (entry, token) =>
                 {
-                    string targetPath = Path.Combine(targetDirectory, entry.File.FileName);
                     results[entry.Index] = await _downloader.DownloadFileToPathAsync(
                         entry.File,
-                        targetPath,
+                        targetPaths[entry.Index],
                         targetDirectory,
                         downloadOptions,
                         token,
-                        etagVerifier: VerifyEtagWithCacheAsync);
+                        etagVerifier: VerifyEtagWithCacheAsync,
+                        forceOverwrite: forceOverwrite[entry.Index]);
                 });
 
             int downloaded = 0;
@@ -190,7 +224,7 @@ namespace SynthRiderzManager.Content
                     bytesDownloaded += result.Bytes;
                 }
 
-                string targetPath = Path.Combine(targetDirectory, file.FileName);
+                string targetPath = targetPaths[index];
                 statuses.TryGetValue(file.ContentId, out CdnContentStatus? status);
                 ContentFileRecord? record = await RegisterFileAsync(
                     targetPath,
@@ -227,6 +261,83 @@ namespace SynthRiderzManager.Content
                 bytesPlanned,
                 bytesDownloaded);
         }
+
+        private ContentTarget ResolveContentTarget(
+            CdnContentFile file,
+            CdnContentStatus? status,
+            string targetDirectory,
+            int selectedFilesForContent)
+        {
+            string remotePath = Path.GetFullPath(Path.Combine(targetDirectory, file.FileName));
+            List<ContentFileRecord> sameContent = _files.db
+                .GetContentFilesCopy(file.ContentType, file.ContentId)
+                .Where(record => File.Exists(record.FilePath) &&
+                    FileUtils.IsPathInside(targetDirectory, record.FilePath))
+                .ToList();
+            ContentFileRecord? exact = sameContent.FirstOrDefault(record =>
+                string.Equals(record.FilePath, remotePath, StringComparison.OrdinalIgnoreCase));
+            if (exact != null)
+            {
+                return new ContentTarget(remotePath, false);
+            }
+
+            if (file.ETag is { Length: 32 } &&
+                file.ETag.All(Uri.IsHexDigit) &&
+                file.Size > 0)
+            {
+                List<ContentFileRecord> md5Matches = _files.db
+                    .GetContentFilesByHashCopy(file.ContentType, null, file.ETag, file.Size)
+                    .Where(record => record.ContentId == file.ContentId &&
+                        File.Exists(record.FilePath) &&
+                        FileUtils.IsPathInside(targetDirectory, record.FilePath))
+                    .ToList();
+                if (md5Matches.Count > 0)
+                {
+                    ContentFileRecord match = md5Matches
+                        .OrderByDescending(record => record.IsPrimary)
+                        .ThenBy(record => record.FirstSeenAtUtc)
+                        .First();
+                    return new ContentTarget(match.FilePath, match.Length != file.Size);
+                }
+            }
+
+            ContentItem? item = status?.Item;
+            if (item != null)
+            {
+                string identity = VoteIdentityKey.Create(
+                    DownloadPolicy.FormatContentKey(file.ContentType, file.ContentId),
+                    item.version,
+                    item.hash,
+                    item.updated_at);
+                List<ContentFileRecord> identityFiles = sameContent
+                    .Where(record => record.VoteIdentityId == identity)
+                    .ToList();
+                List<ContentFileRecord> lengthMatches = identityFiles
+                    .Where(record => record.Length == file.Size)
+                    .ToList();
+                if (lengthMatches.Count == 1)
+                {
+                    return new ContentTarget(lengthMatches[0].FilePath, false);
+                }
+                if (selectedFilesForContent == 1 &&
+                    lengthMatches.Count == 0 &&
+                    identityFiles.Count == 1)
+                {
+                    return new ContentTarget(identityFiles[0].FilePath, true);
+                }
+            }
+
+            if (selectedFilesForContent == 1 && sameContent.Count == 1)
+            {
+                return new ContentTarget(
+                    sameContent[0].FilePath,
+                    item != null || sameContent[0].Length != file.Size);
+            }
+
+            return new ContentTarget(remotePath, false);
+        }
+
+        private readonly record struct ContentTarget(string Path, bool Overwrite);
 
         private async Task<bool> VerifyEtagWithCacheAsync(
             string path,

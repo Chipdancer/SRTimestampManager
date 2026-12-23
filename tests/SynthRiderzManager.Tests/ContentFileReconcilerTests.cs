@@ -1,0 +1,155 @@
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using SynthRiderzManager.Core;
+using SynthRiderzManager.Core.Models;
+using Xunit;
+
+namespace SynthRiderzManager.Tests
+{
+    [Collection("FileUtils")]
+    public sealed class ContentFileReconcilerTests : IDisposable
+    {
+        private readonly string _directory;
+        private readonly string _contentRoot;
+        private readonly string _stages;
+        private readonly string _originalContentDirectory = FileUtils.OverrideSynthCustomContentDir;
+        private readonly TestLogger _logger = new();
+
+        public ContentFileReconcilerTests()
+        {
+            _directory = Path.Combine(
+                Path.GetTempPath(),
+                "srtimestamp-reconcile-" + Guid.NewGuid().ToString("N"));
+            _contentRoot = Path.Combine(_directory, "SynthRidersUC");
+            _stages = Path.Combine(_contentRoot, "CustomStages");
+            Directory.CreateDirectory(_stages);
+            FileUtils.OverrideSynthCustomContentDir = _contentRoot;
+        }
+
+        public void Dispose()
+        {
+            FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_MovesRecordToRenamedFile()
+        {
+            string oldPath = Path.Combine(_stages, "old.stage");
+            string newPath = Path.Combine(_stages, "renamed.stage");
+            await File.WriteAllTextAsync(newPath, "stage payload");
+            (string sha256, string md5) = await HashAsync(newPath);
+            long length = new FileInfo(newPath).Length;
+            DateTime firstSeen = new(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            var database = new LocalDatabase(_logger);
+            Assert.True(database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = oldPath,
+                Sha256 = sha256,
+                Md5 = md5,
+                Length = length,
+                LastWriteTimeUtcTicks = 0,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = firstSeen,
+                LastSeenAtUtc = firstSeen,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                    DesiredTimestampSource = TimestampSources.SitePublishedAt,
+                    State = TimestampStates.Applied,
+                },
+            }));
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Renamed);
+            Assert.Equal(1, result.Matched);
+            Assert.Equal(0, result.Unmanaged);
+            Assert.Equal(0, result.Duplicates);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 9));
+            Assert.Equal(newPath, record.FilePath);
+            Assert.Equal(firstSeen, record.FirstSeenAtUtc);
+            Assert.True(record.IsPrimary);
+            Assert.Equal(TimestampStates.Applied, record.Timestamp?.State);
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_ReportsDuplicateHashAndKeepsTheExistingRecord()
+        {
+            string primaryPath = Path.Combine(_stages, "primary.stage");
+            string duplicatePath = Path.Combine(_stages, "duplicate.stage");
+            await File.WriteAllTextAsync(primaryPath, "stage payload");
+            await File.WriteAllTextAsync(duplicatePath, "stage payload");
+            (string sha256, string md5) = await HashAsync(primaryPath);
+            long length = new FileInfo(primaryPath).Length;
+            var database = new LocalDatabase(_logger);
+            Assert.True(database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 12),
+                ContentType = ContentType.Stage,
+                ContentId = 12,
+                FilePath = primaryPath,
+                Sha256 = sha256,
+                Md5 = md5,
+                Length = length,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            }));
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(0, result.Renamed);
+            Assert.Equal(1, result.Duplicates);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 12));
+            Assert.Equal(primaryPath, record.FilePath);
+            Assert.True(File.Exists(duplicatePath));
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_LeavesUnmatchedFilesUnmanaged()
+        {
+            string path = Path.Combine(_stages, "unmanaged.stage");
+            await File.WriteAllTextAsync(path, "unmanaged payload");
+            var database = new LocalDatabase(_logger);
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Unmanaged);
+            Assert.Empty(database.GetAllContentFilesCopy());
+            Assert.True(File.Exists(path));
+        }
+
+        private static async Task<(string Sha256, string Md5)> HashAsync(string path)
+        {
+            (string? sha256, string? md5) = await FileUtils.ComputeFileHashesAsync(path);
+            return (sha256!, md5!);
+        }
+    }
+}

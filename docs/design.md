@@ -83,6 +83,7 @@ live in `docs/testing.md`.
 | D69 | SynthDB metadata edits can be reviewed and promoted to local API-cache overrides per file | Fixed |
 | D70 | CLI argument errors name the offending flags, expected values, and conflict reasons | Fixed |
 | D71 | Console colors are semantic, and bulk row lists alternate base and dark shades | Fixed |
+| D72 | Non-map content identity is hash-first, so renames keep their record and avoid duplicate downloads | Fixed |
 
 ## Implementation status
 
@@ -169,6 +170,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D69 | SynthDB metadata review and per-file overrides | Implemented | `CustomFileManager.FindSynthDbMetadataChanges`, `srm override --detect`, `SynthDbMetadataReviewTests`, `CliFunctionalTests` |
 | D70 | Named CLI argument diagnostics | Implemented | `CliArgumentErrors`, `CdnCommandOptions`, `CliArgumentTests`, `CliFunctionalTests`; named unknown, missing-value, invalid-value, repeated, unexpected, and incompatible flags accumulate in one run |
 | D71 | Semantic console palette and alternating row shades | Implemented | `ConsoleOutput`, `RowColorAlternator`, `ConsoleOutputTests`; bulk rows alternate base/dark shades without changing text or redirected output |
+| D72 | Hash-first content identity and rename preservation | Implemented | `LocalDatabase` hash index, `ContentFileReconciler`, `ContentDownloadManager`, `CdnContentInstaller`, `CustomFileManager.FilterOutExistingMaps`, `ContentFileReconcilerTests`, `ContentDownloadManagerTests`, `CdnContentInstallerTests`, `FileManagerUnitTests`; renames keep records and filenames, unknown files stay unmanaged, duplicates are reported, and a renamed map is not downloaded again |
 
 ## 1. Product and CLI
 
@@ -1150,6 +1152,38 @@ the alternator, and redirected output is unaffected because color is not written
 one-line lists such as archive cleanup, availability reports, local-file reports, CDN
 missing-file lists, and metadata reviews use it; headings, summaries, errors, progress
 lines, and help text do not.
+
+### D72 — Hash-first non-map content identity
+
+`ContentFileRecord` keeps `ContentKey` as the site identity and `FilePath` as the current
+local location. `LocalDatabase` indexes records by SHA-256 and by MD5 plus length, scoped to
+`ContentType`; SHA-256 wins, and MD5 plus length is the fallback for older records. The index
+is rebuilt when the library loads and maintained by `RecordContentFile`,
+`UpdateContentFileFingerprint`, and `MoveContentFilePath`.
+
+`ContentFileReconciler` scans `CustomStages`, `CustomAvatars`, and `CustomPlaylists` for the
+managed extensions. A file with no record is hashed only when no record exists at that path
+or the recorded length and modification time no longer match. A hash match moves the
+existing record to the new path while preserving `ContentKey`, `ContentId`, `FirstSeenAtUtc`,
+`IsPrimary`, and `Timestamp`. If the hash matches a record whose path still exists, the new
+file is a duplicate and stays unmanaged. Files with no hash match also stay unmanaged. The
+reconciler never deletes, renames, or creates records for user files.
+
+Before a download, `ContentDownloadManager` checks the current `VoteIdentityId` first and
+reuses a matching existing file. If only an older primary record exists for the content key,
+that record's path is the replacement target, so a content update keeps the user's filename.
+`CdnContentInstaller` uses the same rule for non-map CDN files, adding ETag/MD5 plus length
+matching for stage platform variants. A replacement forces the CDN downloader to overwrite
+the targeted path instead of skipping a same-size file.
+
+Maps are already hash-first. `FilterOutExistingMaps` downloads a candidate only when no
+active local map with the API hash has an existing file. A different filename is no longer a
+download trigger, so a renamed map is not downloaded again. `TryAddMap` still replaces the old
+path when the hash and ID match, and `TracksCache` continues to match `leaderboard_hash`
+first.
+
+`StagesCache.file_name` is not rewritten on a rename without explicit approval. The
+reconciler reports the likely stale row and leaves it unchanged.
 
 ### D33 — Storage capability belongs to the root
 

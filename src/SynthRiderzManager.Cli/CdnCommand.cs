@@ -458,13 +458,17 @@ internal static class CdnCommand
             else if (result.Success)
             {
                 ConsoleOutput.WriteSuccess($"CDN {contentType.ToString().ToLowerInvariant()} install complete: " +
-                    $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, {NumberFormatter.FormatCount(result.Skipped)} skipped.");
+                    $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(result.Reused)} reused, " +
+                    $"{NumberFormatter.FormatCount(result.Skipped)} skipped.");
             }
             else
             {
                 ConsoleOutput.WriteErrorLine(
                     $"CDN {contentType.ToString().ToLowerInvariant()} install incomplete: " +
-                    $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, {NumberFormatter.FormatCount(result.Skipped)} skipped, " +
+                    $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(result.Reused)} reused, " +
+                    $"{NumberFormatter.FormatCount(result.Skipped)} skipped, " +
                     $"{NumberFormatter.FormatCount(result.Failed)} failed. Review the errors above.");
             }
 

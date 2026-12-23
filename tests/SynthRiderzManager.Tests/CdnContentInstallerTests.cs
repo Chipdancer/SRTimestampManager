@@ -100,6 +100,83 @@ namespace SynthRiderzManager.Tests
             });
         }
 
+        [Fact]
+        public async Task InstallAsync_ReusesRenamedStageVariant()
+        {
+            const string pc = "pc stage";
+            const string quest = "quest stage";
+            string pcKey = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
+            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagequest";
+            string renamedPc = Path.Combine(_customStages, "my-pc-stage.stage");
+            await File.WriteAllTextAsync(renamedPc, pc);
+            (string? sha256, string? md5) =
+                await FileUtils.ComputeFileHashesAsync(renamedPc);
+            var info = new FileInfo(renamedPc);
+            var files = new CustomFileManager(_logger);
+            var statusItem = new StageItem
+            {
+                id = 174,
+                name = "Rainbow Road",
+                published = true,
+                version = 1,
+                hash = "stage-hash",
+                updated_at = "2024-01-01T00:00:00Z",
+            };
+            files.db.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 174),
+                VoteIdentityId = VoteIdentityKey.Create(
+                    DownloadPolicy.FormatContentKey(ContentType.Stage, 174),
+                    statusItem.version,
+                    statusItem.hash,
+                    statusItem.updated_at),
+                FileRole = "stage",
+                ContentType = ContentType.Stage,
+                ContentId = 174,
+                FilePath = renamedPc,
+                Sha256 = sha256 ?? "",
+                Md5 = md5 ?? "",
+                Length = info.Length,
+                LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                (pcKey, Encoding.UTF8.GetByteCount(pc)),
+                (questKey, Encoding.UTF8.GetByteCount(quest))));
+            server.Enqueue(200, quest);
+            var installer = new CdnContentInstaller(
+                new CdnCatalog(server.BaseUrl),
+                new FakeStatusProvider(new Dictionary<int, CdnContentStatus>
+                {
+                    [174] = new CdnContentStatus(174, CdnPublication.Published, statusItem),
+                }),
+                files,
+                _logger);
+
+            CdnContentInstallResult result = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    _customStages,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Downloaded);
+            Assert.Equal(1, result.Skipped);
+            Assert.Equal(pc, await File.ReadAllTextAsync(renamedPc));
+            Assert.False(File.Exists(Path.Combine(_customStages, Path.GetFileName(pcKey))));
+            Assert.Equal(quest, await File.ReadAllTextAsync(
+                Path.Combine(_customStages, Path.GetFileName(questKey))));
+            ContentFileRecord pcRecord = Assert.Single(
+                files.db.GetContentFilesCopy(ContentType.Stage, 174),
+                record => record.FilePath == renamedPc);
+            Assert.Equal(sha256, pcRecord.Sha256);
+        }
+
         private static string ListingXml(params (string Key, long Size)[] files)
         {
             var builder = new StringBuilder();

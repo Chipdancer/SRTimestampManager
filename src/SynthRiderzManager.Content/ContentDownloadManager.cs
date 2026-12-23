@@ -20,7 +20,8 @@ namespace SynthRiderzManager.Content
         int Skipped,
         int Planned,
         int PolicySkipped,
-        int Refreshed = 0);
+        int Refreshed = 0,
+        int Reused = 0);
 
     /// <summary>
     /// Downloads stages, avatars, and playlists from their bare-array API collections.
@@ -28,14 +29,6 @@ namespace SynthRiderzManager.Content
     /// </summary>
     public sealed class ContentDownloadManager
     {
-        private static readonly IReadOnlyDictionary<ContentType, string[]> AllowedExtensions =
-            new Dictionary<ContentType, string[]>
-            {
-                [ContentType.Stage] = new[] { ".stage", ".stagequest", ".spinstagequest", ".stagedroid" },
-                [ContentType.Avatar] = new[] { ".vrm", ".avatar", ".avtr" },
-                [ContentType.Playlist] = new[] { ".playlist" },
-            };
-
         private static readonly char[] InvalidFileNameChars = "<>:\"/\\|?*".ToCharArray();
 
         private readonly ContentApiSource _contentApiSource;
@@ -128,12 +121,31 @@ namespace SynthRiderzManager.Content
             if (!dryRun)
             {
                 Directory.CreateDirectory(targetDirectory);
+                if (_database != null)
+                {
+                    ContentFileReconcileResult reconciliation =
+                        await ContentFileReconciler.ReconcileAsync(
+                            _database,
+                            type,
+                            targetDirectory,
+                            _logger,
+                            cancellationToken);
+                    if (reconciliation.Renamed > 0 ||
+                        reconciliation.Unmanaged > 0 ||
+                        reconciliation.Duplicates > 0)
+                    {
+                        _logger.DebugLog(
+                            $"Content reconciliation: {reconciliation.Renamed} renamed, " +
+                            $"{reconciliation.Unmanaged} unmanaged, {reconciliation.Duplicates} duplicate.");
+                    }
+                }
             }
 
             int downloaded = 0;
             int failed = 0;
             int planned = 0;
             int policySkipped = 0;
+            int reused = 0;
             var contentRecords = new List<ContentFileRecord>();
             foreach (ContentItem item in eligible)
             {
@@ -187,6 +199,18 @@ namespace SynthRiderzManager.Content
                     continue;
                 }
 
+                InstalledContentResolution installed = ResolveInstalledContent(
+                    type,
+                    item,
+                    targetDirectory);
+                if (installed.ReusePath != null)
+                {
+                    _logger.DebugLog(
+                        $"Reusing existing {type} {item.id} at {installed.ReusePath}");
+                    reused++;
+                    continue;
+                }
+
                 if (dryRun)
                 {
                     _logger.DebugLog($"Dry run: would download {type} {item.id} to {targetDirectory}");
@@ -223,7 +247,8 @@ namespace SynthRiderzManager.Content
                         continue;
                     }
 
-                    string finalPath = Path.GetFullPath(Path.Combine(targetDirectory, fileName));
+                    string finalPath = installed.ReplacementPath ??
+                        Path.GetFullPath(Path.Combine(targetDirectory, fileName));
                     if (!FileUtils.IsPathInside(targetDirectory, finalPath))
                     {
                         _logger.ErrorLog($"Refusing {type} download outside {targetDirectory}: {fileName}");
@@ -345,7 +370,8 @@ namespace SynthRiderzManager.Content
                 skipped,
                 planned,
                 policySkipped,
-                refreshed);
+                refreshed,
+                reused);
         }
 
         private int RefreshInstalledContentTimestamps(
@@ -405,6 +431,58 @@ namespace SynthRiderzManager.Content
             return refreshed;
         }
 
+        private InstalledContentResolution ResolveInstalledContent(
+            ContentType type,
+            ContentItem item,
+            string targetDirectory)
+        {
+            if (_database == null)
+            {
+                return default;
+            }
+
+            string contentKey = DownloadPolicy.FormatContentKey(type, item.id);
+            string identity = VoteIdentityKey.Create(
+                contentKey,
+                item.version,
+                item.hash,
+                item.updated_at);
+            List<ContentFileRecord> identityFiles = _database
+                .GetContentFilesForVoteIdentity(identity)
+                .Where(file => file.ContentType == type && file.ContentId == item.id)
+                .Where(file => File.Exists(file.FilePath) &&
+                    FileUtils.IsPathInside(targetDirectory, file.FilePath))
+                .OrderByDescending(file => file.IsPrimary)
+                .ThenBy(file => file.FirstSeenAtUtc)
+                .ToList();
+            if (identityFiles.Count > 0)
+            {
+                return new InstalledContentResolution(identityFiles[0].FilePath, null);
+            }
+
+            ContentFileRecord? primary = _database.GetPrimaryContentFile(type, item.id);
+            if (primary != null &&
+                File.Exists(primary.FilePath) &&
+                FileUtils.IsPathInside(targetDirectory, primary.FilePath))
+            {
+                return new InstalledContentResolution(null, primary.FilePath);
+            }
+
+            ContentFileRecord? existing = _database.GetContentFilesCopy(type, item.id)
+                .Where(file => File.Exists(file.FilePath) &&
+                    FileUtils.IsPathInside(targetDirectory, file.FilePath))
+                .OrderByDescending(file => file.IsPrimary)
+                .ThenBy(file => file.FirstSeenAtUtc)
+                .FirstOrDefault();
+            return existing != null
+                ? new InstalledContentResolution(null, existing.FilePath)
+                : default;
+        }
+
+        private readonly record struct InstalledContentResolution(
+            string? ReusePath,
+            string? ReplacementPath);
+
         public static string GetTargetDirectory(ContentType type) => type switch
         {
             ContentType.Stage => FileUtils.CustomStagesPath,
@@ -421,13 +499,8 @@ namespace SynthRiderzManager.Content
             }
 
             string? safeName = CleanFileName(fileName);
-            return safeName != null && IsAllowedExtension(type, safeName) ? safeName : null;
+            return safeName != null && ContentFileExtensions.IsAllowed(type, safeName) ? safeName : null;
         }
-
-        private static bool IsAllowedExtension(ContentType type, string fileName) =>
-            AllowedExtensions.TryGetValue(type, out string[]? extensions) &&
-            extensions.Any(extension =>
-                fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
 
         private static string DefaultExtension(ContentType type) => type switch
         {

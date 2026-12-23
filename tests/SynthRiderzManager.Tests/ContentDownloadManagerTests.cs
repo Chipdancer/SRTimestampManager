@@ -478,6 +478,127 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None));
         }
 
+        [Fact]
+        public async Task DownloadAsync_ReusesRenamedFileWithMatchingVoteIdentity()
+        {
+            Directory.CreateDirectory(FileUtils.CustomStagesPath);
+            string renamedPath = Path.Combine(FileUtils.CustomStagesPath, "my-stage.stage");
+            await File.WriteAllTextAsync(renamedPath, "stage payload");
+            (string? sha256, string? md5) =
+                await FileUtils.ComputeFileHashesAsync(renamedPath);
+            var info = new FileInfo(renamedPath);
+            var database = new LocalDatabase(_logger);
+            string identity = VoteIdentityKey.Create(
+                DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                2,
+                "stage-hash",
+                "2024-01-01T00:00:00Z");
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                VoteIdentityId = identity,
+                FileRole = "stage",
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = renamedPath,
+                Sha256 = sha256 ?? "",
+                Md5 = md5 ?? "",
+                Length = info.Length,
+                LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"version":2,"hash":"stage-hash","updated_at":"2024-01-01T00:00:00Z","published":true,"filename_original":"stage-nine.stage","download_url":"/api/models/stages/9/download"}]
+                """);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Reused);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, server.RequestCount);
+            Assert.True(File.Exists(renamedPath));
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "stage-nine.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_ReplacesOlderVersionAtRenamedPath()
+        {
+            Directory.CreateDirectory(FileUtils.CustomStagesPath);
+            string renamedPath = Path.Combine(FileUtils.CustomStagesPath, "my-stage.stage");
+            await File.WriteAllTextAsync(renamedPath, "old payload");
+            (string? oldSha256, string? oldMd5) =
+                await FileUtils.ComputeFileHashesAsync(renamedPath);
+            var oldInfo = new FileInfo(renamedPath);
+            var database = new LocalDatabase(_logger);
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                VoteIdentityId = VoteIdentityKey.Create(
+                    DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                    1,
+                    "old-hash",
+                    "2023-01-01T00:00:00Z"),
+                FileRole = "stage",
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = renamedPath,
+                Sha256 = oldSha256 ?? "",
+                Md5 = oldMd5 ?? "",
+                Length = oldInfo.Length,
+                LastWriteTimeUtcTicks = oldInfo.LastWriteTimeUtc.Ticks,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"version":2,"hash":"new-hash","updated_at":"2024-01-01T00:00:00Z","published":true,"filename_original":"stage-nine.stage","download_url":"/api/models/stages/9/download"}]
+                """);
+            server.Enqueue(200, "new payload");
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(0, result.Reused);
+            Assert.Equal(1, result.Downloaded);
+            Assert.Equal("new payload", await File.ReadAllTextAsync(renamedPath));
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "stage-nine.stage")));
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 9));
+            Assert.Equal(renamedPath, record.FilePath);
+            Assert.Equal(
+                VoteIdentityKey.Create(
+                    DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                    2,
+                    "new-hash",
+                    "2024-01-01T00:00:00Z"),
+                record.VoteIdentityId);
+        }
+
         [Theory]
         [InlineData(ContentType.Stage, "../escape.stage", "escape.stage")]
         [InlineData(ContentType.Stage, "folder\\map.stage", "map.stage")]

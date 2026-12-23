@@ -41,6 +41,14 @@ namespace SynthRiderzManager.Core
         private List<ContentFileRecord> contentFiles = new();
 
         [JsonIgnore]
+        private readonly Dictionary<string, List<ContentFileRecord>> contentFilesBySha256 =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        [JsonIgnore]
+        private readonly Dictionary<(ContentType Type, string Md5, long Length), List<ContentFileRecord>>
+            contentFilesByMd5Length = new();
+
+        [JsonIgnore]
         private List<MapVersionRecord> mapVersions = new();
 
         [JsonIgnore]
@@ -130,6 +138,194 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public ContentFileRecord? GetContentFileByPath(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return null;
+            }
+
+            lock (_sync)
+            {
+                return contentFiles.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        public ContentFileRecord? GetPrimaryContentFile(ContentType type, int contentId)
+        {
+            string contentKey = DownloadPolicy.FormatContentKey(type, contentId);
+            lock (_sync)
+            {
+                List<ContentFileRecord> files = contentFiles
+                    .Where(file => file.ContentKey == contentKey)
+                    .ToList();
+                return files.FirstOrDefault(file => file.IsPrimary) ??
+                       files.FirstOrDefault();
+            }
+        }
+
+        /// <summary>
+        /// Returns records with the same file hash, scoped to the content type. SHA-256
+        /// matches win; MD5 plus length is the fallback for older records.
+        /// </summary>
+        public List<ContentFileRecord> GetContentFilesByHashCopy(
+            ContentType type,
+            string? sha256,
+            string? md5,
+            long length)
+        {
+            lock (_sync)
+            {
+                if (!string.IsNullOrWhiteSpace(sha256) &&
+                    contentFilesBySha256.TryGetValue(sha256, out List<ContentFileRecord>? bySha))
+                {
+                    List<ContentFileRecord> matches = bySha
+                        .Where(file => file.ContentType == type)
+                        .ToList();
+                    if (matches.Count > 0)
+                    {
+                        return matches;
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(md5) &&
+                    contentFilesByMd5Length.TryGetValue(
+                        (type, md5, length),
+                        out List<ContentFileRecord>? byMd5))
+                {
+                    return new List<ContentFileRecord>(byMd5);
+                }
+
+                return new List<ContentFileRecord>();
+            }
+        }
+
+        public ContentFileRecord? FindContentFileByHash(
+            ContentType type,
+            string? sha256,
+            string? md5,
+            long length,
+            string? currentPath = null,
+            bool requireMissingPath = false)
+        {
+            List<ContentFileRecord> candidates = GetContentFilesByHashCopy(type, sha256, md5, length);
+            if (candidates.Count == 0)
+            {
+                return null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(currentPath))
+            {
+                ContentFileRecord? exact = candidates.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, currentPath, StringComparison.OrdinalIgnoreCase));
+                if (exact != null)
+                {
+                    return exact;
+                }
+            }
+
+            if (requireMissingPath)
+            {
+                candidates = candidates.Where(file => !File.Exists(file.FilePath)).ToList();
+            }
+
+            return candidates
+                .OrderByDescending(file => file.IsPrimary)
+                .ThenBy(file => file.FirstSeenAtUtc)
+                .ThenBy(file => file.FilePath, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+        }
+
+        /// <summary>
+        /// Updates a record whose file content changed at the same path. Content identity and
+        /// first-seen metadata are preserved.
+        /// </summary>
+        public bool UpdateContentFileFingerprint(
+            string filePath,
+            string sha256,
+            string md5,
+            long length,
+            long lastWriteTimeUtcTicks,
+            DateTime lastSeenAtUtc)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                ContentFileRecord? existing = contentFiles.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    return false;
+                }
+
+                bool changed =
+                    existing.Sha256 != sha256 ||
+                    existing.Md5 != md5 ||
+                    existing.Length != length ||
+                    existing.LastWriteTimeUtcTicks != lastWriteTimeUtcTicks;
+                RemoveContentFileFromIndex(existing);
+                existing.Sha256 = sha256;
+                existing.Md5 = md5;
+                existing.Length = length;
+                existing.LastWriteTimeUtcTicks = lastWriteTimeUtcTicks;
+                existing.LastSeenAtUtc = DateTime.SpecifyKind(lastSeenAtUtc, DateTimeKind.Utc);
+                AddContentFileToIndex(existing);
+                if (changed)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
+        }
+
+        /// <summary>
+        /// Moves a record to a new local path while preserving its site identity, content key,
+        /// primary flag, timestamp state, and first-seen time.
+        /// </summary>
+        public bool MoveContentFilePath(
+            string oldPath,
+            string newPath,
+            long length,
+            long lastWriteTimeUtcTicks,
+            DateTime lastSeenAtUtc)
+        {
+            if (string.IsNullOrWhiteSpace(oldPath) || string.IsNullOrWhiteSpace(newPath))
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                ContentFileRecord? existing = contentFiles.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, oldPath, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    return false;
+                }
+
+                bool changed =
+                    !string.Equals(existing.FilePath, newPath, StringComparison.OrdinalIgnoreCase) ||
+                    existing.Length != length ||
+                    existing.LastWriteTimeUtcTicks != lastWriteTimeUtcTicks;
+                RemoveContentFileFromIndex(existing);
+                existing.FilePath = newPath;
+                existing.Length = length;
+                existing.LastWriteTimeUtcTicks = lastWriteTimeUtcTicks;
+                existing.LastSeenAtUtc = DateTime.SpecifyKind(lastSeenAtUtc, DateTimeKind.Utc);
+                AddContentFileToIndex(existing);
+                if (changed)
+                {
+                    MarkDirty();
+                }
+                return changed;
+            }
+        }
+
         public bool RecordContentFile(ContentFileRecord record)
         {
             if (string.IsNullOrWhiteSpace(record.ContentKey) ||
@@ -149,6 +345,7 @@ namespace SynthRiderzManager.Core
                 if (existing == null)
                 {
                     contentFiles.Add(record);
+                    AddContentFileToIndex(record);
                     MarkDirty();
                     return true;
                 }
@@ -163,6 +360,7 @@ namespace SynthRiderzManager.Core
                     existing.IsPrimary != record.IsPrimary ||
                     existing.VoteIdentityId != record.VoteIdentityId ||
                     existing.FileRole != record.FileRole;
+                RemoveContentFileFromIndex(existing);
                 existing.Sha256 = record.Sha256;
                 existing.Md5 = record.Md5;
                 existing.Length = record.Length;
@@ -173,6 +371,7 @@ namespace SynthRiderzManager.Core
                 existing.FileRole = record.FileRole;
                 existing.LastSeenAtUtc = record.LastSeenAtUtc;
                 existing.Timestamp = record.Timestamp;
+                AddContentFileToIndex(existing);
                 bool timestampChanged = timestampBefore != JsonConvert.SerializeObject(existing.Timestamp);
                 if (changed || timestampChanged)
                 {
@@ -1104,6 +1303,68 @@ namespace SynthRiderzManager.Core
                     localMapIdLookup.Add(mapMeta.id, mapsById);
                 }
                 mapsById.Add(mapMeta);
+            }
+
+            RebuildContentFileIndexes();
+        }
+
+        private void RebuildContentFileIndexes()
+        {
+            contentFilesBySha256.Clear();
+            contentFilesByMd5Length.Clear();
+            foreach (ContentFileRecord file in contentFiles)
+            {
+                AddContentFileToIndex(file);
+            }
+        }
+
+        private void AddContentFileToIndex(ContentFileRecord file)
+        {
+            if (!string.IsNullOrWhiteSpace(file.Sha256))
+            {
+                if (!contentFilesBySha256.TryGetValue(file.Sha256, out List<ContentFileRecord>? bySha))
+                {
+                    bySha = new List<ContentFileRecord>();
+                    contentFilesBySha256[file.Sha256] = bySha;
+                }
+                bySha.Add(file);
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.Md5))
+            {
+                var key = (file.ContentType, file.Md5, file.Length);
+                if (!contentFilesByMd5Length.TryGetValue(key, out List<ContentFileRecord>? byMd5))
+                {
+                    byMd5 = new List<ContentFileRecord>();
+                    contentFilesByMd5Length[key] = byMd5;
+                }
+                byMd5.Add(file);
+            }
+        }
+
+        private void RemoveContentFileFromIndex(ContentFileRecord file)
+        {
+            if (!string.IsNullOrWhiteSpace(file.Sha256) &&
+                contentFilesBySha256.TryGetValue(file.Sha256, out List<ContentFileRecord>? bySha))
+            {
+                bySha.Remove(file);
+                if (bySha.Count == 0)
+                {
+                    contentFilesBySha256.Remove(file.Sha256);
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.Md5))
+            {
+                var key = (file.ContentType, file.Md5, file.Length);
+                if (contentFilesByMd5Length.TryGetValue(key, out List<ContentFileRecord>? byMd5))
+                {
+                    byMd5.Remove(file);
+                    if (byMd5.Count == 0)
+                    {
+                        contentFilesByMd5Length.Remove(key);
+                    }
+                }
             }
         }
 

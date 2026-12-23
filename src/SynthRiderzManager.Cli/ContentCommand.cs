@@ -207,16 +207,16 @@ internal static class ContentCommand
             {
                 ConsoleOutput.WriteLogLine(
                     $"Dry run: {Pluralize.Count(result.Found, $"{ContentTypeName(contentType)} item")}; " +
-                    $"{result.Planned} would be downloaded; {result.Skipped} unpublished skipped; " +
-                    $"{result.PolicySkipped} policy skipped.");
+                    $"{result.Planned} would be downloaded; {result.Reused} reused; " +
+                    $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped.");
             }
             else
             {
                 ConsoleOutput.WriteLogLine(
                     $"Downloaded {result.Downloaded} of {result.Found} " +
                     $"{Pluralize.Word(result.Found, $"{ContentTypeName(contentType)} item")}; " +
-                    $"{result.Failed} failed; {result.Skipped} unpublished skipped; " +
-                    $"{result.PolicySkipped} policy skipped; " +
+                    $"{result.Reused} reused; {result.Failed} failed; " +
+                    $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped; " +
                     $"{Pluralize.Count(result.Refreshed, "timestamp")} refreshed.");
             }
             if (!result.Success)

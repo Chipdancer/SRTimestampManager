@@ -472,8 +472,10 @@ namespace SynthRiderzManager.Core
                         Path.GetFileName(existingMap.FilePath),
                         mapItem.filename,
                         StringComparison.OrdinalIgnoreCase));
+                bool hasInstalledHashFile = db.GetFromHashAll(mapItem.hash)
+                    .Any(existingMap => !existingMap.IsArchived && File.Exists(existingMap.FilePath));
 
-                if (matchingHashMap == null || hasFilenameMismatch)
+                if (!hasInstalledHashFile)
                 {
                     string? expectedFileName = string.IsNullOrWhiteSpace(mapItem.filename)
                         ? null
@@ -487,8 +489,12 @@ namespace SynthRiderzManager.Core
                         "; ",
                         new[]
                         {
-                            matchingHashMap == null ? "API hash is not in the local hash index" : null,
-                            hasFilenameMismatch ? "an installed version has a different filename" : null
+                            matchingHashMap == null
+                                ? "API hash is not in the local hash index"
+                                : "the matching API hash file is missing or archived",
+                            hasFilenameMismatch
+                                ? "an installed version has a different filename, but the hash is authoritative"
+                                : null
                         }.Where(reason => reason != null));
                     string installedVersions = existingMaps.Count == 0
                         ? "none"

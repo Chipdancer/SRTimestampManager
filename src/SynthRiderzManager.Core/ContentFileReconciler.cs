@@ -1,0 +1,202 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using SynthRiderzManager.Core.Models;
+
+namespace SynthRiderzManager.Core
+{
+    public sealed record ContentFileRename(
+        ContentType ContentType,
+        int ContentId,
+        string OldPath,
+        string NewPath);
+
+    public sealed record ContentFileReconcileResult(
+        int Scanned,
+        int Matched,
+        int Renamed,
+        int Updated,
+        int Unmanaged,
+        int Duplicates,
+        IReadOnlyList<ContentFileRename> Renames);
+
+    /// <summary>
+    /// Matches managed content files by hash so a user rename keeps the existing record.
+    /// Files that do not match a record stay unmanaged; this never deletes or renames them.
+    /// </summary>
+    public static class ContentFileReconciler
+    {
+        public static async Task<ContentFileReconcileResult> ReconcileAsync(
+            LocalDatabase database,
+            ContentType contentType,
+            string directory,
+            ILogHandler logger,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Directory.Exists(directory))
+            {
+                return new ContentFileReconcileResult(0, 0, 0, 0, 0, 0, Array.Empty<ContentFileRename>());
+            }
+
+            int scanned = 0;
+            int matched = 0;
+            int renamed = 0;
+            int updated = 0;
+            int unmanaged = 0;
+            int duplicates = 0;
+            var renames = new List<ContentFileRename>();
+            string fullDirectory = Path.GetFullPath(directory);
+
+            IEnumerable<string> paths;
+            try
+            {
+                paths = Directory.EnumerateFiles(
+                    fullDirectory,
+                    "*",
+                    SearchOption.AllDirectories);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to scan {fullDirectory}: {e.Message}");
+                return new ContentFileReconcileResult(0, 0, 0, 0, 0, 0, Array.Empty<ContentFileRename>());
+            }
+
+            foreach (string path in paths)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ContentFileExtensions.IsAllowed(contentType, Path.GetFileName(path)))
+                {
+                    continue;
+                }
+
+                string fullPath = Path.GetFullPath(path);
+                if (!FileUtils.IsPathInside(fullDirectory, fullPath))
+                {
+                    continue;
+                }
+
+                scanned++;
+                FileInfo info;
+                try
+                {
+                    info = new FileInfo(fullPath);
+                }
+                catch (Exception e)
+                {
+                    logger.DebugLog($"Skipping unreadable {contentType.ToString().ToLowerInvariant()} file {fullPath}: {e.Message}");
+                    continue;
+                }
+
+                DateTime seenAtUtc = DateTime.UtcNow;
+                ContentFileRecord? record = database.GetContentFileByPath(fullPath);
+                if (record != null)
+                {
+                    bool fingerprintMatches =
+                        !string.IsNullOrWhiteSpace(record.Sha256) &&
+                        record.Length == info.Length &&
+                        record.LastWriteTimeUtcTicks == info.LastWriteTimeUtc.Ticks;
+                    if (!fingerprintMatches)
+                    {
+                        (string? sha256, string? md5) =
+                            await FileUtils.ComputeFileHashesAsync(fullPath, cancellationToken);
+                        if (string.IsNullOrWhiteSpace(sha256) || string.IsNullOrWhiteSpace(md5))
+                        {
+                            logger.ErrorLog($"Failed to hash {fullPath}; leaving the record unchanged.");
+                            continue;
+                        }
+
+                        database.UpdateContentFileFingerprint(
+                            fullPath,
+                            sha256,
+                            md5,
+                            info.Length,
+                            info.LastWriteTimeUtc.Ticks,
+                            seenAtUtc);
+                        updated++;
+                    }
+                    else
+                    {
+                        database.MoveContentFilePath(
+                            fullPath,
+                            fullPath,
+                            info.Length,
+                            info.LastWriteTimeUtc.Ticks,
+                            seenAtUtc);
+                    }
+
+                    matched++;
+                    continue;
+                }
+
+                (string? sha256, string? md5) hashes =
+                    await FileUtils.ComputeFileHashesAsync(fullPath, cancellationToken);
+                if (string.IsNullOrWhiteSpace(hashes.sha256) || string.IsNullOrWhiteSpace(hashes.md5))
+                {
+                    logger.ErrorLog($"Failed to hash {fullPath}; leaving the file unmanaged.");
+                    unmanaged++;
+                    continue;
+                }
+
+                ContentFileRecord? match = database.FindContentFileByHash(
+                    contentType,
+                    hashes.sha256,
+                    hashes.md5,
+                    info.Length,
+                    currentPath: fullPath,
+                    requireMissingPath: true);
+                if (match != null)
+                {
+                    string oldPath = match.FilePath;
+                    database.MoveContentFilePath(
+                        oldPath,
+                        fullPath,
+                        info.Length,
+                        info.LastWriteTimeUtc.Ticks,
+                        seenAtUtc);
+                    matched++;
+                    renamed++;
+                    renames.Add(new ContentFileRename(contentType, match.ContentId, oldPath, fullPath));
+                    logger.DebugLog(
+                        $"Matched renamed {contentType.ToString().ToLowerInvariant()} {match.ContentId}: " +
+                        $"{Path.GetFileName(oldPath)} -> {Path.GetFileName(fullPath)}");
+                    if (contentType == ContentType.Stage && logger is IWarningLogHandler warnings)
+                    {
+                        warnings.WarningLog(
+                            $"StagesCache.file_name for stage {match.ContentId} may still reference " +
+                            $"{Path.GetFileName(oldPath)}; SRM left the row unchanged.");
+                    }
+                    continue;
+                }
+
+                if (database.GetContentFilesByHashCopy(
+                        contentType,
+                        hashes.sha256,
+                        hashes.md5,
+                        info.Length).Count > 0)
+                {
+                    duplicates++;
+                    logger.DebugLog(
+                        $"Duplicate {contentType.ToString().ToLowerInvariant()} file {fullPath} " +
+                        "matches an existing record; leaving it unmanaged.");
+                    continue;
+                }
+
+                unmanaged++;
+                logger.DebugLog(
+                    $"Unmanaged {contentType.ToString().ToLowerInvariant()} file {fullPath}; " +
+                    "no content record matches its hash.");
+            }
+
+            return new ContentFileReconcileResult(
+                scanned,
+                matched,
+                renamed,
+                updated,
+                unmanaged,
+                duplicates,
+                renames);
+        }
+    }
+}

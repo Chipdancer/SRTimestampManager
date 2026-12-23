@@ -415,6 +415,81 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task ContentFiles_HashLookupPrefersShaAndSurvivesReload()
+        {
+            var database = CreatePersistentDatabase();
+            string olderPath = MapPath("older.stage");
+            string primaryPath = MapPath("primary.stage");
+            DateTime olderSeen = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            DateTime newerSeen = new(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+            Assert.True(database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = olderPath,
+                Sha256 = "shared-sha",
+                Md5 = "older-md5",
+                Length = 10,
+                Status = "installed",
+                IsPrimary = false,
+                FirstSeenAtUtc = olderSeen,
+                LastSeenAtUtc = olderSeen,
+            }));
+            Assert.True(database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 10),
+                ContentType = ContentType.Stage,
+                ContentId = 10,
+                FilePath = primaryPath,
+                Sha256 = "shared-sha",
+                Md5 = "primary-md5",
+                Length = 10,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = newerSeen,
+                LastSeenAtUtc = newerSeen,
+            }));
+
+            Assert.Same(
+                database.GetPrimaryContentFile(ContentType.Stage, 10),
+                database.FindContentFileByHash(ContentType.Stage, "shared-sha", null, 0));
+            Assert.Equal(
+                olderPath,
+                database.FindContentFileByHash(ContentType.Stage, "missing", "older-md5", 10)?.FilePath);
+            Assert.True(await database.Save());
+
+            var loaded = CreatePersistentDatabase();
+            Assert.True(await loaded.LoadExisting());
+            Assert.Equal(
+                olderPath,
+                loaded.FindContentFileByHash(ContentType.Stage, "missing", "older-md5", 10)?.FilePath);
+
+            string movedPath = MapPath("moved.stage");
+            Assert.True(loaded.MoveContentFilePath(
+                olderPath,
+                movedPath,
+                12,
+                DateTime.UtcNow.Ticks,
+                DateTime.UtcNow));
+            Assert.Equal(
+                movedPath,
+                loaded.FindContentFileByHash(ContentType.Stage, "missing", "older-md5", 12)?.FilePath);
+
+            Assert.True(loaded.UpdateContentFileFingerprint(
+                movedPath,
+                "new-sha",
+                "new-md5",
+                12,
+                DateTime.UtcNow.Ticks,
+                DateTime.UtcNow));
+            Assert.Equal(
+                movedPath,
+                loaded.FindContentFileByHash(ContentType.Stage, "new-sha", null, 12)?.FilePath);
+            Assert.Empty(loaded.GetContentFilesByHashCopy(ContentType.Stage, "missing", "older-md5", 12));
+        }
+
+        [Fact]
         public async Task ContentTombstones_PersistAndClearExplicitly()
         {
             var database = CreatePersistentDatabase();
