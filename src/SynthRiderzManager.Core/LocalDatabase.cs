@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -1373,6 +1374,9 @@ namespace SynthRiderzManager.Core
         public async Task<bool> Save(bool force = false)
         {
             await _saveGate.WaitAsync();
+            bool reportedSaveStatus = false;
+            int reportedMapCount = 0;
+            Stopwatch? saveTimer = null;
             try
             {
                 bool writeSucceeded = true;
@@ -1383,8 +1387,9 @@ namespace SynthRiderzManager.Core
                     if (localDirty)
                     {
                         long dirtyVersion = _dirtyVersion;
-                        int mapCount = localMapMetadata.Count;
-                        ReportSaveStatus(mapCount);
+                        reportedMapCount = localMapMetadata.Count;
+                        reportedSaveStatus = ReportSaveStatus(reportedMapCount);
+                        saveTimer = Stopwatch.StartNew();
                         writeSucceeded = SqliteDatabaseStore.WriteLibrary(
                             GetDbPath(),
                             new LibrarySnapshot
@@ -1406,14 +1411,18 @@ namespace SynthRiderzManager.Core
 
                 if (!writeSucceeded)
                 {
+                    ReportSaveCompleted(reportedSaveStatus, reportedMapCount, saveTimer, success: false);
                     return false;
                 }
 
-                return await _apiCache.Save(force);
+                bool cacheSaved = await _apiCache.Save(force);
+                ReportSaveCompleted(reportedSaveStatus, reportedMapCount, saveTimer, cacheSaved);
+                return cacheSaved;
             }
             catch (Exception e)
             {
                 logger.ErrorLog("Failed to save db: " + e.Message);
+                ReportSaveCompleted(reportedSaveStatus, reportedMapCount, saveTimer, success: false);
                 return false;
             }
             finally
@@ -1422,26 +1431,49 @@ namespace SynthRiderzManager.Core
             }
         }
 
-        private void ReportSaveStatus(int mapCount)
+        private bool ReportSaveStatus(int mapCount)
         {
 #if UNITY_2021_3_OR_NEWER
             logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+            return false;
 #else
-            if (logger is IProgressLogHandler progressLogger && !Console.IsOutputRedirected)
+            if (logger is IProgressLogHandler progressLogger)
             {
                 progressLogger.ProgressLog(
                     $"Saving local database ({NumberFormatter.FormatCount(mapCount)} maps)...",
                     1);
-                return;
+                return true;
             }
 
             if ((DateTime.UtcNow - _lastSaveLogUtc).TotalSeconds < 30)
             {
-                return;
+                return false;
             }
             logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
             _lastSaveLogUtc = DateTime.UtcNow;
+            return false;
 #endif
+        }
+
+        private void ReportSaveCompleted(
+            bool reportedSaveStatus,
+            int mapCount,
+            Stopwatch? saveTimer,
+            bool success)
+        {
+            if (!reportedSaveStatus || logger is not IProgressLogHandler progressLogger)
+            {
+                return;
+            }
+
+            string elapsed = NumberFormatter.FormatDecimal(
+                (saveTimer?.Elapsed ?? TimeSpan.Zero).TotalSeconds,
+                1);
+            string message = success
+                ? $"Saved local database ({NumberFormatter.FormatCount(mapCount)} maps) in {elapsed}s."
+                : $"Failed to save local database ({NumberFormatter.FormatCount(mapCount)} maps) after {elapsed}s.";
+            progressLogger.ProgressLog(message, 1);
+            progressLogger.CompleteProgressLog();
         }
 
         private string GetDbPath()

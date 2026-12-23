@@ -34,6 +34,7 @@ namespace SynthRiderzManager.Content
         private readonly ConcurrentDictionary<int, byte> _unavailableBeatmapIds = new();
         private readonly ConcurrentDictionary<int, byte> _downloadedBeatmapIds = new();
         private readonly ContentApiSource _contentApiSource;
+        private readonly RowColorAlternator _rowColors = new();
 
         public SynthriderzDownloadManager(
             ILogHandler logger,
@@ -1294,7 +1295,7 @@ namespace SynthRiderzManager.Content
                     republished[mapId] = replacement.SiteId;
                     if (customFileManager.DryRun)
                     {
-                        logger.DebugLog(
+                        LogRow(
                             $"Dry run: would move republished map ID {mapId} " +
                             $"({PathDisplay.Relative(filePath)}) to {ArchiveFolders.OldVersions} " +
                             $"because it is published as ID {replacement.SiteId}.");
@@ -1305,7 +1306,7 @@ namespace SynthRiderzManager.Content
                     if (MoveFileToArchive(filePath, ArchiveFolders.OldVersions))
                     {
                         movedCount++;
-                        logger.DebugLog(
+                        LogRow(
                             $"Moved republished map ID {mapId} to {ArchiveFolders.OldVersions} " +
                             $"because it is published as ID {replacement.SiteId}.");
                     }
@@ -1390,7 +1391,7 @@ namespace SynthRiderzManager.Content
                     : ArchiveFolders.OldVersions;
                 if (customFileManager.DryRun)
                 {
-                    logger.DebugLog(
+                    LogRow(
                         $"Dry run: would move active republished map ID {mapId} " +
                         $"({PathDisplay.Relative(filePath)}) to {archiveFolder}.");
                     movedCount++;
@@ -1400,7 +1401,7 @@ namespace SynthRiderzManager.Content
                 if (MoveFileToArchive(filePath, archiveFolder))
                 {
                     movedCount++;
-                    logger.DebugLog(
+                    LogRow(
                         $"Moved active republished map ID {mapId} to {archiveFolder}.");
                 }
             }
@@ -1456,13 +1457,13 @@ namespace SynthRiderzManager.Content
                     continue;
                 }
 
-                logger.DebugLog(
+                LogRow(
                     $"Planned deletion of duplicate draft: {PathDisplay.Relative(localMap.FilePath)} " +
                     $"(draft ID {duplicate.Draft.id}, published ID {duplicate.Published.id})");
 
                 if (customFileManager.DryRun)
                 {
-                    logger.DebugLog(
+                    LogRow(
                         $"Dry run: would {(archiveInsteadOfDeleting ? "move to OLD_DRAFTS" : "delete")} " +
                         $"{PathDisplay.Relative(localMap.FilePath)}");
                     continue;
@@ -1480,7 +1481,7 @@ namespace SynthRiderzManager.Content
                     try
                     {
                         File.Delete(localMap.FilePath);
-                        logger.DebugLog($"Deleted duplicate draft {PathDisplay.Relative(localMap.FilePath)}");
+                        LogRow($"Deleted duplicate draft {PathDisplay.Relative(localMap.FilePath)}");
                         filesChanged++;
                     }
                     catch (System.Exception e)
@@ -1644,7 +1645,7 @@ namespace SynthRiderzManager.Content
 
                 if (customFileManager.DryRun)
                 {
-                    logger.DebugLog(
+                    LogRow(
                         $"Dry run: would move draft {PathDisplay.Relative(draft.FilePath)} " +
                         $"to {ArchiveFolders.OldDrafts}.");
                     movedCount++;
@@ -1702,7 +1703,7 @@ namespace SynthRiderzManager.Content
                     foreach (var oldMap in supersededMaps)
                     {
                         string archiveFolder = GetUpdatedMapArchiveFolder(oldMap.FilePath);
-                        logger.DebugLog(
+                        LogRow(
                         $"Dry run: would move superseded version {PathDisplay.Relative(oldMap.FilePath)} " +
                         $"to {archiveFolder}");
                     }
@@ -1744,7 +1745,7 @@ namespace SynthRiderzManager.Content
                 {
                     foreach (string copyPath in copies)
                     {
-                        logger.DebugLog($"Dry run: would remove published map copy {copyPath}");
+                        LogRow($"Dry run: would remove published map copy {copyPath}");
                     }
                     continue;
                 }
@@ -1803,12 +1804,12 @@ namespace SynthRiderzManager.Content
 
                             if (customFileManager.DryRun)
                             {
-                                logger.DebugLog($"Dry run: would remove identical archived copy {archivedPath}");
+                                LogRow($"Dry run: would remove identical archived copy {archivedPath}");
                             }
                             else
                             {
                                 File.Delete(archivedPath);
-                                logger.DebugLog($"Removed identical archived copy {archivedPath}");
+                                LogRow($"Removed identical archived copy {archivedPath}");
                             }
                             break;
                         }
@@ -2318,7 +2319,7 @@ namespace SynthRiderzManager.Content
                 string destinationPath = Path.Combine(archiveDirectory, Path.GetFileName(fullSourcePath));
                 if (string.Equals(fullSourcePath, destinationPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    logger.DebugLog(
+                    LogRow(
                         $"Skipping {PathDisplay.Relative(fullSourcePath)}; it is already in {folderName}.");
                     return true;
                 }
@@ -2369,13 +2370,13 @@ namespace SynthRiderzManager.Content
                             Path.GetFileName(fullSourcePath),
                             duplicateMap.hash);
                     }
-                    logger.DebugLog(
+                    LogRow(
                         $"Removed duplicate {Path.GetFileName(fullSourcePath)}; " +
                         $"an identical copy is already in {folderName}.");
                     return true;
                 }
 
-                logger.DebugLog(
+                LogRow(
                     $"{(copyOnly ? "Copying" : "Moving")} {Path.GetFileName(fullSourcePath)} to {folderName}");
                 if (copyOnly)
                 {
@@ -3003,6 +3004,18 @@ namespace SynthRiderzManager.Content
             if (logger is IProgressLogHandler progressLogger)
             {
                 progressLogger.CompleteProgressLog();
+            }
+        }
+
+        private void LogRow(string message)
+        {
+            if (logger is IRowLogHandler rowLogger)
+            {
+                rowLogger.RowLog(message, _rowColors, ConsoleOutput.GetLogColor(message));
+            }
+            else
+            {
+                logger.DebugLog(message);
             }
         }
 

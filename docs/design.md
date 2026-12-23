@@ -1151,7 +1151,9 @@ Colors without a dark counterpart keep the base color. `ConsoleOutput.WriteRowLi
 the alternator, and redirected output is unaffected because color is not written. Bulk
 one-line lists such as archive cleanup, availability reports, local-file reports, CDN
 missing-file lists, and metadata reviews use it; headings, summaries, errors, progress
-lines, and help text do not.
+lines, and help text do not. `IRowLogHandler` applies the alternator through the console
+logger, including while a progress block is active, so archive cleanup and republished-map
+rows keep their alternation.
 
 ### D72 — Hash-first non-map content identity
 

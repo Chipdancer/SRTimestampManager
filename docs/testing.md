@@ -34,7 +34,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 
 | Area | Unit | Functional | Network | Integration | Evidence / remaining gap |
 | --- | --- | --- | --- | --- | --- |
-| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests`; log severity colors, colored key/value output, and `RowColorAlternator` base/dark alternation, color-change reset, explicit reset, and no-dark-shade fallback |
+| `ConsoleOutput`, `Debug` | ✅ | ➖ | ➖ | ➖ | `ConsoleOutputTests`; log severity colors, colored key/value output, and `RowColorAlternator` base/dark alternation, color-change reset, explicit reset, and no-dark-shade fallback. `DownloadManagerMaintenanceTests` verifies archive cleanup rows alternate through `IRowLogHandler`. `LocalDatabaseTests` verifies save progress reports completion and elapsed time. |
 | `NumberFormatter`, `Pluralize` | ✅ | ✅ | ➖ | ➖ | `NumberFormatterTests`, CLI tests; locale grouping, two-decimal scores, invariant API parsing |
 | `ConsoleLogHandler` | ✅ | ✅ | ➖ | ➖ | `LoggingUnitTests`; progress-line wrapping, padding, colors, redirected output |
 | `ConsoleCancellationScope` | ✅ | ➖ | ➖ | ✅ | `LoggingUnitTests`; first cancel is cooperative, second is ignored |

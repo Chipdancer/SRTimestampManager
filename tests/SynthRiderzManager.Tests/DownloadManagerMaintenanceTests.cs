@@ -274,6 +274,40 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ReclassifyRepublishedRemovedMaps_AlternatesBulkRowColors()
+        {
+            string activePath = CreateMap("1-v1-old.synth", 1, "shared-hash");
+            CreateMap("2-v1-new.synth", 2, "shared-hash");
+            string removedDirectory = Path.Combine(_songsDirectory, "REMOVED");
+            Directory.CreateDirectory(removedDirectory);
+            File.Copy(activePath, Path.Combine(removedDirectory, "1-v1-old.synth"));
+            var logger = new RowRecordingLogger();
+            var manager = CreateManager(logger: logger);
+            manager.customFileManager.db.TryAddMap(
+                new MapMetadata(1, "shared-hash", activePath),
+                logger);
+            manager.customFileManager.db.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Map, 2),
+                ContentType = ContentType.Map,
+                SiteId = 2,
+                SiteHash = "shared-hash",
+                Published = true,
+                Filename = "2-v1-new.synth",
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            manager.ReclassifyRepublishedRemovedMaps();
+
+            Assert.True(logger.Rows.Count >= 2, string.Join("; ", logger.Rows));
+            Assert.Equal(logger.Rows.Count, logger.Colors.Count);
+            for (int index = 1; index < logger.Colors.Count; index++)
+            {
+                Assert.NotEqual(logger.Colors[index - 1], logger.Colors[index]);
+            }
+        }
+
+        [Fact]
         public void ReclassifyRepublishedRemovedMaps_ArchivesActiveCopyWithoutRemovedFile()
         {
             string activePath = CreateMap("1-v1-old.synth", 1, "shared-hash");
@@ -667,12 +701,16 @@ namespace SynthRiderzManager.Tests
 
         private SynthriderzDownloadManager CreateManager(
             string? mapPageUrl = null,
-            string? downloadUrl = null) =>
-            new TestDownloadManager(
-                _logger,
-                new CustomFileManager(_logger),
+            string? downloadUrl = null,
+            ILogHandler? logger = null)
+        {
+            logger ??= _logger;
+            return new TestDownloadManager(
+                logger,
+                new CustomFileManager(logger),
                 mapPageUrl,
                 downloadUrl);
+        }
 
         private string CreateMap(string fileName, int id, string hash)
         {
@@ -696,6 +734,26 @@ namespace SynthRiderzManager.Tests
         private static (MapItem Draft, MapItem Published) Duplicate(int id, string hash, string fileName) =>
             (new MapItem { id = id, hash = hash, filename = fileName },
              new MapItem { id = id + 100, hash = "published-hash", filename = "published.synth" });
+
+        private sealed class RowRecordingLogger : ILogHandler, IRowLogHandler
+        {
+            public List<string> Rows { get; } = new();
+            public List<string> DebugMessages { get; } = new();
+            public List<ConsoleColor> Colors { get; } = new();
+
+            public void DebugLog(string message) => DebugMessages.Add(message);
+
+            public void ErrorLog(string message) => DebugMessages.Add("ERROR: " + message);
+
+            public void RowLog(
+                string message,
+                RowColorAlternator alternator,
+                ConsoleColor baseColor = ConsoleOutput.BodyColor)
+            {
+                Rows.Add(message);
+                Colors.Add(alternator.Next(baseColor));
+            }
+        }
 
         private sealed class TestDownloadManager : SynthriderzDownloadManager
         {

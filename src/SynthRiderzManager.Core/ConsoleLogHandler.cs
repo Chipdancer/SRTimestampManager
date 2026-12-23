@@ -24,7 +24,19 @@ namespace SynthRiderzManager.Core
         public void CompleteProgressLog();
     }
 
-    public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IProgressLogHandler
+    /// <summary>
+    /// Writes one-line-per-item rows with alternating console shades. Implemented by the
+    /// console logger so rows keep their alternation even while a progress block is active.
+    /// </summary>
+    public interface IRowLogHandler
+    {
+        public void RowLog(
+            string message,
+            RowColorAlternator alternator,
+            ConsoleColor baseColor = ConsoleOutput.BodyColor);
+    }
+
+    public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IProgressLogHandler, IRowLogHandler
     {
         public bool Verbose { get; set; } = true;
 
@@ -45,6 +57,31 @@ namespace SynthRiderzManager.Core
             else
             {
                 ConsoleOutput.WriteLogLine(message);
+            }
+#endif
+        }
+
+        public void RowLog(
+            string message,
+            RowColorAlternator alternator,
+            ConsoleColor baseColor = ConsoleOutput.BodyColor)
+        {
+            if (!Verbose)
+            {
+                return;
+            }
+
+#if UNITY_2021_3_OR_NEWER
+            Debug.Log(message);
+#else
+            ConsoleColor color = alternator.Next(baseColor);
+            if (_progressStartRow >= 0)
+            {
+                RecordProgressLog(message, color);
+            }
+            else
+            {
+                ConsoleOutput.WriteLine(message, color);
             }
 #endif
         }

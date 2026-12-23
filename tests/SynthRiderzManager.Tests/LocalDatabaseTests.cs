@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 using SQLite;
@@ -647,6 +648,27 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Save_ReportsCompletionWithElapsedTime()
+        {
+            var logger = new RecordingProgressLogger();
+            var database = new LocalDatabase(logger, DatabasePath);
+            database.TryAddMap(new MapMetadata(1, "hash-1", MapPath("one.synth")), logger);
+
+            Assert.True(await database.Save(force: true));
+
+            Assert.Contains(
+                logger.ProgressMessages,
+                message => message.StartsWith("Saving local database", StringComparison.Ordinal) &&
+                    message.EndsWith("...", StringComparison.Ordinal));
+            Assert.Contains(
+                logger.ProgressMessages,
+                message => message.StartsWith("Saved local database", StringComparison.Ordinal) &&
+                    message.Contains(" in ", StringComparison.Ordinal) &&
+                    message.EndsWith("s.", StringComparison.Ordinal));
+            Assert.Equal(1, logger.CompletedProgressLogs);
+        }
+
+        [Fact]
         public async Task ConcurrentMutatorsAndSaves_DoNotLoseMaps()
         {
             var database = CreatePersistentDatabase();
@@ -664,6 +686,23 @@ namespace SynthRiderzManager.Tests
             var loaded = CreatePersistentDatabase();
             Assert.True(await loaded.LoadExisting());
             Assert.Equal(100, loaded.GetNumberOfMaps());
+        }
+
+        private sealed class RecordingProgressLogger : ILogHandler, IProgressLogHandler
+        {
+            public List<string> DebugMessages { get; } = new();
+            public List<string> ProgressMessages { get; } = new();
+            public int CompletedProgressLogs { get; private set; }
+
+            public void DebugLog(string message) => DebugMessages.Add(message);
+
+            public void ErrorLog(string message) => DebugMessages.Add("ERROR: " + message);
+
+            public void ProgressLog(string message, int line) => ProgressMessages.Add(message);
+
+            public void RecordProgressLog(string message) => ProgressMessages.Add(message);
+
+            public void CompleteProgressLog() => CompletedProgressLogs++;
         }
     }
 }
