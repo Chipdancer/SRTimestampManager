@@ -30,6 +30,10 @@ namespace SynthRiderzManager.Content
         protected const int GET_PAGE_TIMEOUT_SEC = 3; // In case the site is down, fail quick
         protected const int GET_MAP_TIMEOUT_SEC = 60;
         protected const int PARALLEL_DOWNLOAD_LIMIT = 10;
+        private static readonly Regex ContentHashSuffixRegex = new(
+            @"-[0-9a-f]{32}\.synth$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         private readonly ConcurrentDictionary<int, MapItem> _mapsByIdCache = new();
         private readonly ConcurrentDictionary<int, byte> _unavailableBeatmapIds = new();
         private readonly ConcurrentDictionary<int, byte> _downloadedBeatmapIds = new();
@@ -1770,6 +1774,166 @@ namespace SynthRiderzManager.Content
                 }
             }
         }
+
+        public async Task<int> RemoveIdenticalMapCopies()
+        {
+            int removed = 0;
+            foreach (string folder in new[]
+                     {
+                         ArchiveFolders.Active,
+                         ArchiveFolders.OldDrafts,
+                         ArchiveFolders.OldVersions,
+                     })
+            {
+                string directory = string.Equals(
+                    folder,
+                    ArchiveFolders.Active,
+                    StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetFullPath(FileUtils.CustomSongsPath)
+                    : Path.Combine(FileUtils.CustomSongsPath, folder);
+                removed += await RemoveIdenticalMapCopiesInDirectory(directory);
+            }
+
+            if (removed > 0 && !await customFileManager.db.Save(true))
+            {
+                logger.ErrorLog("Failed to save local database after removing identical map copies");
+            }
+
+            return removed;
+        }
+
+        private async Task<int> RemoveIdenticalMapCopiesInDirectory(string directory)
+        {
+            if (!Directory.Exists(directory))
+            {
+                return 0;
+            }
+
+            string[] paths;
+            try
+            {
+                paths = Directory.GetFiles(
+                    directory,
+                    "*.synth",
+                    SearchOption.TopDirectoryOnly);
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to scan {directory} for duplicate maps: {e.Message}");
+                return 0;
+            }
+
+            int removed = 0;
+            foreach (var group in paths
+                         .Select(path => (Path: path, Id: GetMapIdFromFileName(path)))
+                         .Where(entry => entry.Id.HasValue)
+                         .GroupBy(entry => entry.Id!.Value))
+            {
+                List<string> ordered = group
+                    .Select(entry => entry.Path)
+                    .OrderBy(path => HasContentHashSuffix(path) ? 1 : 0)
+                    .ThenBy(path => customFileManager.db.GetFromPath(path) == null ? 1 : 0)
+                    .ThenBy(path => Path.GetFileName(path).Length)
+                    .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    string keepPath = ordered[i];
+                    if (!File.Exists(keepPath))
+                    {
+                        continue;
+                    }
+
+                    for (int j = i + 1; j < ordered.Count; j++)
+                    {
+                        string duplicatePath = ordered[j];
+                        if (!File.Exists(duplicatePath))
+                        {
+                            continue;
+                        }
+
+                        bool identical;
+                        try
+                        {
+                            identical = FilesAreIdentical(keepPath, duplicatePath);
+                        }
+                        catch (Exception e)
+                        {
+                            logger.ErrorLog(
+                                $"Failed to compare duplicate maps {PathDisplay.Relative(keepPath)} and " +
+                                $"{PathDisplay.Relative(duplicatePath)}: {e.Message}");
+                            continue;
+                        }
+
+                        if (!identical)
+                        {
+                            continue;
+                        }
+
+                        if (customFileManager.DryRun)
+                        {
+                            LogRow(
+                                $"Dry run: would remove identical duplicate " +
+                                $"{PathDisplay.Relative(duplicatePath)}; kept {PathDisplay.Relative(keepPath)}.");
+                            continue;
+                        }
+
+                        MapMetadata? duplicateMap = customFileManager.db.GetFromPath(duplicatePath);
+                        bool movedDatabaseEntry = false;
+                        if (duplicateMap != null && customFileManager.db.GetFromPath(keepPath) == null)
+                        {
+                            MapMetadata? keepMetadata = await CustomFileManager.ParseLocalMap(
+                                keepPath,
+                                logger,
+                                apiMap: null);
+                            if (keepMetadata == null ||
+                                !customFileManager.db.ReplaceMapByPath(
+                                    duplicateMap.FilePath,
+                                    keepMetadata))
+                            {
+                                logger.ErrorLog(
+                                    $"Failed to move the database entry from identical duplicate " +
+                                    $"{PathDisplay.Relative(duplicatePath)} to {PathDisplay.Relative(keepPath)}; " +
+                                    "keeping both files.");
+                                continue;
+                            }
+
+                            movedDatabaseEntry = true;
+                        }
+
+                        try
+                        {
+                            File.Delete(duplicatePath);
+                        }
+                        catch (Exception e)
+                        {
+                            logger.ErrorLog(
+                                $"Failed to remove identical duplicate {PathDisplay.Relative(duplicatePath)}: {e.Message}");
+                            continue;
+                        }
+
+                        if (!movedDatabaseEntry &&
+                            duplicateMap != null &&
+                            !customFileManager.db.RemoveMapByPath(duplicateMap.FilePath))
+                        {
+                            logger.ErrorLog(
+                                $"Failed to remove duplicate map database entry: " +
+                                $"{PathDisplay.Relative(duplicateMap.FilePath)}");
+                        }
+
+                        LogRow(
+                            $"Removed identical duplicate {PathDisplay.Relative(duplicatePath)}; " +
+                            $"kept {PathDisplay.Relative(keepPath)}.");
+                        removed++;
+                    }
+                }
+            }
+
+            return removed;
+        }
+
+        private static bool HasContentHashSuffix(string path) =>
+            ContentHashSuffixRegex.IsMatch(Path.GetFileName(path));
 
         public void RemoveIdenticalArchivedVersions()
         {

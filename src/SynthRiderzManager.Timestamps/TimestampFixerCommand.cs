@@ -107,6 +107,12 @@ namespace SynthRiderzManager.Timestamps
                 logger.DebugLog("Archiving draft maps that have a published version...");
                 var downloadManager = new SynthriderzDownloadManager(logger, customFileManager);
                 await downloadManager.ArchiveDraftsWithPublishedVersions(cancellation.Token);
+                int removedIdenticalCopies = await downloadManager.RemoveIdenticalMapCopies();
+                if (removedIdenticalCopies > 0)
+                {
+                    logger.DebugLog(
+                        $"Removed {Pluralize.Count(removedIdenticalCopies, "identical duplicate map copy", "identical duplicate map copies")}.");
+                }
                 logger.DebugLog("Draft archive pass complete.");
             }
 
@@ -143,7 +149,8 @@ namespace SynthRiderzManager.Timestamps
             ConsoleOutput.WriteHelpLine("encrypted beatmap metadata when a password is supplied) and reports tracks");
             ConsoleOutput.WriteHelpLine("that could not be validated against the API.");
             ConsoleOutput.WriteHelpLine("--archive-drafts moves older draft maps that have a newer published version");
-            ConsoleOutput.WriteHelpLine("to OLD_DRAFTS. A newer draft stays active with its published version.");
+            ConsoleOutput.WriteHelpLine("to OLD_DRAFTS and removes byte-identical duplicate map copies. A newer draft");
+            ConsoleOutput.WriteHelpLine("stays active with its published version.");
             ConsoleOutput.WriteHelpLine("--verbose shows detailed processing logs.");
         }
     }

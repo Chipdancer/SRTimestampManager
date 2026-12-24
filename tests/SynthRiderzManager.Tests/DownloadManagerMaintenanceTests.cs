@@ -572,6 +572,108 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task RemoveIdenticalMapCopies_DeletesOnlyByteIdenticalSameIdCopies()
+        {
+            string canonical = CreateMap("DRAFT-12639-v2-song.synth", 12639, "hash-12639");
+            string hashSuffixed = Path.Combine(
+                _songsDirectory,
+                "DRAFT-12639-v2-song-d6ab61adce784399a285bc3b52b24730.synth");
+            File.Copy(canonical, hashSuffixed);
+            string different = CreateMap("DRAFT-12639-v2-other.synth", 12639, "other-hash");
+
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(
+                new MapMetadata(12639, "hash-12639", canonical),
+                _logger);
+
+            int removed = await manager.RemoveIdenticalMapCopies();
+
+            Assert.Equal(1, removed);
+            Assert.True(File.Exists(canonical));
+            Assert.False(File.Exists(hashSuffixed));
+            Assert.True(File.Exists(different));
+        }
+
+        [Fact]
+        public async Task RemoveIdenticalMapCopies_DeletesDuplicatesInsideOldDrafts()
+        {
+            string source = CreateMap("DRAFT-12639-v2-song.synth", 12639, "hash-12639");
+            string archiveDirectory = Path.Combine(_songsDirectory, "OLD_DRAFTS");
+            Directory.CreateDirectory(archiveDirectory);
+            string canonical = Path.Combine(archiveDirectory, "DRAFT-12639-v2-song.synth");
+            File.Move(source, canonical);
+            string hashSuffixed = Path.Combine(
+                archiveDirectory,
+                "DRAFT-12639-v2-song-d6ab61adce784399a285bc3b52b24730.synth");
+            File.Copy(canonical, hashSuffixed);
+
+            string otherSource = CreateMap("DRAFT-99-v1-other.synth", 99, "hash-99");
+            string otherArchive = Path.Combine(archiveDirectory, "DRAFT-99-v1-other.synth");
+            File.Move(otherSource, otherArchive);
+
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(
+                new MapMetadata(12639, "hash-12639", hashSuffixed),
+                _logger);
+            manager.customFileManager.db.TryAddMap(
+                new MapMetadata(99, "hash-99", otherArchive),
+                _logger);
+
+            int removed = await manager.RemoveIdenticalMapCopies();
+
+            Assert.Equal(1, removed);
+            Assert.True(File.Exists(canonical));
+            Assert.False(File.Exists(hashSuffixed));
+            Assert.NotNull(manager.customFileManager.db.GetFromPath(canonical));
+            Assert.Null(manager.customFileManager.db.GetFromPath(hashSuffixed));
+            Assert.NotNull(manager.customFileManager.db.GetFromPath(otherArchive));
+        }
+
+        [Fact]
+        public async Task RemoveIdenticalMapCopies_MovesDatabaseEntryToKeptFile()
+        {
+            string canonical = CreateMap("7-v2-song.synth", 7, "hash-7");
+            string hashSuffixed = Path.Combine(
+                _songsDirectory,
+                "7-v2-song-fedcba9876543210fedcba9876543210.synth");
+            File.Copy(canonical, hashSuffixed);
+
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(
+                new MapMetadata(7, "hash-7", hashSuffixed),
+                _logger);
+
+            int removed = await manager.RemoveIdenticalMapCopies();
+
+            Assert.Equal(1, removed);
+            Assert.True(File.Exists(canonical));
+            Assert.False(File.Exists(hashSuffixed));
+            Assert.NotNull(manager.customFileManager.db.GetFromPath(canonical));
+            Assert.Null(manager.customFileManager.db.GetFromPath(hashSuffixed));
+        }
+
+        [Fact]
+        public async Task RemoveIdenticalMapCopies_DryRunKeepsFiles()
+        {
+            string canonical = CreateMap("42-v2-song.synth", 42, "hash-42");
+            string hashSuffixed = Path.Combine(
+                _songsDirectory,
+                "42-v2-song-0123456789abcdef0123456789abcdef.synth");
+            File.Copy(canonical, hashSuffixed);
+            var manager = CreateManager();
+            manager.customFileManager.DryRun = true;
+
+            int removed = await manager.RemoveIdenticalMapCopies();
+
+            Assert.Equal(0, removed);
+            Assert.True(File.Exists(canonical));
+            Assert.True(File.Exists(hashSuffixed));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("would remove identical duplicate"));
+        }
+
+        [Fact]
         public async Task RemoveIdenticalArchivedVersions_DeletesOnlyByteIdenticalCopies()
         {
             string activePath = CreateMap("42-song.synth", 42, "hash-42");

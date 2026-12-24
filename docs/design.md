@@ -1593,6 +1593,10 @@ the final reported page.
   that original ID is archived too, so the replacement ID is the only active file.
 - Both unavailable: warn and change neither files nor database.
 - Transient API failures are unknown, never proof of unavailability.
+- After duplicate-hash resolution, `srm download` removes byte-identical duplicate
+  map files with the same Z ID from `CustomSongs`, `OLD_DRAFTS`, and `OLD_VERSIONS`.
+  When the names differ, the copy without a 32-hex content-hash suffix is kept. If the
+  removed copy was the indexed one, the database entry moves to the kept file.
 
 ## 8. Desktop state and safety
 

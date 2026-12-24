@@ -291,7 +291,7 @@ srm override --detect "C:\...\SynthRidersUC" --yes
 
 | Option | Behavior |
 | --- | --- |
-| `--reconcile` | Reconcile current versions, remove byte-identical archived copies, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability. |
+| `--reconcile` | Reconcile current versions, remove byte-identical duplicate map files from `CustomSongs`, `OLD_DRAFTS`, and `OLD_VERSIONS`, list versions in `CustomSongs`, `OLD_DRAFTS`, `OLD_VERSIONS`, and `UNPUBLISHED`, then report mutually exclusive current-map counts. Uses cached API availability. |
 | `--move-old-versions` | Move superseded installed versions to `OLD_VERSIONS`, or to `OLD_DRAFTS` for draft files. Without this flag, only downloading a newer version archives the file it replaces. |
 | `--refresh` | With `--reconcile`, recheck cached unavailable, unpublished/UNCONFIRMED, DRAFT, and `UNPUBLISHED`-folder IDs against SynthRiderz.com. |
 | `--dry-run` | Preview API results and file cleanup without downloading, moving, deleting, or updating local database/cache data. Can be used with `--reconcile`. |
@@ -409,7 +409,9 @@ the CDN filename instead of being downloaded as a duplicate. If a CDN archive is
 `synthriderz.meta.json`, install creates it: the API hash is used for the current version,
 and the file SHA-256 is used as a local identity for archived versions. `srm cdn mirror`
 builds an archive tree and never writes to `CustomSongs`, `CustomStages`, `CustomAvatars`,
-`CustomPlaylists`, SynthDB, or `library.sqlite`.
+`CustomPlaylists`, SynthDB, or `library.sqlite`. After a map mirror run, byte-identical
+duplicate `.synth` files in the same `<id>` directory are removed; the name without a
+32-hex content-hash suffix is kept.
 
 ### How mirror works
 
@@ -642,8 +644,9 @@ files are not deleted by this mode.
 
 `--archive-drafts` moves draft maps to `OLD_DRAFTS` when the same map ID has a published
 version whose timestamp is newer than the draft. A newer draft stays in `CustomSongs`
-beside its published version. Run it after timestamp repair so the comparison uses the
-corrected times.
+beside its published version. It also removes byte-identical duplicate map copies in
+`CustomSongs`, `OLD_DRAFTS`, and `OLD_VERSIONS`. Run it after timestamp repair so the
+comparison uses the corrected times.
 
 Example:
 

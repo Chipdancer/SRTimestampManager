@@ -146,6 +146,41 @@ namespace SynthRiderzManager.Tests
 
 
         [Fact]
+        public async Task DownloadAsync_RemovesByteIdenticalDuplicateMapFiles()
+        {
+            using var server = new TestHttpServer();
+            const string payload = "identical map payload";
+            string canonicalKey = "beatmaps/6463/6463-v2-song.synth";
+            string hashSuffixedKey =
+                "beatmaps/6463/6463-v2-song-d6ab61adce784399a285bc3b52b24730.synth";
+            server.Enqueue(200, ListingXml(
+                null,
+                (canonicalKey, Encoding.UTF8.GetByteCount(payload), null),
+                (hashSuffixedKey, Encoding.UTF8.GetByteCount(payload), null)));
+            server.Enqueue(200, payload);
+            server.Enqueue(200, payload);
+
+            string output = Path.Combine(_directory, "dedupe");
+            var downloader = new CdnBulkDownloader(new CdnCatalog(server.BaseUrl), _logger);
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    LatestVersionOnly: false,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(File.Exists(Path.Combine(output, "beatmaps", "6463", "6463-v2-song.synth")));
+            Assert.False(File.Exists(Path.Combine(
+                output,
+                "beatmaps",
+                "6463",
+                "6463-v2-song-d6ab61adce784399a285bc3b52b24730.synth")));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Removed identical duplicate CDN map"));
+        }
+
+        [Fact]
         public async Task DownloadAsync_FailsWhenMapStatusIsUnknown()
         {
             using var server = new TestHttpServer();

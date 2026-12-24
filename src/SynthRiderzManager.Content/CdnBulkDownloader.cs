@@ -21,6 +21,11 @@ namespace SynthRiderzManager.Content
     /// </summary>
     public sealed class CdnBulkDownloader
     {
+        private static readonly System.Text.RegularExpressions.Regex ContentHashSuffixRegex = new(
+            @"-[0-9a-f]{32}\.synth$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
         private readonly CdnCatalog _catalog;
         private readonly ILogHandler _logger;
         private readonly ICdnStatusProvider? _statusProvider;
@@ -205,6 +210,16 @@ namespace SynthRiderzManager.Content
                 }
             }
 
+            if (options.ContentType == ContentType.Map)
+            {
+                int duplicatesRemoved = RemoveIdenticalDuplicateFiles(outputRoot, selected);
+                if (duplicatesRemoved > 0)
+                {
+                    _logger.DebugLog(
+                        $"Removed {Pluralize.Count(duplicatesRemoved, "identical duplicate CDN map file")} from the mirror.");
+                }
+            }
+
             int failedCount = Volatile.Read(ref failed);
             return new CdnDownloadResult(
                 failedCount == 0 && !statusFailure,
@@ -217,6 +232,117 @@ namespace SynthRiderzManager.Content
                 Volatile.Read(ref skipped),
                 failedCount,
                 Volatile.Read(ref bytesDownloaded));
+        }
+
+        private int RemoveIdenticalDuplicateFiles(
+            string outputRoot,
+            IReadOnlyList<CdnContentFile> selected)
+        {
+            int removed = 0;
+            foreach (int contentId in selected.Select(file => file.ContentId).Distinct())
+            {
+                string contentDirectory = Path.Combine(
+                    outputRoot,
+                    CdnContentPaths.GetBucketPrefix(ContentType.Map)
+                        .Replace('/', Path.DirectorySeparatorChar),
+                    contentId.ToString(CultureInfo.InvariantCulture));
+                if (!Directory.Exists(contentDirectory))
+                {
+                    continue;
+                }
+
+                string[] paths;
+                try
+                {
+                    paths = Directory.GetFiles(
+                        contentDirectory,
+                        "*.synth",
+                        SearchOption.TopDirectoryOnly);
+                }
+                catch (Exception e)
+                {
+                    _logger.ErrorLog(
+                        $"Failed to scan {contentDirectory} for duplicate CDN maps: {e.Message}");
+                    continue;
+                }
+
+                List<string> ordered = paths
+                    .OrderBy(path => HasContentHashSuffix(path) ? 1 : 0)
+                    .ThenBy(path => Path.GetFileName(path).Length)
+                    .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    string keepPath = ordered[i];
+                    if (!File.Exists(keepPath))
+                    {
+                        continue;
+                    }
+
+                    for (int j = i + 1; j < ordered.Count; j++)
+                    {
+                        string duplicatePath = ordered[j];
+                        if (!File.Exists(duplicatePath))
+                        {
+                            continue;
+                        }
+
+                        bool identical;
+                        try
+                        {
+                            identical = FilesAreIdentical(keepPath, duplicatePath);
+                        }
+                        catch (Exception e)
+                        {
+                            _logger.ErrorLog(
+                                $"Failed to compare duplicate CDN maps {keepPath} and {duplicatePath}: {e.Message}");
+                            continue;
+                        }
+
+                        if (!identical)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            File.Delete(duplicatePath);
+                        }
+                        catch (Exception e)
+                        {
+                            _logger.ErrorLog(
+                                $"Failed to remove identical duplicate CDN map {duplicatePath}: {e.Message}");
+                            continue;
+                        }
+
+                        _logger.DebugLog(
+                            $"Removed identical duplicate CDN map {duplicatePath}; kept {keepPath}.");
+                        removed++;
+                    }
+                }
+            }
+
+            return removed;
+        }
+
+        private static bool HasContentHashSuffix(string path) =>
+            ContentHashSuffixRegex.IsMatch(Path.GetFileName(path));
+
+        private static bool FilesAreIdentical(string firstPath, string secondPath)
+        {
+            var firstInfo = new FileInfo(firstPath);
+            var secondInfo = new FileInfo(secondPath);
+            if (firstInfo.Length != secondInfo.Length)
+            {
+                return false;
+            }
+
+            using var sha256 = SHA256.Create();
+            using var firstStream = File.OpenRead(firstPath);
+            byte[] firstHash = sha256.ComputeHash(firstStream);
+            using var secondStream = File.OpenRead(secondPath);
+            byte[] secondHash = sha256.ComputeHash(secondStream);
+            return firstHash.SequenceEqual(secondHash);
         }
 
         private async Task<CdnFileDownloadResult> DownloadFileAsync(

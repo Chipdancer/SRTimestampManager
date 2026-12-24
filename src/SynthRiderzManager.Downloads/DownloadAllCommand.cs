@@ -587,6 +587,13 @@ public class DownloadAllCommand
             synthriderzRepo.RemoveIdenticalArchivedVersions();
         }
 
+        int removedIdenticalCopies = await synthriderzRepo.RemoveIdenticalMapCopies();
+        if (removedIdenticalCopies > 0)
+        {
+            WriteInfo(
+                $"Removed {Pluralize.Count(removedIdenticalCopies, "identical duplicate map copy", "identical duplicate map copies")}.");
+        }
+
         string[] newlyAddedMapPaths = customFileManager.GetNewlyAddedMapPaths();
         if (!verbose && refreshTimestamps)
         {

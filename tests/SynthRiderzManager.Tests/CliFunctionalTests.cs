@@ -1243,6 +1243,27 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task TimestampFixerCommand_ArchiveDraftsRemovesIdenticalDuplicates()
+        {
+            string source = CreateSynthMap("DRAFT-5-v1-song.synth", 5, "hash-5");
+            string archiveDirectory = Path.Combine(_contentRoot, "CustomSongs", "OLD_DRAFTS");
+            Directory.CreateDirectory(archiveDirectory);
+            string canonical = Path.Combine(archiveDirectory, "DRAFT-5-v1-song.synth");
+            File.Move(source, canonical);
+            string hashSuffixed = Path.Combine(
+                archiveDirectory,
+                "DRAFT-5-v1-song-d6ab61adce784399a285bc3b52b24730.synth");
+            File.Copy(canonical, hashSuffixed);
+            using var capture = new ConsoleCapture();
+
+            await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { _contentRoot, "--archive-drafts" });
+
+            Assert.True(File.Exists(canonical));
+            Assert.False(File.Exists(hashSuffixed));
+        }
+
+        [Fact]
         public async Task DownloadAllCommand_SummaryHandlesARealLocalMap()
         {
             string mapPath = CreateSynthMap("song.synth", 342, "hash-342");
