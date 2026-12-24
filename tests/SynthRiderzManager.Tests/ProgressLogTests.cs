@@ -1,3 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using SynthRiderzManager.Core;
 using Xunit;
 
@@ -5,6 +11,61 @@ namespace SynthRiderzManager.Tests
 {
     public sealed class ProgressLogTests
     {
+        [Fact]
+        public void ProgressLog_KeepsBothProgressRowsBelowCompletedItems()
+        {
+            var console = new FakeConsole { WindowWidth = 40 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Downloading CDN archives: 0/2 files", 0);
+            logger.ProgressLog("0 downloaded | 0 skipped | 0 failed | 0 B", 1);
+            logger.RecordProgressLog("Already downloaded one.synth");
+            logger.ProgressLog("Downloading CDN archives: 1/2 files", 0);
+            logger.ProgressLog("1 downloaded | 0 skipped | 0 failed | 0 B", 1);
+            logger.RecordProgressLog("Already downloaded two.synth");
+            logger.ProgressLog("Downloading CDN archives: 2/2 files", 0);
+            logger.ProgressLog("2 downloaded | 0 skipped | 0 failed | 0 B", 1);
+            logger.CompleteProgressLog();
+
+            IReadOnlyList<string> rows = console.Rows;
+            int firstItem = rows.ToList().FindIndex(row => row.Contains("one.synth"));
+            int secondItem = rows.ToList().FindIndex(row => row.Contains("two.synth"));
+            int progress = rows.ToList().FindIndex(row => row.Contains("2/2 files"));
+            int status = rows.ToList().FindIndex(row => row.Contains("2 downloaded"));
+
+            string layout = string.Join("\n", rows.Select((row, index) => $"{index}:{row}"));
+            Assert.True(firstItem >= 0, layout);
+            Assert.True(secondItem > firstItem, layout);
+            Assert.True(progress > secondItem, layout);
+            Assert.True(status > progress, layout);
+            Assert.Equal(1, rows.Count(row => row.Contains("Downloading CDN archives:")));
+            Assert.Equal(1, rows.Count(row => row.Contains("downloaded |")));
+        }
+
+        [Fact]
+        public async Task ProgressLog_SerializesConcurrentWriters()
+        {
+            var console = new FakeConsole { WindowWidth = 40 };
+            var logger = new ConsoleLogHandler(console);
+
+            Task[] workers = Enumerable.Range(0, 6).Select(worker => Task.Run(() =>
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    logger.ProgressLog($"Downloading CDN archives: {worker}/{i} files", 0);
+                    logger.ProgressLog($"{i} downloaded | 0 skipped | 0 failed | 0 B", 1);
+                    logger.RecordProgressLog($"Already downloaded beatmaps/{worker}/{i}.synth");
+                }
+            })).ToArray();
+
+            await Task.WhenAll(workers);
+            logger.CompleteProgressLog();
+
+            Assert.False(console.ConcurrentAccessDetected);
+            Assert.Equal(1, console.Rows.Count(row => row.Contains("Downloading CDN archives:")));
+            Assert.Equal(1, console.Rows.Count(row => row.Contains("downloaded |")));
+        }
+
         [Fact]
         public void PadProgressLine_NullMessagePadsToWidth()
         {
@@ -27,6 +88,127 @@ namespace SynthRiderzManager.Tests
         public void GetDisplayWidth_NullMessageReturnsZero()
         {
             Assert.Equal(0, ConsoleLogHandler.GetDisplayWidth(null));
+        }
+
+        private sealed class FakeConsole : IConsoleProgressTarget
+        {
+            private readonly List<StringBuilder> _rows = new();
+            private int _activeWriters;
+            private int _concurrentAccess;
+
+            public bool IsOutputRedirected => false;
+            public int WindowWidth { get; set; } = 80;
+            public int CursorTop { get; private set; }
+            private int CursorLeft { get; set; }
+            public bool ConcurrentAccessDetected => Volatile.Read(ref _concurrentAccess) != 0;
+            public IReadOnlyList<string> Rows => _rows.Select(row => row.ToString()).ToArray();
+
+            public void WriteLine()
+            {
+                Enter();
+                try
+                {
+                    WriteLineCore();
+                }
+                finally
+                {
+                    Exit();
+                }
+            }
+
+            public void WriteLine(string message)
+            {
+                Enter();
+                try
+                {
+                    WriteCore(message);
+                    WriteLineCore();
+                }
+                finally
+                {
+                    Exit();
+                }
+            }
+
+            public void SetCursorPosition(int left, int top)
+            {
+                Enter();
+                try
+                {
+                    CursorLeft = left;
+                    CursorTop = top;
+                    EnsureRow(top);
+                }
+                finally
+                {
+                    Exit();
+                }
+            }
+
+            public void Write(string message, ConsoleColor color)
+            {
+                Enter();
+                try
+                {
+                    WriteCore(message);
+                }
+                finally
+                {
+                    Exit();
+                }
+            }
+
+            private void WriteCore(string message)
+            {
+                EnsureRow(CursorTop);
+                StringBuilder row = _rows[CursorTop];
+                while (row.Length < CursorLeft)
+                {
+                    row.Append(' ');
+                }
+
+                for (int i = 0; i < message.Length; i++)
+                {
+                    int position = CursorLeft + i;
+                    if (position < row.Length)
+                    {
+                        row[position] = message[i];
+                    }
+                    else
+                    {
+                        row.Append(message[i]);
+                    }
+                }
+
+                CursorLeft += message.Length;
+            }
+
+            private void WriteLineCore()
+            {
+                CursorLeft = 0;
+                CursorTop++;
+                EnsureRow(CursorTop);
+            }
+
+            private void EnsureRow(int row)
+            {
+                while (_rows.Count <= row)
+                {
+                    _rows.Add(new StringBuilder());
+                }
+            }
+
+            private void Enter()
+            {
+                if (Interlocked.Increment(ref _activeWriters) > 1)
+                {
+                    Interlocked.Exchange(ref _concurrentAccess, 1);
+                }
+
+                Thread.Sleep(1);
+            }
+
+            private void Exit() => Interlocked.Decrement(ref _activeWriters);
         }
     }
 }
