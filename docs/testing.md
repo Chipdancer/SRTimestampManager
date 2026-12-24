@@ -174,7 +174,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for the next release:
+Manual gates to run for 1.19.3:
 
 - On Windows PowerShell, run `srm cdn mirror "D:\Mirror\" -type all --all --dry-run` and
   `srm cdn mirror "D:\Mirror" -type all --all --dry-run`: verify neither form swallows the
