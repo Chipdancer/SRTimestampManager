@@ -175,8 +175,15 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.20.0:
+Manual gates to run for 1.20.1:
 
+- Run a parallel CDN download with `--verbose`: verify both live progress lines stay below
+  each completed item and never overwrite it.
+- Mirror a playlist whose name contains Windows-invalid characters: verify the file uses a
+  safe name and falls back to `playlist-<id>.playlist` when the name is empty.
+- Put a map and a byte-identical 32-hex-hash-suffixed copy in `OLD_DRAFTS`, then run
+  `srm fix --archive-drafts`: verify the hash copy is removed, the plain name remains, and
+  `library.sqlite` points at the kept file.
 - On Windows PowerShell, run `srm cdn mirror "D:\Mirror\" -type all --all --dry-run` and
   `srm cdn mirror "D:\Mirror" -type all --all --dry-run`: verify neither form swallows the
   options and all four content types are listed.

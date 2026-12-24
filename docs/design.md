@@ -1939,9 +1939,12 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.20.0 is the current release. It adds `srm cdn backfill`, which copies local
-library assets missing from a CDN mirror into the mirror's bucket layout, and recognizes
-`.spinstage` files as managed stage content. Version 1.19.3 added `--raw` CDN mirror mode
+Version 1.20.1 is the current release. It fixes parallel CDN progress rendering,
+sanitizes unsafe playlist filenames in `srm cdn mirror`, and removes byte-identical
+duplicate map files from active and move-only archive folders and from map mirrors.
+Version 1.20.0 added `srm cdn backfill`, which copies local library assets missing from a
+CDN mirror into the mirror's bucket layout, and recognizes `.spinstage` files as managed
+stage content. Version 1.19.3 added `--raw` CDN mirror mode
 and repaired Windows PowerShell paths that end with a backslash before the closing quote.
 Version 1.19.2 added `--type all` and single-dash aliases to `srm cdn`, and repaired the
 same Windows quoting case. Version 1.19.1 fixed archive cleanup rows so they alternate
