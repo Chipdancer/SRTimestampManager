@@ -175,8 +175,10 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.20.1:
+Manual gates to run for 1.20.2:
 
+- Run a duplicate cleanup with `--verbose`: verify each section names the mirror or library
+  directory once and every removed or kept row shows only the path relative to it.
 - Run a parallel CDN download with `--verbose`: verify both live progress lines stay below
   each completed item and never overwrite it.
 - Mirror a playlist whose name contains Windows-invalid characters: verify the file uses a

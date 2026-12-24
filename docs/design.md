@@ -1939,8 +1939,9 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.20.1 is the current release. It fixes parallel CDN progress rendering,
-sanitizes unsafe playlist filenames in `srm cdn mirror`, and removes byte-identical
+Version 1.20.2 is the current release. It names each duplicate-cleanup root once and
+prints only the paths relative to it. Version 1.20.1 fixed parallel CDN progress rendering,
+sanitized unsafe playlist filenames in `srm cdn mirror`, and removed byte-identical
 duplicate map files from active and move-only archive folders and from map mirrors.
 Version 1.20.0 added `srm cdn backfill`, which copies local library assets missing from a
 CDN mirror into the mirror's bucket layout, and recognizes `.spinstage` files as managed
