@@ -175,9 +175,23 @@ namespace SynthRiderzManager.Tests
                 "beatmaps",
                 "6463",
                 "6463-v2-song-d6ab61adce784399a285bc3b52b24730.synth")));
+            string relativeHashPath = Path.Combine(
+                "beatmaps",
+                "6463",
+                "6463-v2-song-d6ab61adce784399a285bc3b52b24730.synth");
             Assert.Contains(
                 _logger.DebugMessages,
                 message => message.Contains("Removed identical duplicate CDN map"));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(relativeHashPath, StringComparison.Ordinal));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains($"in {output}", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Removed identical duplicate CDN map") &&
+                    message.Contains(output, StringComparison.Ordinal));
         }
 
         [Fact]

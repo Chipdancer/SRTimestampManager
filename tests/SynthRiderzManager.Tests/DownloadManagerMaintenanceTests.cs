@@ -627,6 +627,22 @@ namespace SynthRiderzManager.Tests
             Assert.NotNull(manager.customFileManager.db.GetFromPath(canonical));
             Assert.Null(manager.customFileManager.db.GetFromPath(hashSuffixed));
             Assert.NotNull(manager.customFileManager.db.GetFromPath(otherArchive));
+            string displayDirectory = Path.Combine("CustomSongs", "OLD_DRAFTS");
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    $"Checking {displayDirectory} for identical duplicate maps...",
+                    StringComparison.Ordinal));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    "Removed identical duplicate DRAFT-12639-v2-song-d6ab61adce784399a285bc3b52b24730.synth; " +
+                    "kept DRAFT-12639-v2-song.synth.",
+                    StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Removed identical duplicate") &&
+                    message.Contains(archiveDirectory, StringComparison.Ordinal));
         }
 
         [Fact]

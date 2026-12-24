@@ -1819,11 +1819,25 @@ namespace SynthRiderzManager.Content
             }
             catch (Exception e)
             {
-                logger.ErrorLog($"Failed to scan {directory} for duplicate maps: {e.Message}");
+                logger.ErrorLog(
+                    $"Failed to scan {PathDisplay.Relative(directory)} for duplicate maps: {e.Message}");
                 return 0;
             }
 
             int removed = 0;
+            bool headerWritten = false;
+            void EnsureHeader()
+            {
+                if (headerWritten)
+                {
+                    return;
+                }
+
+                LogRow(
+                    $"Checking {PathDisplay.Relative(directory)} for identical duplicate maps...");
+                headerWritten = true;
+            }
+
             foreach (var group in paths
                          .Select(path => (Path: path, Id: GetMapIdFromFileName(path)))
                          .Where(entry => entry.Id.HasValue)
@@ -1859,9 +1873,10 @@ namespace SynthRiderzManager.Content
                         }
                         catch (Exception e)
                         {
+                            EnsureHeader();
                             logger.ErrorLog(
-                                $"Failed to compare duplicate maps {PathDisplay.Relative(keepPath)} and " +
-                                $"{PathDisplay.Relative(duplicatePath)}: {e.Message}");
+                                $"Failed to compare duplicate maps {Path.GetFileName(keepPath)} and " +
+                                $"{Path.GetFileName(duplicatePath)}: {e.Message}");
                             continue;
                         }
 
@@ -1872,9 +1887,10 @@ namespace SynthRiderzManager.Content
 
                         if (customFileManager.DryRun)
                         {
+                            EnsureHeader();
                             LogRow(
                                 $"Dry run: would remove identical duplicate " +
-                                $"{PathDisplay.Relative(duplicatePath)}; kept {PathDisplay.Relative(keepPath)}.");
+                                $"{Path.GetFileName(duplicatePath)}; kept {Path.GetFileName(keepPath)}.");
                             continue;
                         }
 
@@ -1891,9 +1907,10 @@ namespace SynthRiderzManager.Content
                                     duplicateMap.FilePath,
                                     keepMetadata))
                             {
+                                EnsureHeader();
                                 logger.ErrorLog(
                                     $"Failed to move the database entry from identical duplicate " +
-                                    $"{PathDisplay.Relative(duplicatePath)} to {PathDisplay.Relative(keepPath)}; " +
+                                    $"{Path.GetFileName(duplicatePath)} to {Path.GetFileName(keepPath)}; " +
                                     "keeping both files.");
                                 continue;
                             }
@@ -1907,8 +1924,10 @@ namespace SynthRiderzManager.Content
                         }
                         catch (Exception e)
                         {
+                            EnsureHeader();
                             logger.ErrorLog(
-                                $"Failed to remove identical duplicate {PathDisplay.Relative(duplicatePath)}: {e.Message}");
+                                $"Failed to remove identical duplicate " +
+                                $"{Path.GetFileName(duplicatePath)}: {e.Message}");
                             continue;
                         }
 
@@ -1916,14 +1935,16 @@ namespace SynthRiderzManager.Content
                             duplicateMap != null &&
                             !customFileManager.db.RemoveMapByPath(duplicateMap.FilePath))
                         {
+                            EnsureHeader();
                             logger.ErrorLog(
                                 $"Failed to remove duplicate map database entry: " +
-                                $"{PathDisplay.Relative(duplicateMap.FilePath)}");
+                                $"{Path.GetFileName(duplicateMap.FilePath)}");
                         }
 
+                        EnsureHeader();
                         LogRow(
-                            $"Removed identical duplicate {PathDisplay.Relative(duplicatePath)}; " +
-                            $"kept {PathDisplay.Relative(keepPath)}.");
+                            $"Removed identical duplicate {Path.GetFileName(duplicatePath)}; " +
+                            $"kept {Path.GetFileName(keepPath)}.");
                         removed++;
                     }
                 }

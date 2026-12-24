@@ -239,6 +239,12 @@ namespace SynthRiderzManager.Content
             IReadOnlyList<CdnContentFile> selected)
         {
             int removed = 0;
+            if (selected.Count > 0)
+            {
+                _logger.DebugLog(
+                    $"Checking for identical duplicate CDN maps in {outputRoot}.");
+            }
+
             foreach (int contentId in selected.Select(file => file.ContentId).Distinct())
             {
                 string contentDirectory = Path.Combine(
@@ -262,7 +268,8 @@ namespace SynthRiderzManager.Content
                 catch (Exception e)
                 {
                     _logger.ErrorLog(
-                        $"Failed to scan {contentDirectory} for duplicate CDN maps: {e.Message}");
+                        $"Failed to scan {PathDisplay.Relative(contentDirectory, outputRoot)} " +
+                        $"for duplicate CDN maps: {e.Message}");
                     continue;
                 }
 
@@ -295,7 +302,9 @@ namespace SynthRiderzManager.Content
                         catch (Exception e)
                         {
                             _logger.ErrorLog(
-                                $"Failed to compare duplicate CDN maps {keepPath} and {duplicatePath}: {e.Message}");
+                                $"Failed to compare duplicate CDN maps " +
+                                $"{PathDisplay.Relative(keepPath, outputRoot)} and " +
+                                $"{PathDisplay.Relative(duplicatePath, outputRoot)}: {e.Message}");
                             continue;
                         }
 
@@ -311,12 +320,15 @@ namespace SynthRiderzManager.Content
                         catch (Exception e)
                         {
                             _logger.ErrorLog(
-                                $"Failed to remove identical duplicate CDN map {duplicatePath}: {e.Message}");
+                                $"Failed to remove identical duplicate CDN map " +
+                                $"{PathDisplay.Relative(duplicatePath, outputRoot)}: {e.Message}");
                             continue;
                         }
 
                         _logger.DebugLog(
-                            $"Removed identical duplicate CDN map {duplicatePath}; kept {keepPath}.");
+                            $"Removed identical duplicate CDN map " +
+                            $"{PathDisplay.Relative(duplicatePath, outputRoot)}; " +
+                            $"kept {PathDisplay.Relative(keepPath, outputRoot)}.");
                         removed++;
                     }
                 }
