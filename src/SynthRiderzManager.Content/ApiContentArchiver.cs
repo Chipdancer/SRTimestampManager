@@ -96,17 +96,28 @@ namespace SynthRiderzManager.Content
                 }
 
                 string? sourceName = item.filename_original ?? item.filename;
+                string? fileName;
                 if (string.IsNullOrWhiteSpace(sourceName) &&
                     contentType == ContentType.Playlist &&
                     !string.IsNullOrWhiteSpace(item.name))
                 {
-                    sourceName = item.name + ".playlist";
+                    fileName = ContentDownloadManager.GetSafePlaylistFileName(item.name, item.id);
+                }
+                else
+                {
+                    fileName = ContentDownloadManager.GetSafeContentFileName(
+                        contentType,
+                        sourceName,
+                        item.id);
                 }
 
-                string? fileName = ContentDownloadManager.GetSafeContentFileName(
-                    contentType,
-                    sourceName,
-                    item.id);
+                if (fileName == null &&
+                    contentType == ContentType.Playlist &&
+                    !string.IsNullOrWhiteSpace(item.name))
+                {
+                    fileName = ContentDownloadManager.GetSafePlaylistFileName(item.name, item.id);
+                }
+
                 if (fileName == null)
                 {
                     _logger.ErrorLog($"Refusing unsafe {contentType} filename for {item.id}");

@@ -623,6 +623,21 @@ namespace SynthRiderzManager.Tests
             Assert.Equal("playlist-9.playlist", ContentDownloadManager.GetSafeContentFileName(ContentType.Playlist, null, 9));
         }
 
+        [Theory]
+        [InlineData("lost | sreicht mir", "lost _ sreicht mir.playlist")]
+        [InlineData("EDM Playlist - <3", "EDM Playlist - _3.playlist")]
+        [InlineData("HOLY S***!", "HOLY S___!.playlist")]
+        [InlineData("{(\"Happy\")#B-Day}", "{(_Happy_)#B-Day}.playlist")]
+        [InlineData("Maps by .*YaMimikyu*.", "Maps by ._YaMimikyu_.playlist")]
+        [InlineData("Reynoldszahl >2300", "Reynoldszahl _2300.playlist")]
+        [InlineData("...", "playlist-9.playlist")]
+        public void GetSafePlaylistFileName_ReplacesInvalidCharacters(
+            string displayName,
+            string expected)
+        {
+            Assert.Equal(expected, ContentDownloadManager.GetSafePlaylistFileName(displayName, 9));
+        }
+
         private ContentDownloadManager CreateManager(TestHttpServer server) =>
             new(_logger, new ContentApiSource(server.BaseUrl));
     }

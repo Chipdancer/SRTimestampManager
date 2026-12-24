@@ -533,6 +533,50 @@ namespace SynthRiderzManager.Tests
                 output, "playlists", "3209", "Video Game & 8 Bit.playlist")));
         }
 
+        [Fact]
+        public async Task ApiContentArchiver_SanitizesPlaylistDisplayNames()
+        {
+            using var server = new TestHttpServer();
+            string playlists =
+                "[" +
+                "{\"id\":413,\"name\":\"Reynoldszahl >2300\",\"published\":true}," +
+                "{\"id\":1006,\"name\":\"EDM Playlist - <3\",\"published\":true}," +
+                "{\"id\":1672,\"name\":\"lost | sreicht mir\",\"published\":true}," +
+                "{\"id\":1815,\"name\":\"{(\\\"Happy\\\")#B-Day}\",\"published\":true}," +
+                "{\"id\":3134,\"name\":\"HOLY S***!\",\"published\":true}," +
+                "{\"id\":3461,\"name\":\"Maps by .*YaMimikyu*.\",\"published\":true}" +
+                "]";
+            server.Enqueue(200, playlists);
+            for (int i = 0; i < 6; i++)
+            {
+                server.Enqueue(200, $"playlist bytes {i}");
+            }
+
+            var archiver = new ApiContentArchiver(
+                new ContentApiSource(server.BaseUrl),
+                _logger);
+            string output = Path.Combine(_directory, "api-playlist-archive");
+            CdnDownloadResult result = await archiver.ArchiveAsync(
+                ContentType.Playlist,
+                new CdnDownloadOptions(output, ContentType: ContentType.Playlist));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(6, result.Downloaded);
+            Assert.Equal(0, result.Failed);
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "413", "Reynoldszahl _2300.playlist")));
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "1006", "EDM Playlist - _3.playlist")));
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "1672", "lost _ sreicht mir.playlist")));
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "1815", "{(_Happy_)#B-Day}.playlist")));
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "3134", "HOLY S___!.playlist")));
+            Assert.True(File.Exists(Path.Combine(
+                output, "playlists", "3461", "Maps by ._YaMimikyu_.playlist")));
+        }
+
         private static string ListingXml(
             string? nextToken,
             params (string Key, long Size, string? ETag)[] files)

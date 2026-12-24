@@ -502,6 +502,26 @@ namespace SynthRiderzManager.Content
             return safeName != null && ContentFileExtensions.IsAllowed(type, safeName) ? safeName : null;
         }
 
+        internal static string? GetSafePlaylistFileName(string? displayName, int id)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                return GetSafeContentFileName(ContentType.Playlist, null, id);
+            }
+
+            string sanitized = new(displayName.Trim()
+                .Select(character =>
+                    InvalidFileNameChars.Contains(character) || char.IsControl(character)
+                        ? '_'
+                        : character)
+                .ToArray());
+            sanitized = sanitized.TrimEnd(' ', '.');
+            return sanitized.Length == 0
+                ? GetSafeContentFileName(ContentType.Playlist, null, id)
+                : GetSafeContentFileName(ContentType.Playlist, sanitized + ".playlist", id)
+                    ?? GetSafeContentFileName(ContentType.Playlist, null, id);
+        }
+
         private static string DefaultExtension(ContentType type) => type switch
         {
             ContentType.Stage => ".stage",
