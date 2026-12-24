@@ -902,7 +902,8 @@ refreshes installed content files and then writes the stage rows.
 
 `srm cdn` is a backup path, separate from the normal install path. `--type` selects
 `maps`, `stages`, `avatars`, `playlists`, or `all`; maps are the default, and `all` runs
-each type in that order. Single-dash aliases such as `-type` and `-ids` are accepted. The public CDN is an
+each type in that order. `mirror` also accepts `--raw`, which bypasses API classification
+for maps and stages. Single-dash aliases such as `-type` and `-ids` are accepted. The public CDN is an
 S3-compatible bucket at `https://cdn.synthriderz.com/synthriderz/`. Its listable top-level
 prefixes are `beatmaps/`, `models/stages/`, and `events/`. There are no
 `models/avatars/` or `playlists/` objects, so avatars and playlists come from the
@@ -950,6 +951,12 @@ checks each distinct ID in batches of 10. Maps use the map availability cache; o
 use their item endpoints. A transport error is `Unknown`, so that item is skipped and the
 run reports failure. The mirror never deletes files that disappear from the source or
 prunes older versions.
+
+`--raw` is mirror-only. It removes the `CdnStatusProvider` from the CDN downloader, so
+every parsed map or stage file is eligible regardless of publication state or API errors.
+With `--raw --all`, that is every stored version of every listed map and stage. Avatars and
+playlists still use the API because the bucket has no objects for them. The `events/`
+prefix is outside the supported content types and is not mirrored.
 
 CDN downloads use `HttpUtils` retries and a per-object partial file. The listing `Size` must
 match the downloaded length before the file moves into place. `--verify-etag` also checks

@@ -381,7 +381,7 @@ The CDN command has two subcommands and supports four content types.
 
 ```text
 srm cdn install [directory] [--type maps|stages|avatars|playlists|all] [options]
-srm cdn mirror <directory> [--type maps|stages|avatars|playlists|all] [options]
+srm cdn mirror <directory> [--type maps|stages|avatars|playlists|all] [--raw] [options]
 ```
 
 `--type` defaults to `maps`. Maps and stages are read from the public CDN object listing.
@@ -422,11 +422,13 @@ builds an archive tree and never writes to `CustomSongs`, `CustomStages`, `Custo
 3. **Apply the ID range.** `--ids` filters on the numeric content ID before classification:
    `--ids 6463` is one ID, `--ids 5000-6000` is inclusive, `--ids 5000-` runs to the highest
    listed ID, and `--ids -500` starts at 1.
-4. **Classify each item.** CDN items are checked against the Synthriderz API in batches of
-   10. An item is `Published`, `Removed` (HTTP 404/410), `Draft` (`is_draft: true`),
-   `Unpublished` (`published: false`), or `Unknown` (transport error). Published and
-   removed items are included by default. Drafts need `--include-drafts`; unpublished items
-   need `--include-unpublished`. Unknown items are skipped and make the run incomplete.
+4. **Classify each item.** By default, CDN items are checked against the Synthriderz API in
+   batches of 10. An item is `Published`, `Removed` (HTTP 404/410), `Draft`
+   (`is_draft: true`), `Unpublished` (`published: false`), or `Unknown` (transport error).
+   Published and removed items are included by default. Drafts need `--include-drafts`;
+   unpublished items need `--include-unpublished`. Unknown items are skipped and make the
+   run incomplete. `--raw` on `mirror` skips this classification and includes every parsed
+   map or stage file from the CDN listing.
 5. **Select versions.** For maps, one file is kept per map ID: the highest version parsed
    from the filename by `MapVersionHelper.GetVersionNumber`, with the listing's
    `LastModified` time and then the filename as tie-breakers. For stages, every platform
@@ -453,6 +455,12 @@ Removed items stay eligible because the CDN can retain archives after the site l
 gone. An item whose status cannot be read is not guessed: it is skipped, an error is
 logged, and the command exits with status 1 even if every other file downloaded
 successfully.
+
+`--raw` is mirror-only. It bypasses the API table above for maps and stages, so drafts,
+unpublished maps, removed maps, and items the API cannot classify are all mirrored when
+they appear in the CDN listing. Use `--raw --all` to keep every stored version. Avatars and
+playlists still use the API because they are not in the CDN bucket. `--raw` does not cover
+the bucket's `events/` prefix; use an S3 client for a complete bucket copy.
 
 ### Downloads, resume, and integrity
 
@@ -486,6 +494,7 @@ API and creates the destination directories as needed.
 | `--include-drafts` | Include draft items. |
 | `--include-unpublished` | Include unpublished items. |
 | `--ids <start>[-<end>]` | Restrict the content ID range. |
+| `--raw` | Mirror every listed map or stage file without SynthRiderz API classification. Mirror only. Use with `--all` for every stored version. |
 | `--dry-run` | List items, files, routing, and total size without writing. With `--verbose`, also list removed IDs and missing files. |
 | `--overwrite` | Download even when a file with the same size already exists. |
 | `--verify-etag` | Verify single-part MD5 ETags after download. CDN types only. |
@@ -495,8 +504,8 @@ API and creates the destination directories as needed.
 
 Single-dash aliases such as `-type` and `-ids` are accepted. On Windows, avoid ending a
 quoted path with a backslash: PowerShell treats `\"` as an escaped quote, so
-`"D:\Mirror\"` becomes one argument with the following options. Write `"D:\Mirror"` or
-double the final backslash instead.
+`"D:\Mirror\"` becomes one argument with the following options. `srm` repairs that merged
+argument, but writing `"D:\Mirror"` or doubling the final backslash is clearer.
 
 ### Install destinations
 
@@ -534,10 +543,11 @@ instead of writing a duplicate. Unknown files stay untouched.
 | Default version selection | Highest version per ID; stage variants kept | Highest version per ID; stage variants kept |
 | Best use | Backup, offline archive, CDN replica | Populate or repair a live library |
 
-Both modes perform API classification and therefore need network access even with
-`--dry-run`. `--dry-run` still lists the source and checks status, but it writes no files
-and downloads no archives. On a large bucket, the API classification and listing are
-usually the slow parts; `--ids` limits both.
+Install always performs API classification. Mirror does too unless `--raw` is set, so both
+modes normally need network access even with `--dry-run`. `--dry-run` still lists the
+source and checks status, but it writes no files and downloads no archives. On a large
+bucket, the API classification and listing are usually the slow parts; `--ids` limits both,
+and `--raw` removes the classification pass.
 
 Install mode always uses the API timestamp first. If a map has been removed from the site,
 the timestamp inside `synthriderz.meta.json` is compared with the newest date in the other
@@ -560,6 +570,8 @@ srm cdn install --type playlists --ids 3209
 srm cdn mirror D:\SynthRiderzCDN --dry-run
 srm cdn mirror D:\SynthRiderzCDN --all
 srm cdn mirror D:\SynthRiderzCDN --all-versions
+srm cdn mirror D:\SynthRiderzCDN --type maps --raw --all
+srm cdn mirror D:\SynthRiderzCDN --type stages --raw --all
 srm cdn mirror D:\SynthRiderzCDN --ids 6463
 srm cdn mirror D:\SynthRiderzCDN --type stages --ids 174
 srm cdn mirror D:\SynthRiderzContent --type avatars --ids 113

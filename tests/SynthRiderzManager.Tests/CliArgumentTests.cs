@@ -121,7 +121,7 @@ namespace SynthRiderzManager.Tests
                 new[]
                 {
                     "mirror", @"D:\SynthRiderzCDN", "-type", "all", "-ids", "1-12700",
-                    "-all", "-verbose",
+                    "-all", "-raw", "-verbose",
                 },
                 errors,
                 out CdnCommandOptions? options));
@@ -131,6 +131,7 @@ namespace SynthRiderzManager.Tests
             Assert.True(options.AllVersions);
             Assert.True(options.IncludeDrafts);
             Assert.True(options.IncludeUnpublished);
+            Assert.True(options.Raw);
             Assert.True(options.Verbose);
             Assert.Equal(1, options.StartId);
             Assert.Equal(12700, options.EndId);
@@ -151,6 +152,51 @@ namespace SynthRiderzManager.Tests
                     "-type", "all", "--all", "--verbose",
                 },
                 parts);
+        }
+
+        [Fact]
+        public void CdnCommand_RepairsPowerShellConsumedBackslashQuote()
+        {
+            Assert.True(CdnCommand.TryRepairWindowsQuotedArgument(
+                @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror""  -type all --all --verbose",
+                out string[] parts));
+
+            Assert.Equal(
+                new[]
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror",
+                    "-type", "all", "--all", "--verbose",
+                },
+                parts);
+        }
+
+        [Fact]
+        public void CdnCommand_RepairsLeadingQuotedPath()
+        {
+            Assert.True(CdnCommand.TryRepairWindowsQuotedArgument(
+                @"""C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror"" -type all",
+                out string[] parts));
+
+            Assert.Equal(
+                new[]
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror",
+                    "-type", "all",
+                },
+                parts);
+        }
+
+        [Fact]
+        public void CdnRaw_IsRejectedForInstall()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.False(CdnCommandOptions.TryParse(
+                new[] { "install", "--raw" },
+                errors,
+                out _));
+
+            Assert.Contains("--raw is only valid with mirror.", errors.Messages);
         }
 
         [Fact]

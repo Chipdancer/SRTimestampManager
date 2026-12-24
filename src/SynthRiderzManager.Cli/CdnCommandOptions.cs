@@ -26,6 +26,8 @@ internal sealed class CdnCommandOptions
 
     public bool VerifyEtag { get; private set; }
 
+    public bool Raw { get; private set; }
+
     public bool Verbose { get; private set; }
 
     public int? StartId { get; private set; }
@@ -174,6 +176,10 @@ internal sealed class CdnCommandOptions
             {
                 parsed.VerifyEtag = true;
             }
+            else if (arg.Equals("--raw", StringComparison.OrdinalIgnoreCase))
+            {
+                parsed.Raw = true;
+            }
             else if (arg.Equals("--max-concurrent", StringComparison.OrdinalIgnoreCase))
             {
                 if (maxConcurrentSpecified)
@@ -235,6 +241,11 @@ internal sealed class CdnCommandOptions
         if (!parsed.Install && string.IsNullOrWhiteSpace(parsed.Directory))
         {
             errors.MissingRequiredArgument("<directory>");
+        }
+
+        if (parsed.Raw && parsed.Install)
+        {
+            errors.Add("--raw is only valid with mirror.");
         }
 
         if (errors.HasErrors)

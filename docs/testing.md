@@ -68,7 +68,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `ContentFileReconciler` | ✅ | ➖ | ➖ | ✅ | `ContentFileReconcilerTests`; rename matches by SHA-256, record identity and timestamp preservation, duplicate-hash reporting, unmanaged files, and no delete/rename behavior |
 | `ContentDownloadManager` | ✅ | ✅ | ✅ | ✅ | `ContentDownloadManagerTests`; stage/avatar/playlist targets, published/draft filtering, policy skips and brute-force reporting, vote history and content-file recording with SHA-256/MD5/length/modification time, current-identity reuse, older-version replacement at a renamed path, installed-content timestamp refresh, tombstone recheck, dry run, response filenames, safe extensions, partial-file cleanup |
 | `CdnCatalog` | ✅ | ➖ | ✅ | ➖ | `CdnArchiveTests`; paginated S3 listing, continuation tokens, per-type prefixes and extensions, safe key validation, non-map rejection |
-| `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, stage platform variants, publication filtering, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 and stage 174 |
+| `CdnBulkDownloader` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`; latest-version default, stage platform variants, publication filtering, raw mode without a status provider, `--all-versions`, `--ids`, ID ranges, size/ETag verification, partial cleanup, resume-by-size, live `srm cdn mirror --dry-run` for map 6463 and stage 174 |
 | `CdnStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal for maps and non-map item endpoints |
 | `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, `track.data.json` timestamps for old versions, CDN `LastModified` fallback, highest-version fallback without the API timestamp, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
 | `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, renamed-variant reuse without re-downloading, forced replacement targets, content-file records with cached MD5, timestamp application |
@@ -89,7 +89,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, `ContentRootResolver` modern/classic detection, and `CliArgumentErrors` unknown/missing/invalid/repeated/unexpected/incompatible diagnostics with multiple errors per run |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, comma-separated and repeated types, beatmap default, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--ids`, resume, size/ETag checks, partial cleanup |
+| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--raw`, `--ids`, resume, size/ETag checks, partial cleanup |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, automatic refresh for an uncached selector, stale-cache warning, locale-aware counts, injected mapper refresh, and refresh failure |
 | `srm override` | ✅ | ✅ | ➖ | ✅ | `ContentOverrideTests`, `CliFunctionalTests`; help, title/mapper replacement, partial updates, persistence across reload, clear-to-restore, and cached map reads |
@@ -174,11 +174,13 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.19.2:
+Manual gates to run for the next release:
 
-- On Windows PowerShell, run `srm cdn mirror "D:\Mirror\" -type all --all --dry-run`:
-  verify the trailing backslash no longer swallows the options and all four content types
-  are listed.
+- On Windows PowerShell, run `srm cdn mirror "D:\Mirror\" -type all --all --dry-run` and
+  `srm cdn mirror "D:\Mirror" -type all --all --dry-run`: verify neither form swallows the
+  options and all four content types are listed.
+- Run `srm cdn mirror D:\Mirror --type maps --raw --ids 6463 --dry-run`: verify there is no
+  `Checking SynthRiderz availability` line and the CDN file is selected.
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
   timestamp, and that the CDN `LastModified` time is used only when track data is absent.

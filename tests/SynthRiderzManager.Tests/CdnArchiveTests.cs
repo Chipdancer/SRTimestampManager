@@ -214,6 +214,31 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_WithoutStatusProviderMirrorsEveryListedItem()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                null,
+                ("beatmaps/42/42-v2-song.synth", 1, null),
+                ("beatmaps/77/DRAFT-77-v2-song.synth", 1, null),
+                ("beatmaps/88/88-v2-song.synth", 1, null),
+                ("beatmaps/99/99-v2-song.synth", 1, null)));
+            var downloader = new CdnBulkDownloader(
+                new CdnCatalog(server.BaseUrl),
+                _logger);
+
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    Path.Combine(_directory, "raw"),
+                    DryRun: true,
+                    LatestVersionOnly: false));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(4, result.ItemsSelected);
+            Assert.Equal(4, result.FilesSelected);
+        }
+
+        [Fact]
         public async Task DownloadAsync_DryRunReportsWithoutCreatingTheOutput()
         {
             using var server = new TestHttpServer();

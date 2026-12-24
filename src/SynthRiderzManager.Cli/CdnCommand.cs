@@ -51,6 +51,7 @@ internal static class CdnCommand
         bool includeDrafts = options.IncludeDrafts;
         bool includeUnpublished = options.IncludeUnpublished;
         bool verifyEtag = options.VerifyEtag;
+        bool raw = options.Raw;
         bool verbose = options.Verbose;
         int? startId = options.StartId;
         int? endId = options.EndId;
@@ -171,10 +172,10 @@ internal static class CdnCommand
         var files = new CustomFileManager(logger) { DryRun = dryRun };
         var downloadManager = new SynthriderzDownloadManager(logger, files);
         var catalog = new CdnCatalog();
-        var downloader = new CdnBulkDownloader(
-            catalog,
-            logger,
-            new CdnStatusProvider(downloadManager, logger: logger));
+        ICdnStatusProvider? statusProvider = raw
+            ? null
+            : new CdnStatusProvider(downloadManager, logger: logger);
+        var downloader = new CdnBulkDownloader(catalog, logger, statusProvider);
         try
         {
             ConsoleOutput.WriteInfo($"Listing CDN {contentType.ToString().ToLowerInvariant()} inventory...");
@@ -235,19 +236,41 @@ internal static class CdnCommand
     internal static bool TryRepairWindowsQuotedArgument(string arg, out string[] parts)
     {
         parts = Array.Empty<string>();
+        if (string.IsNullOrEmpty(arg))
+        {
+            return false;
+        }
+
         int quote = arg.IndexOf('"');
-        if (quote <= 0)
+        if (quote < 0)
         {
             return false;
         }
 
-        string path = arg[..quote];
-        if (!path.EndsWith('\\'))
+        string path;
+        string tail;
+        if (quote == 0)
+        {
+            int closing = arg.IndexOf('"', 1);
+            if (closing <= 1)
+            {
+                return false;
+            }
+
+            path = arg[1..closing];
+            tail = arg[(closing + 1)..].Trim();
+        }
+        else
+        {
+            path = arg[..quote];
+            tail = arg[(quote + 1)..].Trim();
+        }
+
+        if (path.Length == 0 || (tail.Length > 0 && !tail.StartsWith('-')))
         {
             return false;
         }
 
-        string tail = arg[(quote + 1)..].Trim();
         if (tail.Length == 0)
         {
             parts = new[] { path };
@@ -635,7 +658,7 @@ internal static class CdnCommand
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
         ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type|all>] [options]");
-        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type|all>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type|all>] [--raw] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Modes");
@@ -658,6 +681,8 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  Default: highest version per ID; stages keep every platform variant.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Options");
+        ConsoleOutput.WriteHelpLine("  --raw                      Mirror every listed map or stage file without the SynthRiderz API.");
+        ConsoleOutput.WriteHelpLine("                             Use with --all for every stored version. API types still use the API.");
         ConsoleOutput.WriteHelpLine("  --dry-run                  Report the plan without writing files.");
         ConsoleOutput.WriteHelpLine("  --overwrite                Download files even when a matching file exists.");
         ConsoleOutput.WriteHelpLine("  --verify-etag              Verify single-part ETags (MD5) after download.");
@@ -672,6 +697,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --ids 6000-6500 --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --all --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type all --all --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type maps --raw --all");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
     }
