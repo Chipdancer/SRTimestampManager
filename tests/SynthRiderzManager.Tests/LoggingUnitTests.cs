@@ -63,7 +63,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ConsoleLogHandler_WritesAllLogKindsWhenOutputIsRedirected()
+        public static void ConsoleLogHandler_WritesAllLogKindsWhenOutputIsRedirected()
         {
             var logger = new ConsoleLogHandler { Verbose = true };
 
@@ -77,7 +77,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ConsoleLogHandler_SuppressesDebugMessagesWhenNotVerbose()
+        public static void ConsoleLogHandler_SuppressesDebugMessagesWhenNotVerbose()
         {
             var logger = new ConsoleLogHandler { Verbose = false };
 

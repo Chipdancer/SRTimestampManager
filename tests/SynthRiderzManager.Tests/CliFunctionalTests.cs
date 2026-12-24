@@ -179,6 +179,45 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Srm_CdnBackfillCopiesLibraryAssets()
+        {
+            Directory.CreateDirectory(Path.Combine(_contentRoot, "CustomStages"));
+            File.WriteAllText(
+                Path.Combine(_contentRoot, "CustomStages", "456-stage.stage"),
+                "stage");
+            string mirror = Path.Combine(_directory, "mirror");
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "cdn", "backfill", _contentRoot, mirror, "--type", "stages",
+            }));
+
+            Assert.Contains("Backfill complete", capture.Out);
+            Assert.True(File.Exists(Path.Combine(
+                mirror,
+                "models",
+                "stages",
+                "456",
+                "456-stage.stage")));
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "cdn", "backfill", "--help" }));
+            Assert.Contains("srm cdn backfill", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[] { "cdn", "backfill" }));
+            Assert.Contains("srm cdn backfill", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(new[]
+            {
+                "cdn", "backfill", _contentRoot,
+            }));
+            Assert.Contains("Invalid arguments", capture.Error);
+        }
+
+        [Fact]
         public async Task Srm_DownloadRejectsScanOnlyFlagsWithoutScanAll()
         {
             using var capture = new ConsoleCapture();
@@ -1015,7 +1054,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public async Task DownloadAllCommand_HelpAndInvalidArgumentsReturnWithoutNetwork()
+        public static async Task DownloadAllCommand_HelpAndInvalidArgumentsReturnWithoutNetwork()
         {
             using var capture = new ConsoleCapture();
 

@@ -9,6 +9,12 @@ internal static class CdnCommand
     internal static async Task<int> RunAsync(string[] args)
     {
         args = RepairWindowsQuotedArguments(args);
+        if (args.Length > 0 &&
+            args[0].Equals("backfill", StringComparison.OrdinalIgnoreCase))
+        {
+            return await CdnBackfillCommand.RunAsync(args[1..]);
+        }
+
         if (args.Length == 0 || args.Any(IsHelpOption))
         {
             PrintHelp();
@@ -659,6 +665,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpSection("Usage");
         ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type|all>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type|all>] [--raw] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill <library> <mirror> [--type <type|all>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Modes");
@@ -666,9 +673,11 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("            [directory] is an optional SynthRidersUC root.");
         ConsoleOutput.WriteHelpLine("  mirror    Copy the bucket layout to <directory>/<prefix>/<id>/<filename>.");
         ConsoleOutput.WriteHelpLine("            The target directory is required.");
+        ConsoleOutput.WriteHelpLine("  backfill  Copy library assets missing from <mirror> into the bucket layout.");
+        ConsoleOutput.WriteHelpLine("            <library> is a SynthRidersUC root.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Content types");
-        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists|all   Default: maps.");
+        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists|all   Default: maps; all for backfill.");
         ConsoleOutput.WriteHelpLine("  Maps and stages are read from the CDN object listing.");
         ConsoleOutput.WriteHelpLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
         Console.WriteLine();
@@ -700,5 +709,6 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type maps --raw --all");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --dry-run");
     }
 }

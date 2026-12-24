@@ -108,7 +108,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ContentMetadataSnapshot_SerializesTheFullSitePayload()
+        public static void ContentMetadataSnapshot_SerializesTheFullSitePayload()
         {
             var playlist = new PlaylistItem
             {

@@ -266,7 +266,7 @@ namespace SynthRiderzManager.Content
             }
 
             // Download
-            var downloaded = await DownloadInternal(manager, toDownload);
+            var downloaded = await DownloadInternal((TorrentManager)manager, toDownload);
             if (downloaded == null || downloaded.Count != 1)
             {
                 _logger.ErrorLog("Download failed");
@@ -508,7 +508,7 @@ namespace SynthRiderzManager.Content
 
             // Filter. All start as DoNotDownload, so just enable valid maps
             var startTimestampSec = startTime.ToUnixTimeSeconds();
-            var toDownload = await FilterMapsForDownload(manager, includedDifficulties, startTimestampSec, cancellationToken);
+            var toDownload = await FilterMapsForDownload((TorrentManager)manager, includedDifficulties, startTimestampSec, cancellationToken);
 
             // Do the actual downloading
             if (toDownload.Count == 0)
@@ -633,7 +633,7 @@ namespace SynthRiderzManager.Content
                 // Get from mag link if not found
                 if (_magnetLink != null)
                 {
-                    _songTorrent ??= await GetTorrentFromMagLink(_magnetLink);
+                    _songTorrent ??= await GetTorrentFromMagLink((MagnetLink)_magnetLink);
                 }
             }
 
@@ -733,7 +733,7 @@ namespace SynthRiderzManager.Content
                 await _clientEngine.RemoveAsync(_songTorrentManager);
             }
 
-            var torrent = GetTorrentFromCache() ?? await GetTorrentFromMagLink(_magnetLink!);
+            var torrent = GetTorrentFromCache() ?? await GetTorrentFromMagLink((MagnetLink)_magnetLink!);
             if (torrent == null)
                 return null;
 

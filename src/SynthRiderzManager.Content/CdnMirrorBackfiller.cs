@@ -1,0 +1,606 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using SynthRiderzManager.Core;
+using SynthRiderzManager.Core.Models;
+
+// Avoid annoying warnings in Unity
+#nullable enable
+
+namespace SynthRiderzManager.Content
+{
+    public sealed record CdnBackfillOptions(
+        string LibraryRoot,
+        string MirrorRoot,
+        ContentType? ContentType = null,
+        bool DryRun = false,
+        bool Overwrite = false);
+
+    public sealed record CdnBackfillItem(
+        ContentType ContentType,
+        int ContentId,
+        string SourcePath,
+        string TargetPath,
+        long Size);
+
+    public sealed record CdnBackfillResult(
+        bool Success,
+        int Scanned,
+        int Identified,
+        int AlreadyPresent,
+        int Copied,
+        int Failed,
+        long BytesCopied,
+        IReadOnlyList<CdnBackfillItem> Missing,
+        IReadOnlyList<string> Skipped);
+
+    /// <summary>
+    /// Copies assets from a live Synth Riders library into a CDN-shaped mirror. Existing
+    /// mirror files are left alone; only missing files are added.
+    /// </summary>
+    public sealed class CdnMirrorBackfiller
+    {
+        private const string MetadataFileName = "synthriderz.meta.json";
+        private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
+        private static readonly char[] InvalidFileNameChars = "<>:\"/\\|?*".ToCharArray();
+        private static readonly ContentType[] DefaultContentTypes =
+        {
+            ContentType.Map,
+            ContentType.Stage,
+            ContentType.Avatar,
+            ContentType.Playlist,
+        };
+
+        private sealed record LocalAssetCandidate(
+            ContentType ContentType,
+            int ContentId,
+            string SourcePath,
+            ContentMetadataSnapshot? Metadata);
+
+        private readonly ILogHandler _logger;
+
+        public CdnMirrorBackfiller(ILogHandler logger)
+        {
+            _logger = logger;
+        }
+
+        public async Task<CdnBackfillResult> BackfillAsync(
+            CdnBackfillOptions options,
+            CancellationToken cancellationToken = default)
+        {
+            string libraryRoot = ContentRootResolver.Resolve(options.LibraryRoot);
+            if (!Directory.Exists(libraryRoot))
+            {
+                throw new DirectoryNotFoundException(
+                    $"Library directory does not exist: {libraryRoot}");
+            }
+
+            string mirrorRoot = Path.GetFullPath(
+                ContentRootResolver.Normalize(options.MirrorRoot));
+            if (File.Exists(mirrorRoot))
+            {
+                throw new IOException($"Mirror path is a file: {mirrorRoot}");
+            }
+
+            if (string.Equals(
+                    Path.GetFullPath(libraryRoot).TrimEnd(Path.DirectorySeparatorChar),
+                    mirrorRoot.TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "The library and mirror directories must be different.");
+            }
+
+            foreach (string contentDirectory in new[]
+                     {
+                         Path.Combine(libraryRoot, "CustomSongs"),
+                         Path.Combine(libraryRoot, "CustomStages"),
+                         Path.Combine(libraryRoot, "CustomAvatars"),
+                         Path.Combine(libraryRoot, "Avatars"),
+                         Path.Combine(libraryRoot, "CustomPlaylists"),
+                     })
+            {
+                if (Directory.Exists(contentDirectory) &&
+                    FileUtils.IsPathInside(contentDirectory, mirrorRoot))
+                {
+                    throw new InvalidOperationException(
+                        "The mirror directory must be outside the library content folders.");
+                }
+            }
+
+            var database = new LocalDatabase(_logger);
+            string previousOverride = FileUtils.OverrideSynthCustomContentDir;
+            FileUtils.OverrideSynthCustomContentDir = libraryRoot;
+            try
+            {
+                await LoadDatabaseAsync(database, cancellationToken);
+                return await ScanAndCopyAsync(
+                    options,
+                    libraryRoot,
+                    mirrorRoot,
+                    database,
+                    cancellationToken);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = previousOverride;
+            }
+        }
+
+        private static async Task LoadDatabaseAsync(
+            LocalDatabase database,
+            CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await database.LoadApiCacheExisting(logMessages: false);
+            string databasePath = Path.Combine(
+                FileUtils.SynthCustomContentDir,
+                "SynthRiderzManager",
+                "library.sqlite");
+            if (File.Exists(databasePath))
+            {
+                await database.LoadExisting(logMessages: false, loadApiCache: false);
+            }
+        }
+
+        private async Task<CdnBackfillResult> ScanAndCopyAsync(
+            CdnBackfillOptions options,
+            string libraryRoot,
+            string mirrorRoot,
+            LocalDatabase database,
+            CancellationToken cancellationToken)
+        {
+            var candidates = new List<LocalAssetCandidate>();
+            var skipped = new List<string>();
+            int scanned = 0;
+            foreach (ContentType contentType in GetContentTypes(options))
+            {
+                foreach (string path in EnumerateContentFiles(contentType, libraryRoot))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    scanned++;
+                    if (!TryResolveContentId(contentType, path, database, out int contentId))
+                    {
+                        skipped.Add(path);
+                        _logger.DebugLog(
+                            $"Skipping {contentType.ToString().ToLowerInvariant()} without a Z ID: {path}");
+                        continue;
+                    }
+
+                    candidates.Add(new LocalAssetCandidate(
+                        contentType,
+                        contentId,
+                        path,
+                        database.GetContentMetadata(
+                            DownloadPolicy.FormatContentKey(contentType, contentId))));
+                }
+            }
+
+            var localFileCounts = candidates
+                .GroupBy(candidate => (candidate.ContentType, candidate.ContentId))
+                .ToDictionary(group => group.Key, group => group.Count());
+            var items = new List<CdnBackfillItem>();
+            foreach (LocalAssetCandidate candidate in candidates)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                bool onlyLocalFileForId =
+                    localFileCounts[(candidate.ContentType, candidate.ContentId)] == 1;
+                string? fileName = GetPreferredFileName(
+                    candidate.ContentType,
+                    candidate.ContentId,
+                    candidate.SourcePath,
+                    candidate.Metadata,
+                    onlyLocalFileForId);
+                if (fileName == null)
+                {
+                    skipped.Add(candidate.SourcePath);
+                    _logger.DebugLog(
+                        $"Skipping {candidate.ContentType.ToString().ToLowerInvariant()} with an unsafe filename: {candidate.SourcePath}");
+                    continue;
+                }
+
+                string targetPath = Path.GetFullPath(Path.Combine(
+                    mirrorRoot,
+                    CdnContentPaths.GetBucketPrefix(candidate.ContentType)
+                        .Replace('/', Path.DirectorySeparatorChar),
+                    candidate.ContentId.ToString(),
+                    fileName));
+                if (!FileUtils.IsPathInside(mirrorRoot, targetPath))
+                {
+                    skipped.Add(candidate.SourcePath);
+                    _logger.ErrorLog(
+                        $"Refusing {candidate.ContentType.ToString().ToLowerInvariant()} path outside the mirror: {fileName}");
+                    continue;
+                }
+
+                long size;
+                try
+                {
+                    size = new FileInfo(candidate.SourcePath).Length;
+                }
+                catch (Exception e) when (
+                    e is IOException ||
+                    e is UnauthorizedAccessException)
+                {
+                    skipped.Add(candidate.SourcePath);
+                    _logger.ErrorLog($"Failed to read {candidate.SourcePath}: {e.Message}");
+                    continue;
+                }
+
+                items.Add(new CdnBackfillItem(
+                    candidate.ContentType,
+                    candidate.ContentId,
+                    Path.GetFullPath(candidate.SourcePath),
+                    targetPath,
+                    size));
+            }
+
+            var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var missing = new List<CdnBackfillItem>();
+            int alreadyPresent = 0;
+            foreach (CdnBackfillItem item in items
+                         .OrderBy(item => item.ContentType)
+                         .ThenBy(item => item.ContentId)
+                         .ThenBy(item => item.SourcePath, StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!seenTargets.Add(item.TargetPath))
+                {
+                    skipped.Add(item.SourcePath);
+                    _logger.DebugLog(
+                        $"Skipping duplicate source for {item.TargetPath}: {item.SourcePath}");
+                    continue;
+                }
+
+                if (File.Exists(item.TargetPath) && !options.Overwrite)
+                {
+                    alreadyPresent++;
+                    continue;
+                }
+
+                missing.Add(item);
+            }
+
+            if (options.DryRun)
+            {
+                foreach (CdnBackfillItem item in missing)
+                {
+                    _logger.DebugLog(
+                        $"Would copy {item.SourcePath} to {item.TargetPath}");
+                }
+
+                return new CdnBackfillResult(
+                    true,
+                    scanned,
+                    items.Count,
+                    alreadyPresent,
+                    0,
+                    0,
+                    missing.Sum(item => item.Size),
+                    missing,
+                    skipped);
+            }
+
+            int copied = 0;
+            int failed = 0;
+            long bytesCopied = 0;
+            foreach (CdnBackfillItem item in missing)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (CopyAsset(item, options.Overwrite))
+                {
+                    copied++;
+                    bytesCopied += item.Size;
+                }
+                else
+                {
+                    failed++;
+                }
+            }
+
+            return new CdnBackfillResult(
+                failed == 0,
+                scanned,
+                items.Count,
+                alreadyPresent,
+                copied,
+                failed,
+                bytesCopied,
+                missing,
+                skipped);
+        }
+
+        private static IReadOnlyList<ContentType> GetContentTypes(CdnBackfillOptions options) =>
+            options.ContentType.HasValue
+                ? new[] { options.ContentType.Value }
+                : DefaultContentTypes;
+
+        private IEnumerable<string> EnumerateContentFiles(
+            ContentType contentType,
+            string libraryRoot)
+        {
+            string directory = contentType switch
+            {
+                ContentType.Map => Path.Combine(libraryRoot, "CustomSongs"),
+                ContentType.Stage => FileUtils.CustomStagesPath,
+                ContentType.Avatar => FileUtils.CustomAvatarsPath,
+                ContentType.Playlist => FileUtils.CustomPlaylistsPath,
+                _ => throw new ArgumentOutOfRangeException(nameof(contentType), contentType, null),
+            };
+            if (!Directory.Exists(directory))
+            {
+                yield break;
+            }
+
+            string[] paths;
+            try
+            {
+                paths = Directory.GetFiles(directory, "*", SearchOption.AllDirectories);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                _logger.ErrorLog($"Failed to scan {directory}: {e.Message}");
+                yield break;
+            }
+
+            foreach (string path in paths)
+            {
+                if (contentType == ContentType.Map)
+                {
+                    if (!path.EndsWith(".synth", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+                else if (!ContentFileExtensions.IsAllowed(contentType, Path.GetFileName(path)))
+                {
+                    continue;
+                }
+
+                yield return path;
+            }
+        }
+
+        private static bool TryResolveContentId(
+            ContentType contentType,
+            string path,
+            LocalDatabase database,
+            out int contentId)
+        {
+            contentId = 0;
+            string fullPath = Path.GetFullPath(path);
+            if (contentType == ContentType.Map)
+            {
+                MapMetadata? local = database.GetFromPath(fullPath);
+                if (local != null && local.id > 0)
+                {
+                    contentId = local.id;
+                    return true;
+                }
+
+                if (TryReadMapMetadataId(fullPath, out int metadataId))
+                {
+                    contentId = metadataId;
+                    return true;
+                }
+            }
+            else
+            {
+                ContentFileRecord? record = database.GetContentFileByPath(fullPath);
+                if (record != null && record.ContentId > 0)
+                {
+                    contentId = record.ContentId;
+                    return true;
+                }
+            }
+
+            contentId = GetLeadingId(Path.GetFileName(path));
+            return contentId > 0;
+        }
+
+        private static bool TryReadMapMetadataId(string path, out int id)
+        {
+            id = 0;
+            try
+            {
+                using var stream = new FileStream(
+                    path,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read);
+                using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+                ZipArchiveEntry? entry = archive.Entries.FirstOrDefault(candidate =>
+                    string.Equals(
+                        candidate.FullName,
+                        MetadataFileName,
+                        StringComparison.OrdinalIgnoreCase));
+                if (entry == null || entry.Length > MaxMetadataEntryBytes)
+                {
+                    return false;
+                }
+
+                using var reader = new StreamReader(entry.Open());
+                JObject metadata = JObject.Parse(reader.ReadToEnd());
+                return int.TryParse(metadata["id"]?.ToString(), out id) && id > 0;
+            }
+            catch (Exception e) when (
+                e is IOException ||
+                e is InvalidDataException ||
+                e is UnauthorizedAccessException ||
+                e is Newtonsoft.Json.JsonException)
+            {
+                return false;
+            }
+        }
+
+        private static int GetLeadingId(string fileName)
+        {
+            string name = Path.GetFileNameWithoutExtension(fileName);
+            if (name.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase))
+            {
+                name = name["DRAFT-".Length..];
+            }
+
+            int separator = name.IndexOf('-');
+            string idText = separator > 0 ? name[..separator] : name;
+            return int.TryParse(idText, out int id) && id > 0 ? id : 0;
+        }
+
+        private static string? GetPreferredFileName(
+            ContentType contentType,
+            int contentId,
+            string sourcePath,
+            ContentMetadataSnapshot? metadata,
+            bool onlyLocalFileForId)
+        {
+            string localName = Path.GetFileName(sourcePath);
+            string? metadataName = contentType switch
+            {
+                ContentType.Map => FirstNonEmpty(
+                    metadata?.CdnFileName,
+                    metadata?.Filename),
+                ContentType.Stage => FirstNonEmpty(
+                    metadata?.CdnFileName,
+                    metadata?.Filename),
+                ContentType.Avatar => FirstNonEmpty(
+                    metadata?.FilenameOriginal,
+                    metadata?.Filename),
+                ContentType.Playlist => FirstNonEmpty(
+                    metadata?.FilenameOriginal,
+                    metadata?.Filename,
+                    string.IsNullOrWhiteSpace(metadata?.Name)
+                        ? null
+                        : metadata!.Name + ".playlist"),
+                _ => null,
+            };
+
+            string chosen = localName;
+            if (contentType == ContentType.Map)
+            {
+                if (!LooksLikeMapName(localName, contentId) &&
+                    !string.IsNullOrWhiteSpace(metadataName))
+                {
+                    chosen = metadataName!;
+                }
+            }
+            else if (contentType == ContentType.Stage)
+            {
+                if (!string.IsNullOrWhiteSpace(metadataName) &&
+                    (onlyLocalFileForId || ContainsWhitespace(localName)))
+                {
+                    chosen = metadataName!;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(metadataName))
+            {
+                chosen = metadataName!;
+            }
+
+            return SanitizeFileName(contentType, chosen, contentId, localName);
+        }
+
+        private static string? SanitizeFileName(
+            ContentType contentType,
+            string fileName,
+            int contentId,
+            string fallbackName)
+        {
+            if (contentType == ContentType.Map)
+            {
+                return SanitizeMapFileName(fileName) ??
+                       SanitizeMapFileName(fallbackName);
+            }
+
+            string? safe = ContentDownloadManager.GetSafeContentFileName(
+                contentType,
+                fileName,
+                contentId);
+            if (safe != null)
+            {
+                return safe;
+            }
+
+            string? fallback = ContentDownloadManager.GetSafeContentFileName(
+                contentType,
+                fallbackName,
+                contentId);
+            return fallback ?? ContentDownloadManager.GetSafeContentFileName(
+                contentType,
+                null,
+                contentId);
+        }
+
+        private static string? SanitizeMapFileName(string fileName)
+        {
+            string name = Path.GetFileName(fileName);
+            if (string.IsNullOrWhiteSpace(name) ||
+                name is "." or ".." ||
+                name.IndexOfAny(InvalidFileNameChars) >= 0 ||
+                name.Any(char.IsControl) ||
+                name.EndsWith(" ", StringComparison.Ordinal) ||
+                name.EndsWith(".", StringComparison.Ordinal) ||
+                !name.EndsWith(".synth", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return name;
+        }
+
+        private static bool LooksLikeMapName(string fileName, int contentId) =>
+            fileName.StartsWith($"{contentId}-", StringComparison.OrdinalIgnoreCase) ||
+            fileName.StartsWith($"DRAFT-{contentId}-", StringComparison.OrdinalIgnoreCase);
+
+        private static bool ContainsWhitespace(string value) =>
+            value.Any(char.IsWhiteSpace);
+
+        private static string? FirstNonEmpty(params string?[] values) =>
+            values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+
+        private bool CopyAsset(CdnBackfillItem item, bool overwrite)
+        {
+            string? directory = Path.GetDirectoryName(item.TargetPath);
+            if (string.IsNullOrEmpty(directory))
+            {
+                _logger.ErrorLog($"Mirror target has no directory: {item.TargetPath}");
+                return false;
+            }
+
+            string tempPath = Path.Combine(
+                directory,
+                $".srm-backfill-{Guid.NewGuid():N}.partial");
+            try
+            {
+                Directory.CreateDirectory(directory);
+                File.Copy(item.SourcePath, tempPath, overwrite: true);
+                File.SetLastWriteTimeUtc(
+                    tempPath,
+                    File.GetLastWriteTimeUtc(item.SourcePath));
+                File.Move(tempPath, item.TargetPath, overwrite);
+                _logger.DebugLog(
+                    $"Copied {item.SourcePath} to {item.TargetPath}");
+                return true;
+            }
+            catch (Exception e) when (
+                e is IOException ||
+                e is UnauthorizedAccessException)
+            {
+                _logger.ErrorLog(
+                    $"Failed to copy {item.SourcePath} to {item.TargetPath}: {e.Message}");
+                return false;
+            }
+            finally
+            {
+                if (File.Exists(tempPath))
+                {
+                    FileUtils.DeleteFile(tempPath, _logger);
+                }
+            }
+        }
+    }
+}

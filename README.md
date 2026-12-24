@@ -21,6 +21,7 @@ Tests live in `tests/SynthRiderzManager.Tests`. The supported entry point is `sr
 srm download [directory] [options]     # download beatmaps, stages, avatars, or playlists
 srm cdn install [directory] [options]  # install missing CDN versions into a live library
 srm cdn mirror <directory> [options]   # mirror the CDN archive tree
+srm cdn backfill <library> <mirror>    # add library assets missing from a mirror
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
 srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply resolved timestamps
 srm policy [command]                   # inspect or edit download policy
@@ -377,11 +378,12 @@ srm download --override-policy --reason "manual review"
 
 ## CDN archive (`srm cdn`)
 
-The CDN command has two subcommands and supports four content types.
+The CDN command has three subcommands and supports four content types.
 
 ```text
 srm cdn install [directory] [--type maps|stages|avatars|playlists|all] [options]
 srm cdn mirror <directory> [--type maps|stages|avatars|playlists|all] [--raw] [options]
+srm cdn backfill <library> <mirror> [--type maps|stages|avatars|playlists|all] [options]
 ```
 
 `--type` defaults to `maps`. Maps and stages are read from the public CDN object listing.
@@ -462,6 +464,42 @@ they appear in the CDN listing. Use `--raw --all` to keep every stored version. 
 playlists still use the API because they are not in the CDN bucket. `--raw` does not cover
 the bucket's `events/` prefix; use an S3 client for a complete bucket copy.
 
+### Backfill a mirror from a library
+
+`srm cdn backfill` is the reverse of `srm cdn install` for archive files. It scans a live
+SynthRidersUC library, finds assets that are absent from an existing `srm cdn mirror`
+folder, and copies them into the mirror's bucket layout. It never deletes or rewrites a
+mirror file unless `--overwrite` is set.
+
+```powershell
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --dry-run
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --type maps
+```
+
+The command reads maps from `CustomSongs` and its archive folders (`OLD_DRAFTS`,
+`OLD_VERSIONS`, `UNPUBLISHED`, `REMOVED`, and `PRIVATE`), stages from `CustomStages`,
+avatars from `CustomAvatars`, and playlists from `CustomPlaylists`. A map's Z ID comes from
+`synthriderz.meta.json`, then from `library.sqlite`, then from a leading `<id>-` filename.
+Stages, avatars, and playlists use `library.sqlite` first and the leading `<id>-` filename
+second. Files without a Z ID are skipped and reported.
+
+The target name is the mirror name, not necessarily the local name. For maps and stages,
+the command uses `library.sqlite` CDN metadata when the local file is renamed; for avatars
+and playlists it uses the API filename stored in `library.sqlite`. Without that metadata it
+keeps the local filename. The target paths are:
+
+```text
+<mirror>/beatmaps/<id>/<filename>
+<mirror>/models/stages/<id>/<filename>
+<mirror>/models/avatars/<id>/<filename>
+<mirror>/playlists/<id>/<filename>
+```
+
+`--type` defaults to `all` for `backfill`. `--dry-run` reports the missing assets without
+creating the mirror. `--overwrite` replaces an existing target. `--verbose` lists every
+asset copied or planned. The command is local-only; it does not query the Synthriderz API.
+
 ### Downloads, resume, and integrity
 
 The command does not need a filename in advance. It discovers files from the listing or the
@@ -501,6 +539,10 @@ API and creates the destination directories as needed.
 | `--max-concurrent <1-16>` | Parallel CDN downloads. Default: `4`. |
 | `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
 | `--verbose` | Show listing progress, ignored-file counts, removed IDs, missing files, and skipped files. |
+
+`backfill` uses only `--type`, `--dry-run`, `--overwrite`, and `--verbose`; `--all`,
+`--all-versions`, `--include-drafts`, `--include-unpublished`, `--ids`, `--raw`,
+`--verify-etag`, `--max-concurrent`, and `--timeout` belong to `install` and `mirror`.
 
 Single-dash aliases such as `-type` and `-ids` are accepted. On Windows, avoid ending a
 quoted path with a backslash: PowerShell treats `\"` as an escaped quote, so
@@ -576,6 +618,9 @@ srm cdn mirror D:\SynthRiderzCDN --ids 6463
 srm cdn mirror D:\SynthRiderzCDN --type stages --ids 174
 srm cdn mirror D:\SynthRiderzContent --type avatars --ids 113
 srm cdn mirror D:\SynthRiderzContent --type playlists --ids 3209
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --dry-run
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --type maps
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --type stages
 ```
 
 ## Fix (`srm fix`)
@@ -607,6 +652,15 @@ srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
+
+## Version 1.20.0
+
+- Added `srm cdn backfill <library> <mirror>` to copy local library assets that are
+  missing from a CDN mirror into the mirror's bucket layout. It resolves Z IDs from
+  `synthriderz.meta.json`, `library.sqlite`, or a leading `<id>-` filename; skips existing
+  targets unless `--overwrite` is set; supports `--dry-run`, `--type`, and `--verbose`;
+  and never deletes mirror files.
+- Stage handling now recognizes `.spinstage` files.
 
 ## Version 1.19.3
 
@@ -1142,8 +1196,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.19.3
-git push origin v1.19.3
+git tag v1.20.0
+git push origin v1.20.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1157,7 +1211,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.19.3
+pwsh ./scripts/Publish-Release.ps1 -Version 1.20.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_19_3.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_20_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

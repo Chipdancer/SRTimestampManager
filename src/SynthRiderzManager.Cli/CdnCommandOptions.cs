@@ -260,7 +260,7 @@ internal sealed class CdnCommandOptions
     private static string NormalizeOption(string arg) =>
         arg.Length > 1 && arg[0] == '-' && arg[1] != '-' ? "-" + arg : arg;
 
-    private static bool TryParseContentType(string value, out ContentType contentType)
+    internal static bool TryParseContentType(string value, out ContentType contentType)
     {
         switch (value.ToLowerInvariant())
         {

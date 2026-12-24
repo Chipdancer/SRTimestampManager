@@ -14,7 +14,7 @@ namespace SynthRiderzManager.Core
         private static readonly IReadOnlyDictionary<ContentType, string[]> Allowed =
             new Dictionary<ContentType, string[]>
             {
-                [ContentType.Stage] = new[] { ".stage", ".stagequest", ".spinstagequest", ".stagedroid" },
+                [ContentType.Stage] = new[] { ".stage", ".stagequest", ".spinstage", ".spinstagequest", ".stagedroid" },
                 [ContentType.Avatar] = new[] { ".vrm", ".avatar", ".avtr" },
                 [ContentType.Playlist] = new[] { ".playlist" },
             };

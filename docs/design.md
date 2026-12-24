@@ -84,6 +84,7 @@ live in `docs/testing.md`.
 | D70 | CLI argument errors name the offending flags, expected values, and conflict reasons | Fixed |
 | D71 | Console colors are semantic, and bulk row lists alternate base and dark shades | Fixed |
 | D72 | Non-map content identity is hash-first, so renames keep their record and avoid duplicate downloads | Fixed |
+| D73 | A local library can backfill missing archive files into an existing CDN mirror | Fixed |
 
 ## Implementation status
 
@@ -171,6 +172,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D70 | Named CLI argument diagnostics | Implemented | `CliArgumentErrors`, `CdnCommandOptions`, `CliArgumentTests`, `CliFunctionalTests`; named unknown, missing-value, invalid-value, repeated, unexpected, and incompatible flags accumulate in one run |
 | D71 | Semantic console palette and alternating row shades | Implemented | `ConsoleOutput`, `RowColorAlternator`, `ConsoleOutputTests`; bulk rows alternate base/dark shades without changing text or redirected output |
 | D72 | Hash-first content identity and rename preservation | Implemented | `LocalDatabase` hash index, `ContentFileReconciler`, `ContentDownloadManager`, `CdnContentInstaller`, `CustomFileManager.FilterOutExistingMaps`, `ContentFileReconcilerTests`, `ContentDownloadManagerTests`, `CdnContentInstallerTests`, `FileManagerUnitTests`; renames keep records and filenames, unknown files stay unmanaged, duplicates are reported, and a renamed map is not downloaded again |
+| D73 | Library-to-mirror backfill | Implemented | `CdnMirrorBackfiller`, `srm cdn backfill`, `CdnMirrorBackfillTests`; local-only copy of missing assets into bucket paths |
 
 ## 1. Product and CLI
 
@@ -182,6 +184,7 @@ The product is **SynthRiderzManager**. The primary executable is **`srm`** with:
 srm download [directory] [options]
 srm cdn install [directory] [options]
 srm cdn mirror <directory> [options]
+srm cdn backfill <library> <mirror> [options]
 srm content recheck <type>:<id> [directory]
 srm fix [directory]
 srm policy [command]
@@ -1196,6 +1199,35 @@ first.
 `StagesCache.file_name` is not rewritten on a rename without explicit approval. The
 reconciler reports the likely stale row and leaves it unchanged.
 
+### D73 — Library-to-mirror backfill
+
+`srm cdn mirror` builds a mirror from the remote CDN listing. It cannot recover an object
+that is no longer listed, even when the live library still has the file. `srm cdn backfill`
+covers that gap without changing mirror or install semantics:
+
+```text
+library scan -> resolve Z ID -> choose mirror filename -> skip existing target -> copy
+```
+
+The scan is local-only. Maps come from `CustomSongs` and every nested archive folder;
+stages, avatars, and playlists come from their live content folders. Map IDs are resolved
+from `synthriderz.meta.json`, then the loaded `library.sqlite`, then a leading `<id>-`
+filename. Non-map IDs use `library.sqlite` first and the same filename fallback. A file with
+no positive ID is skipped and reported, never guessed.
+
+The mirror target is always the bucket layout from D64. The filename prefers the recorded
+CDN name for maps and stages, and the API filename for avatars and playlists, so a renamed
+local file still lands under its canonical name. If no recorded name exists, the local name
+is kept after the same safety checks as the downloader. Targets outside the mirror root,
+invalid filenames, and duplicate targets are rejected or skipped.
+
+Existing targets are left untouched by default. `--overwrite` replaces them. A copy uses a
+temporary `.srm-backfill-<guid>.partial` file and preserves the source modification time, so
+an interrupted run leaves no partial final file. `--dry-run` performs the full scan and
+reports missing assets without creating the mirror or writing files. `--type` defaults to
+`all`; `install` and `mirror` keep their `maps` default. Backfill never deletes mirror
+files, writes `library.sqlite`, changes live folders, or calls the Synthriderz API.
+
 ### D33 — Storage capability belongs to the root
 
 Timestamp capability, atomic-rename support, and SQLite journal behavior are properties of
@@ -1903,10 +1935,15 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.19.2 is the current release. It adds `--type all` and single-dash aliases to
-`srm cdn`, and repairs Windows PowerShell paths that end with a backslash before the
-closing quote. Version 1.19.1 fixed archive cleanup rows so they alternate colors and
-closed local database saves with a completion line that includes the elapsed time.
+Version 1.20.0 is the current release. It adds `srm cdn backfill`, which copies local
+library assets missing from a CDN mirror into the mirror's bucket layout, and recognizes
+`.spinstage` files as managed stage content. Version 1.19.3 added `--raw` CDN mirror mode
+and repaired Windows PowerShell paths that end with a backslash before the closing quote.
+Version 1.19.2 added `--type all` and single-dash aliases to `srm cdn`, and repaired the
+same Windows quoting case. Version 1.19.1 fixed archive cleanup rows so they alternate
+colors and closed local database saves with a completion line that includes the elapsed
+time.
+
 Version 1.19.0 made stage, avatar, playlist, and map downloads hash-first, so renamed
 files keep their records and filenames instead of being downloaded again. It also carries
 the Phase 0 evidence review and the 1.18.0 `srm cdn --all`, named CLI diagnostics,

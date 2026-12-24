@@ -139,6 +139,60 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CdnBackfillOptions_ParseTwoPathsAndSelection()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnBackfillCommandOptions.TryParse(
+                new[]
+                {
+                    @"C:\SynthRidersUC", @"D:\SynthRiderzCDN",
+                    "--type", "maps", "--dry-run", "--overwrite", "--verbose",
+                },
+                errors,
+                out CdnBackfillCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.Equal(@"C:\SynthRidersUC", options!.LibraryDirectory);
+            Assert.Equal(@"D:\SynthRiderzCDN", options.MirrorDirectory);
+            Assert.Equal(ContentType.Map, options.ContentType);
+            Assert.True(options.DryRun);
+            Assert.True(options.Overwrite);
+            Assert.True(options.Verbose);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
+        public void CdnBackfillOptions_DefaultToEveryType()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnBackfillCommandOptions.TryParse(
+                new[] { @"C:\SynthRidersUC", @"D:\SynthRiderzCDN", "--type", "all" },
+                errors,
+                out CdnBackfillCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.Null(options!.ContentType);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
+        public void CdnBackfillOptions_RequireBothDirectories()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.False(CdnBackfillCommandOptions.TryParse(
+                new[] { @"C:\SynthRidersUC" },
+                errors,
+                out _));
+
+            Assert.Contains(
+                errors.Messages,
+                message => message.Contains("<mirror>", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void CdnCommand_RepairsPowerShellTrailingBackslashQuote()
         {
             Assert.True(CdnCommand.TryRepairWindowsQuotedArgument(

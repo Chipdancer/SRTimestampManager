@@ -72,6 +72,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `CdnStatusProvider` | ✅ | ➖ | ✅ | ➖ | `CdnRepositoryInstallerTests`; live API publication classification and 404 removal for maps and non-map item endpoints |
 | `CdnRepositoryInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnRepositoryInstallerTests`; published/draft/unpublished/removed routing, old-version and `OLD_DRAFTS` routing, newer-draft retention beside the published version, `track.data.json` timestamps for old versions, CDN `LastModified` fallback, highest-version fallback without the API timestamp, unknown-filename rename, missing-metadata creation, missing-only reuse, metadata-repaired map reuse despite size changes, same-hash version ordering, multi-ID shared-hash indexing, moves, `UNPUBLISHED` and `REMOVED` copies, removed-map timestamp repair, unknown-status skip, dry-run missing-file and removed-ID reporting, ignored-candidate counts |
 | `CdnContentInstaller` | ✅ | ✅ | ✅ | ✅ | `CdnContentInstallerTests`; stage platform variants, live-folder writes, renamed-variant reuse without re-downloading, forced replacement targets, content-file records with cached MD5, timestamp application |
+| `CdnMirrorBackfiller` | ✅ | ✅ | ✅ | ✅ | `CdnMirrorBackfillTests`; maps from active and archive folders, stages, avatars, playlists, metadata-ID lookup for renamed maps, existing-target skip, `--overwrite`, `--type`, dry-run without mirror creation, ID-less skip |
 | `ApiContentArchiver` | ✅ | ✅ | ✅ | ➖ | `CdnArchiveTests`; avatar and playlist API collection reads, download routing, archive layout, response-name fallback |
 | `SynthriderzDownloadManager` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `SynthriderzDownloadManagerTests`, `DownloadManagerMaintenanceTests`, `MapRepoFunctionalTests`, `CustomFileManagerPolicyTests`; pages, lookups, ID walks with SQLite confirmed-missing cache reuse, removed-item tombstones, downloads, explicit superseded-version archiving, old-draft routing, newer-draft retention, manual old-version preservation, identical-archive cleanup, duplicate conflicts, removed-copy preservation, active-copy cleanup for republished IDs, including when no `REMOVED` copy remains, unpublished sync, draft cleanup, prefetch progress, source flag merge, policy skips and brute-force reporting |
 | `SynplicityDownloadManager` | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; injected page and download endpoints |
@@ -89,7 +90,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, `ContentRootResolver` modern/classic detection, and `CliArgumentErrors` unknown/missing/invalid/repeated/unexpected/incompatible diagnostics with multiple errors per run |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, comma-separated and repeated types, beatmap default, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install` and `mirror` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--raw`, `--ids`, resume, size/ETag checks, partial cleanup |
+| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CdnMirrorBackfillTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install`, `mirror`, and `backfill` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--raw`, `--ids`, resume, size/ETag checks, partial cleanup, local library-to-mirror copy |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, automatic refresh for an uncached selector, stale-cache warning, locale-aware counts, injected mapper refresh, and refresh failure |
 | `srm override` | ✅ | ✅ | ➖ | ✅ | `ContentOverrideTests`, `CliFunctionalTests`; help, title/mapper replacement, partial updates, persistence across reload, clear-to-restore, and cached map reads |
@@ -174,13 +175,17 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.19.3:
+Manual gates to run for 1.20.0:
 
 - On Windows PowerShell, run `srm cdn mirror "D:\Mirror\" -type all --all --dry-run` and
   `srm cdn mirror "D:\Mirror" -type all --all --dry-run`: verify neither form swallows the
   options and all four content types are listed.
 - Run `srm cdn mirror D:\Mirror --type maps --raw --ids 6463 --dry-run`: verify there is no
   `Checking SynthRiderz availability` line and the CDN file is selected.
+- Remove one known map, stage, avatar, and playlist from a mirror, then run
+  `srm cdn backfill <library> <mirror> --dry-run` and without `--dry-run`: verify the
+  missing assets are reported and copied into `beatmaps/`, `models/stages/`,
+  `models/avatars/`, and `playlists/`, while existing mirror files stay unchanged.
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
   timestamp, and that the CDN `LastModified` time is used only when track data is absent.
