@@ -175,8 +175,11 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.20.2:
+Manual gates to run for 1.20.3:
 
+- Run a beatmap download with `--verbose`: verify queued and downloaded rows alternate
+  shades, the final progress line shows the full count, and no blank lines surround the
+  `Saved local database` row.
 - Run a duplicate cleanup with `--verbose`: verify each section names the mirror or library
   directory once and every removed or kept row shows only the path relative to it.
 - Run a parallel CDN download with `--verbose`: verify both live progress lines stay below

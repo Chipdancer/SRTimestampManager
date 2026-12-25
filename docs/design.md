@@ -1939,8 +1939,11 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.20.2 is the current release. It names each duplicate-cleanup root once and
-prints only the paths relative to it. Version 1.20.1 fixed parallel CDN progress rendering,
+Version 1.20.3 is the current release. It removes blank lines from single-line progress
+blocks, keeps database saves on one progress row, formats queued and downloaded beatmap
+rows consistently with alternating shades, and reports the final download count.
+Version 1.20.2 named each duplicate-cleanup root once and printed only the paths relative
+to it. Version 1.20.1 fixed parallel CDN progress rendering,
 sanitized unsafe playlist filenames in `srm cdn mirror`, and removed byte-identical
 duplicate map files from active and move-only archive folders and from map mirrors.
 Version 1.20.0 added `srm cdn backfill`, which copies local library assets missing from a
