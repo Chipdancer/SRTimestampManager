@@ -659,14 +659,15 @@ namespace SynthRiderzManager.Content
                 var mapsToDownload = customFileManager.FilterOutExistingMaps(
                     maps.Where(map => map.published).ToList());
                 int newMapsFound = mapsToDownload.Count;
-                logger.DebugLog($"{newMapsFound} new beatmaps found in ID range {firstId}-{lastId}");
+                logger.DebugLog(
+                    $"{Pluralize.Count(newMapsFound, "new beatmap")} found in ID range {firstId}-{lastId}");
 
                 int completedDownloads = 0;
                 int successfulDownloads = 0;
                 int failedDownloads = 0;
                 void ReportDownloadProgress()
                 {
-                    if (newMapsFound == 0 || completedDownloads >= newMapsFound)
+                    if (newMapsFound == 0)
                     {
                         return;
                     }
@@ -683,15 +684,7 @@ namespace SynthRiderzManager.Content
                     if (await pending.Task)
                     {
                         successfulDownloads++;
-                        string message = FormatDownloadedBeatmap(pending.Map);
-                        if (logger is IProgressLogHandler progressLogger)
-                        {
-                            progressLogger.RecordProgressLog(message);
-                        }
-                        else
-                        {
-                            logger.DebugLog(message);
-                        }
+                        LogRow(FormatBeatmap(pending.Map, "Downloaded"));
                     }
                     else
                     {
@@ -705,7 +698,7 @@ namespace SynthRiderzManager.Content
                 ReportDownloadProgress();
                 foreach (MapItem map in mapsToDownload)
                 {
-                    logger.DebugLog($"{count}/{mapsToDownload.Count}: {map.id} {map.title}");
+                    LogRow(FormatBeatmap(map, "Queued"));
                     downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
 
@@ -2815,13 +2808,14 @@ namespace SynthRiderzManager.Content
 
                 var mapsToDownload = customFileManager.FilterOutExistingMaps(mapsFromSite);
                 newMapsFound = mapsToDownload.Count;
-                logger.DebugLog($"{newMapsFound} new files to download...");
+                logger.DebugLog(
+                    $"{Pluralize.Count(newMapsFound, "new beatmap")} to download...");
 
                 int completedDownloads = 0;
 
                 void ReportDownloadProgress()
                 {
-                    if (newMapsFound == 0 || completedDownloads >= newMapsFound)
+                    if (newMapsFound == 0)
                     {
                         return;
                     }
@@ -2840,15 +2834,7 @@ namespace SynthRiderzManager.Content
                     if (await pending.Task)
                     {
                         successfulDownloads++;
-                        string message = FormatDownloadedBeatmap(pending.Map);
-                        if (logger is IProgressLogHandler progressLogger)
-                        {
-                            progressLogger.RecordProgressLog(message);
-                        }
-                        else
-                        {
-                            logger.DebugLog(message);
-                        }
+                        LogRow(FormatBeatmap(pending.Map, "Downloaded"));
                     }
                     else
                     {
@@ -2863,7 +2849,7 @@ namespace SynthRiderzManager.Content
                 ReportDownloadProgress();
                 foreach (MapItem map in mapsToDownload)
                 {
-                    logger.DebugLog($"{count}/{mapsToDownload.Count}: {map.id} {map.title}");
+                    LogRow(FormatBeatmap(map, "Queued"));
 
                     downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
@@ -3008,7 +2994,7 @@ namespace SynthRiderzManager.Content
             return false;
         }
 
-        private static string FormatDownloadedBeatmap(MapItem map)
+        private static string FormatBeatmap(MapItem map, string action)
         {
             string fileName = Path.GetFileName(map.filename ?? "");
             if (string.IsNullOrWhiteSpace(fileName))
@@ -3031,7 +3017,7 @@ namespace SynthRiderzManager.Content
             }
             details.Add($"File: {fileName}");
 
-            return $"Downloaded beatmap: {string.Join(" | ", details)}";
+            return $"{action} beatmap: {string.Join(" | ", details)}";
         }
 
         /// <summary>

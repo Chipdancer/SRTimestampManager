@@ -200,10 +200,14 @@ namespace SynthRiderzManager.Core
 
                 int lineWidth = GetProgressLineWidth();
                 string displayMessage = FitProgressLine(message, lineWidth);
+                ConsoleColor color = line == 0
+                    ? ConsoleOutput.GetLogColor(message)
+                    : ConsoleOutput.ProgressDetailColor;
                 _console.SetCursorPosition(0, _progressStartRow + line);
-                _console.Write(PadProgressLine(displayMessage, lineWidth), line == 0 ? ConsoleOutput.ProgressColor : ConsoleOutput.ProgressDetailColor);
+                _console.Write(PadProgressLine(displayMessage, lineWidth), color);
                 _progressLines[line] = displayMessage;
-                _console.SetCursorPosition(0, _progressStartRow + 2);
+                int nextRow = string.IsNullOrEmpty(_progressLines[1]) ? 1 : 2;
+                _console.SetCursorPosition(0, _progressStartRow + nextRow);
             }
 #endif
         }
@@ -237,7 +241,10 @@ namespace SynthRiderzManager.Core
                 _console.Write(PadProgressLine(line, lineWidth), color);
                 _console.WriteLine();
             }
-            _console.Write(PadProgressLine(_progressLines[0] ?? string.Empty, lineWidth), ConsoleOutput.ProgressColor);
+            ConsoleColor progressColor = string.IsNullOrEmpty(_progressLines[0])
+                ? ConsoleOutput.ProgressColor
+                : ConsoleOutput.GetLogColor(_progressLines[0]);
+            _console.Write(PadProgressLine(_progressLines[0] ?? string.Empty, lineWidth), progressColor);
             _console.WriteLine();
             _console.Write(PadProgressLine(_progressLines[1] ?? string.Empty, lineWidth), ConsoleOutput.ProgressDetailColor);
             _console.WriteLine();

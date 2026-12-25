@@ -43,6 +43,61 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressLog_SingleLineBlockLeavesNoBlankRows()
+        {
+            var console = new FakeConsole { WindowWidth = 80 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Saving local database (5 maps)...", 0);
+            logger.ProgressLog("Saved local database (5 maps) in 0.1s.", 0);
+            logger.CompleteProgressLog();
+            logger.ProgressLog("Next output", 0);
+            logger.CompleteProgressLog();
+
+            IReadOnlyList<string> rows = console.Rows;
+            Assert.Contains("Saved local database", rows[0], StringComparison.Ordinal);
+            Assert.Contains("Next output", rows[1], StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void ProgressLog_CompletedLineOneLeavesNoBlankRows()
+        {
+            var console = new FakeConsole { WindowWidth = 80 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("SynthDB song-marker update complete: 10/10 tracks | Updated 0", 0);
+            logger.ProgressLog("", 1);
+            logger.CompleteProgressLog();
+            logger.ProgressLog("Next output", 0);
+            logger.CompleteProgressLog();
+
+            IReadOnlyList<string> rows = console.Rows;
+            Assert.Contains("SynthDB song-marker update complete", rows[0], StringComparison.Ordinal);
+            Assert.Contains("Next output", rows[1], StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void RowLog_AlternatesDownloadedBeatmapShades()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            var colors = new RowColorAlternator();
+
+            logger.ProgressLog("Downloading beatmaps: 0/2", 0);
+            logger.ProgressLog("Downloaded 0 | Failed 0", 1);
+            logger.RowLog("Downloaded beatmap: ID 1", colors, ConsoleOutput.SuccessColor);
+            logger.RowLog("Downloaded beatmap: ID 2", colors, ConsoleOutput.SuccessColor);
+            logger.CompleteProgressLog();
+
+            int first = console.Rows.ToList().FindIndex(row => row.Contains("Downloaded beatmap: ID 1"));
+            int second = console.Rows.ToList().FindIndex(row => row.Contains("Downloaded beatmap: ID 2"));
+            Assert.True(first >= 0);
+            Assert.True(second > first);
+            Assert.Equal(ConsoleOutput.SuccessColor, console.RowColors[first]);
+            Assert.Equal(ConsoleColor.DarkGreen, console.RowColors[second]);
+        }
+
+        [Fact]
         public async Task ProgressLog_SerializesConcurrentWriters()
         {
             var console = new FakeConsole { WindowWidth = 40 };
@@ -93,6 +148,7 @@ namespace SynthRiderzManager.Tests
         private sealed class FakeConsole : IConsoleProgressTarget
         {
             private readonly List<StringBuilder> _rows = new();
+            private readonly Dictionary<int, ConsoleColor> _rowColors = new();
             private int _activeWriters;
             private int _concurrentAccess;
 
@@ -102,6 +158,7 @@ namespace SynthRiderzManager.Tests
             private int CursorLeft { get; set; }
             public bool ConcurrentAccessDetected => Volatile.Read(ref _concurrentAccess) != 0;
             public IReadOnlyList<string> Rows => _rows.Select(row => row.ToString()).ToArray();
+            public IReadOnlyDictionary<int, ConsoleColor> RowColors => _rowColors;
 
             public void WriteLine()
             {
@@ -150,6 +207,7 @@ namespace SynthRiderzManager.Tests
                 Enter();
                 try
                 {
+                    _rowColors[CursorTop] = color;
                     WriteCore(message);
                 }
                 finally

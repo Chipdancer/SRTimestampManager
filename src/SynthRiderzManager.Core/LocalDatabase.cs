@@ -1441,7 +1441,7 @@ namespace SynthRiderzManager.Core
             {
                 progressLogger.ProgressLog(
                     $"Saving local database ({NumberFormatter.FormatCount(mapCount)} maps)...",
-                    1);
+                    0);
                 return true;
             }
 
@@ -1472,7 +1472,7 @@ namespace SynthRiderzManager.Core
             string message = success
                 ? $"Saved local database ({NumberFormatter.FormatCount(mapCount)} maps) in {elapsed}s."
                 : $"Failed to save local database ({NumberFormatter.FormatCount(mapCount)} maps) after {elapsed}s.";
-            progressLogger.ProgressLog(message, 1);
+            progressLogger.ProgressLog(message, 0);
             progressLogger.CompleteProgressLog();
         }
 

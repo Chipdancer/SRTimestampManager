@@ -182,6 +182,16 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.NewMapsFound);
             Assert.Equal(1, result.NewMapsDownloaded);
             Assert.True(File.Exists(Path.Combine(_synthRoot, "CustomSongs", "twenty-one.synth")));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    "Queued beatmap: ID 21 | File: twenty-one.synth",
+                    StringComparison.Ordinal));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    "Downloaded beatmap: ID 21 | File: twenty-one.synth",
+                    StringComparison.Ordinal));
         }
 
         [Fact]
