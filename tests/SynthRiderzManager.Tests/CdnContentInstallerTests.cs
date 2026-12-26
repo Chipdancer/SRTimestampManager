@@ -177,6 +177,50 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(sha256, pcRecord.Sha256);
         }
 
+        [Fact]
+        public async Task InstallAsync_DryRunDeduplicatesTheSameTargetFilename()
+        {
+            const string stage = "same stage";
+            string firstKey = "models/stages/174/Same-v1.stage";
+            string secondKey = "models/stages/175/Same-v1.stage";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                (firstKey, Encoding.UTF8.GetByteCount(stage)),
+                (secondKey, Encoding.UTF8.GetByteCount(stage))));
+            var statuses = new Dictionary<int, CdnContentStatus>
+            {
+                [174] = new CdnContentStatus(174, CdnPublication.Published, new StageItem
+                {
+                    id = 174,
+                    name = "First",
+                    published = true,
+                }),
+                [175] = new CdnContentStatus(175, CdnPublication.Published, new StageItem
+                {
+                    id = 175,
+                    name = "Second",
+                    published = true,
+                }),
+            };
+            var installer = new CdnContentInstaller(
+                new CdnCatalog(server.BaseUrl),
+                new FakeStatusProvider(statuses),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnContentInstallResult result = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    _customStages,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.Equal(1, result.FilesSelected);
+            CdnInstallPlanItem change = Assert.Single(result.Changes!);
+            Assert.Equal("download", change.Action);
+            Assert.Equal("Same-v1.stage", Path.GetFileName(change.Path));
+        }
+
         private static string ListingXml(params (string Key, long Size)[] files)
         {
             var builder = new StringBuilder();

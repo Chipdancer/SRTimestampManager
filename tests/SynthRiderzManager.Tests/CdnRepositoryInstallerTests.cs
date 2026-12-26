@@ -823,9 +823,6 @@ namespace SynthRiderzManager.Tests
             string removedKey = "beatmaps/43/43-song.synth";
             byte[] payload = CreateArchive(42, "hash-42");
             byte[] removedPayload = CreateArchive(43, "hash-43");
-            File.WriteAllBytes(
-                Path.Combine(_customSongs, Path.GetFileName(key)),
-                new byte[payload.Length + 1]);
             using var server = new TestHttpServer();
             server.Enqueue(200, ListingXml((key, payload), (removedKey, removedPayload)));
 
@@ -843,7 +840,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(2, result.FilesMissing);
-            Assert.Equal(1, result.FilesIgnored);
+            Assert.Equal(0, result.FilesIgnored);
             Assert.Contains(Path.GetFileName(key), result.MissingFiles!);
             Assert.Contains(Path.GetFileName(removedKey), result.MissingFiles!);
             Assert.Contains(43, result.RemovedMapIds!);

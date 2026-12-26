@@ -397,6 +397,46 @@ namespace SynthRiderzManager.Tests
                 new FileInfo(installed).Length);
         }
 
+        [Fact]
+        public async Task RepositoryInstaller_KeepsMismatchedExistingMapWithoutOverwrite()
+        {
+            string sourcePath = Path.Combine(_mirror, "beatmaps", "42", "42-song.synth");
+            WriteMapArchive(sourcePath, 42, "local-hash");
+            string customSongs = Path.Combine(_synthRoot, "CustomSongs");
+            string installed = Path.Combine(customSongs, "42-song.synth");
+            Write(installed, "timestamp-repaired cache");
+
+            var installer = new CdnRepositoryInstaller(
+                CdnCatalog.ForLocalMirror(_mirror),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnRepositoryResult dryRun = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    customSongs,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+
+            Assert.Empty(dryRun.Changes!);
+            Assert.Equal(0, dryRun.FilesMissing);
+            Assert.Equal(1, dryRun.FilesReused);
+            Assert.Equal(1, dryRun.FilesIgnored);
+
+            CdnRepositoryResult overwriteDryRun = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    customSongs,
+                    DryRun: true,
+                    Overwrite: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+
+            CdnInstallPlanItem change = Assert.Single(overwriteDryRun.Changes!);
+            Assert.Equal("replace", change.Action);
+            Assert.Equal(installed, change.Path);
+        }
+
         private string LibraryDatabasePath() => Path.Combine(
             _synthRoot,
             "SynthRiderzManager",

@@ -121,6 +121,24 @@ namespace SynthRiderzManager.Content
                 filtered,
                 options.LatestVersionOnly,
                 options.ContentType);
+            int selectedBeforeNameDeduplication = selected.Count;
+            selected = selected
+                .GroupBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group
+                    .OrderByDescending(file => file.LastModifiedUtc)
+                    .ThenByDescending(file => file.VersionNumber)
+                    .First())
+                .OrderBy(file => file.ContentId)
+                .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            int duplicateTargetNames = selectedBeforeNameDeduplication - selected.Count;
+            if (duplicateTargetNames > 0 && _logger is IWarningLogHandler warnings)
+            {
+                warnings.WarningLog(
+                    $"Skipped {Pluralize.Count(duplicateTargetNames, "file")} with a duplicate " +
+                    "target filename; only one file can occupy each library path.");
+            }
+
             int itemsFound = filtered.Select(file => file.ContentId).Distinct().Count();
             int itemsSelected = selected.Select(file => file.ContentId).Distinct().Count();
             if (!options.DryRun)

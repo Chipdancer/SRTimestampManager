@@ -290,6 +290,13 @@ namespace SynthRiderzManager.Content
             progressLogger?.CompleteProgressLog();
 
             actions = actions
+                .GroupBy(
+                    action => (action.TargetPath, action.ExistingPath),
+                    new InstallActionPathComparer())
+                .Select(group => group
+                    .OrderByDescending(action => action.ExistingPath != null)
+                    .ThenByDescending(action => action.IsCurrent)
+                    .First())
                 .OrderBy(action => action.File.MapId)
                 // Move archived versions before registering the active version. Otherwise
                 // TryAddMap sees two active copies with the same hash and drops the active one.
@@ -297,6 +304,10 @@ namespace SynthRiderzManager.Content
                 .ThenBy(action => action.File.VersionNumber)
                 .ThenBy(action => action.File.FileName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            int ignoredFiles = _ignoredCandidates
+                .Select(skip => skip.Path)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
             int filesMissing = actions.Count(action => action.ExistingPath == null);
             long bytesPlanned = actions
                 .Where(action => action.ExistingPath == null)
@@ -308,10 +319,10 @@ namespace SynthRiderzManager.Content
                 .Where(action => action.ExistingPath == null)
                 .Select(action => action.File.FileName)
                 .ToList();
-            if (_ignoredCandidates.Count > 0)
+            if (ignoredFiles > 0)
             {
                 _logger.DebugLog(
-                    $"Ignored {Pluralize.Count(_ignoredCandidates.Count, "existing file")} whose size or ETag " +
+                    $"Kept {Pluralize.Count(ignoredFiles, "existing file")} whose size or ETag " +
                     "does not match the CDN.");
             }
 
@@ -524,9 +535,12 @@ namespace SynthRiderzManager.Content
                 bytesDownloaded,
                 RemovedMapIds: removedMapIds,
                 MissingFiles: missingFiles,
-                FilesIgnored: _ignoredCandidates.Count,
+                FilesIgnored: ignoredFiles,
                 Changes: changes,
-                Ignored: _ignoredCandidates);
+                Ignored: _ignoredCandidates
+                    .GroupBy(skip => skip.Path, StringComparer.OrdinalIgnoreCase)
+                    .Select(group => group.First())
+                    .ToList());
         }
 
         private static IReadOnlyList<CdnInstallPlanItem> BuildPlan(
@@ -673,6 +687,7 @@ namespace SynthRiderzManager.Content
                 candidates.Add(GetTargetPath(root, folder, file.FileName));
             }
 
+            string? fallback = null;
             foreach (string candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (!File.Exists(candidate))
@@ -680,6 +695,7 @@ namespace SynthRiderzManager.Content
                     continue;
                 }
 
+                fallback ??= candidate;
                 long length = new FileInfo(candidate).Length;
                 if (file.Size > 0 && length != file.Size)
                 {
@@ -715,13 +731,38 @@ namespace SynthRiderzManager.Content
                 return candidate;
             }
 
-            return await FindRenamableLocalCopyAsync(
+            string? renamed = await FindRenamableLocalCopyAsync(
                 root,
                 file,
                 options,
                 status,
                 isCurrent,
                 cancellationToken);
+            if (renamed != null || options.Overwrite)
+            {
+                return renamed;
+            }
+
+            // Without --overwrite an existing file is kept even when its bytes differ.
+            // srm timestamp repair changes .synth archives, so a size difference alone
+            // does not mean the library copy is wrong.
+            return fallback;
+        }
+
+        private sealed class InstallActionPathComparer : IEqualityComparer<(string TargetPath, string? ExistingPath)>
+        {
+            public bool Equals(
+                (string TargetPath, string? ExistingPath) x,
+                (string TargetPath, string? ExistingPath) y) =>
+                StringComparer.OrdinalIgnoreCase.Equals(x.TargetPath, y.TargetPath) &&
+                StringComparer.OrdinalIgnoreCase.Equals(x.ExistingPath, y.ExistingPath);
+
+            public int GetHashCode((string TargetPath, string? ExistingPath) obj) =>
+                HashCode.Combine(
+                    StringComparer.OrdinalIgnoreCase.GetHashCode(obj.TargetPath),
+                    obj.ExistingPath == null
+                        ? 0
+                        : StringComparer.OrdinalIgnoreCase.GetHashCode(obj.ExistingPath));
         }
 
         private async Task<bool> ExistingCopyMatchesAsync(

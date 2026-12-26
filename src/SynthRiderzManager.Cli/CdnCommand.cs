@@ -424,15 +424,16 @@ internal static class CdnCommand
                 if (result.FilesIgnored > 0)
                 {
                     ConsoleOutput.WriteLogLine(
-                        $"Ignored {Pluralize.Count(result.FilesIgnored, "existing file")} whose " +
-                        "content does not match the CDN.");
+                        $"Kept {Pluralize.Count(result.FilesIgnored, "existing file")} whose " +
+                        "content differs from the CDN; use --overwrite to replace them.");
                 }
 
                 PrintInstallPlan(
                     "Planned map changes",
                     result.Changes,
                     result.Ignored,
-                    customSongsRoot);
+                    customSongsRoot,
+                    verbose);
 
                 if (verbose && result.RemovedMapIds is { Count: > 0 })
                 {
@@ -553,7 +554,8 @@ internal static class CdnCommand
                     $"Planned {typeLabel} changes",
                     result.Changes,
                     result.Ignored,
-                    targetDirectory);
+                    targetDirectory,
+                    verbose);
             }
             else if (result.Success)
             {
@@ -588,13 +590,16 @@ internal static class CdnCommand
         string title,
         IReadOnlyList<CdnInstallPlanItem>? changes,
         IReadOnlyList<CdnInstallSkip>? ignored,
-        string root)
+        string root,
+        bool verbose)
     {
         if (changes is { Count: > 0 })
         {
             ConsoleOutput.WriteSection(title);
             var rowColors = new RowColorAlternator();
             foreach (CdnInstallPlanItem change in changes
+                         .GroupBy(change => (change.Action, change.Path, change.SourcePath))
+                         .Select(group => group.First())
                          .OrderBy(change => change.Path, StringComparer.OrdinalIgnoreCase))
             {
                 string row = change.Action switch
@@ -613,11 +618,13 @@ internal static class CdnCommand
             ConsoleOutput.WriteLogLine("No file changes planned.");
         }
 
-        if (ignored is { Count: > 0 })
+        if (verbose && ignored is { Count: > 0 })
         {
-            ConsoleOutput.WriteSection("Ignored existing files");
+            ConsoleOutput.WriteSection("Kept existing files");
             var rowColors = new RowColorAlternator();
             foreach (CdnInstallSkip skip in ignored
+                         .GroupBy(skip => skip.Path, StringComparer.OrdinalIgnoreCase)
+                         .Select(group => group.First())
                          .OrderBy(skip => skip.Path, StringComparer.OrdinalIgnoreCase))
             {
                 ConsoleOutput.WriteRowLine(
