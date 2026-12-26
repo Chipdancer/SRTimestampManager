@@ -85,6 +85,7 @@ live in `docs/testing.md`.
 | D71 | Console colors are semantic, and bulk row lists alternate base and dark shades | Fixed |
 | D72 | Non-map content identity is hash-first, so renames keep their record and avoid duplicate downloads | Fixed |
 | D73 | A local library can backfill missing archive files into an existing CDN mirror | Fixed |
+| D74 | A local CDN mirror can install content without the network | Fixed |
 
 ## Implementation status
 
@@ -173,6 +174,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D71 | Semantic console palette and alternating row shades | Implemented | `ConsoleOutput`, `RowColorAlternator`, `ConsoleOutputTests`; bulk rows alternate base/dark shades without changing text or redirected output |
 | D72 | Hash-first content identity and rename preservation | Implemented | `LocalDatabase` hash index, `ContentFileReconciler`, `ContentDownloadManager`, `CdnContentInstaller`, `CustomFileManager.FilterOutExistingMaps`, `ContentFileReconcilerTests`, `ContentDownloadManagerTests`, `CdnContentInstallerTests`, `FileManagerUnitTests`; renames keep records and filenames, unknown files stay unmanaged, duplicates are reported, and a renamed map is not downloaded again |
 | D73 | Library-to-mirror backfill | Implemented | `CdnMirrorBackfiller`, `srm cdn backfill`, `CdnMirrorBackfillTests`; local-only copy of missing assets into bucket paths |
+| D74 | Local-mirror install | Implemented | `CdnCatalog.ForLocalMirror`, `LocalCdnStatusProvider`, `srm cdn install --source`, `CdnLocalMirrorTests`; installs maps, stages, avatars, and playlists without the CDN or API |
 
 ## 1. Product and CLI
 
@@ -183,6 +185,7 @@ The product is **SynthRiderzManager**. The primary executable is **`srm`** with:
 ```text
 srm download [directory] [options]
 srm cdn install [directory] [options]
+srm cdn install [directory] --source <mirror> [options]
 srm cdn mirror <directory> [options]
 srm cdn backfill <library> <mirror> [options]
 srm content recheck <type>:<id> [directory]
@@ -1231,6 +1234,27 @@ missing assets without creating the mirror or writing files. `--type` defaults t
 `install` and `mirror` keep their `maps` default. Backfill never deletes mirror files,
 writes `library.sqlite`, changes live folders, or calls the Synthriderz API.
 
+### D74 — Local-mirror install
+
+`srm cdn mirror` and `srm cdn backfill` produce the bucket layout under their target root.
+A user can install that layout without network access by passing `--source <mirror>` to
+`srm cdn install`:
+
+```text
+local beatmaps/<id>/<file>   -> CustomSongs
+local models/stages/<id>/<file>  -> CustomStages
+local models/avatars/<id>/<file> -> CustomAvatars
+local playlists/<id>/<file>      -> CustomPlaylists
+```
+
+`CdnCatalog.ForLocalMirror` lists the same content types from the local root and
+`CdnBulkDownloader` copies the selected file through the same temporary-file and size checks
+used for HTTP downloads. `LocalCdnStatusProvider` treats every listed item as published, so
+the local path never calls the Synthriderz API. Filename and version selection, map target
+folders, timestamp application, reconciliation, and `library.sqlite` updates stay in the
+existing installers. `--source` is install-only; `--all-versions`, `--ids`, `--dry-run`, and
+`--overwrite` keep their network-install meanings.
+
 ### D33 — Storage capability belongs to the root
 
 Timestamp capability, atomic-rename support, and SQLite journal behavior are properties of
@@ -1942,9 +1966,11 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.20.4 is the current release. It always lists CDN backfill assets grouped by
-content type, prints each source and destination root once, uses relative file rows, lists
-explicitly skipped assets with reasons, and removes the redundant dry-run copy rows.
+Version 1.21.0 is the current release. It adds `srm cdn install --source`, which installs
+maps, stages, avatars, and playlists from a local CDN mirror without contacting the
+Synthriderz CDN or API. Version 1.20.4 always listed CDN backfill assets grouped by
+content type, printed each source and destination root once, used relative file rows, listed
+explicitly skipped assets with reasons, and removed the redundant dry-run copy rows.
 Version 1.20.3 removed blank
 lines from single-line progress blocks, kept database saves on one progress row, formatted
 queued and downloaded beatmap rows consistently with alternating shades, and reported the

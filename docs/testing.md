@@ -90,7 +90,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- |
 | `srm` argument parsing and dispatch | ✅ | ✅ | ➖ | ➖ | `CliArgumentTests`, `CliFunctionalTests`; help, version, unknown command, leading-directory normalization, `--ids` range parsing, `ContentRootResolver` modern/classic detection, and `CliArgumentErrors` unknown/missing/invalid/repeated/unexpected/incompatible diagnostics with multiple errors per run |
 | `srm download --type` content mode | ✅ | ✅ | ✅ | ✅ | `CliFunctionalTests`, `ContentDownloadManagerTests`; help and invalid arguments, comma-separated and repeated types, beatmap default, stage/avatar/playlist downloads, dry run, policy skips |
-| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CdnMirrorBackfillTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install`, `mirror`, and `backfill` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--raw`, `--ids`, resume, size/ETag checks, partial cleanup, local library-to-mirror copy |
+| `srm cdn` | ✅ | ✅ | ✅ | ✅ | `CdnArchiveTests`, `CdnRepositoryInstallerTests`, `CdnContentInstallerTests`, `CdnMirrorBackfillTests`, `CdnLocalMirrorTests`, `CliFunctionalTests`; help, named invalid arguments, paginated listing, `install`, `mirror`, and `backfill` subcommands, `--type` for maps/stages/avatars/playlists, API fallback for avatars/playlists, `--all`, `--include-drafts`, `--include-unpublished`, `--all-versions`, `--raw`, `--ids`, `--source` across maps/stages/avatars/playlists, resume, size/ETag checks, partial cleanup, local library-to-mirror copy, local-mirror install without the CDN or API |
 | `srm policy` | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `DownloadPolicyStoreTests`; show, block/unblock uploader and content, threshold and mapper-rule validation, persisted JSON |
 | `srm report` | ✅ | ✅ | ✅ | ➖ | `CliFunctionalTests`, `VoteHistoryTests`, `MapperHistoryTests`; help, content-key parsing, empty cache, vote identity/bucket output, timestamp provenance and publication uncertainty, tombstone and non-map local-file output, mapper list/username/id selectors, automatic refresh for an uncached selector, stale-cache warning, locale-aware counts, injected mapper refresh, and refresh failure |
 | `srm override` | ✅ | ✅ | ➖ | ✅ | `ContentOverrideTests`, `CliFunctionalTests`; help, title/mapper replacement, partial updates, persistence across reload, clear-to-restore, and cached map reads |
@@ -175,8 +175,11 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.20.4:
+Manual gates to run for 1.21.0:
 
+- Run `srm cdn mirror` into a temporary directory, then run
+  `srm cdn install <library> --type all --source <mirror>` with networking unavailable:
+  verify maps, stages, avatars, and playlists install from the local layout.
 - Run `srm cdn backfill --dry-run`: verify every planned asset is listed, each content
   section prints its source and destination roots once, rows use relative paths, explicitly
   skipped assets appear in a separate section with reasons, already-present assets do not,

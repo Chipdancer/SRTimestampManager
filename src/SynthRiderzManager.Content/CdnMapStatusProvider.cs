@@ -38,6 +38,27 @@ namespace SynthRiderzManager.Content
     }
 
     /// <summary>
+    /// Treats every item in a local mirror as published. Local mirror installs should not
+    /// need the Synthriderz API, so filename and version rules choose the files to place.
+    /// </summary>
+    public sealed class LocalCdnStatusProvider : ICdnStatusProvider
+    {
+        public Task<IReadOnlyDictionary<int, CdnContentStatus>> GetStatusesAsync(
+            ContentType contentType,
+            IReadOnlyCollection<int> contentIds,
+            CancellationToken cancellationToken = default)
+        {
+            IReadOnlyDictionary<int, CdnContentStatus> statuses = contentIds
+                .Where(id => id > 0)
+                .Distinct()
+                .ToDictionary(
+                    id => id,
+                    id => new CdnContentStatus(id, CdnPublication.Published, null));
+            return Task.FromResult(statuses);
+        }
+    }
+
+    /// <summary>
     /// Resolves CDN content IDs against the live Synthriderz API. Maps use the
     /// availability cache and item endpoint; stages, avatars, and playlists use their
     /// bare-array item endpoints. A 404/410 is a removed item.

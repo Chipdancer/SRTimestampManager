@@ -139,6 +139,46 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CdnCommandOptions_ParseLocalMirrorSourceForInstall()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnCommandOptions.TryParse(
+                new[]
+                {
+                    "install", @"C:\SynthRidersUC", "--type", "all",
+                    "--source", @"D:\SynthRiderzCDN", "--dry-run",
+                },
+                errors,
+                out CdnCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.True(options!.Install);
+            Assert.True(options.AllTypes);
+            Assert.Equal(@"D:\SynthRiderzCDN", options.SourceDirectory);
+            Assert.True(options.DryRun);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
+        public void CdnCommandOptions_RejectSourceForMirror()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.False(CdnCommandOptions.TryParse(
+                new[]
+                {
+                    "mirror", @"D:\SynthRiderzCDN", "--source", @"E:\OtherMirror",
+                },
+                errors,
+                out _));
+
+            Assert.Contains(
+                errors.Messages,
+                message => message.Contains("--source is only valid with install", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void CdnBackfillOptions_ParseTwoPathsAndSelection()
         {
             var errors = new CliArgumentErrors();

@@ -430,17 +430,32 @@ namespace SynthRiderzManager.Content
                 $".srm-cdn-{Guid.NewGuid():N}.partial");
             try
             {
-                var result = await HttpUtils.Instance.DownloadToFileAsync(
-                    _catalog.GetObjectUri(file.Key),
-                    tempPath,
-                    options.TimeoutSeconds,
-                    _logger,
-                    cancellationToken);
-                if (!result.Success || !File.Exists(tempPath))
+                if (_catalog.TryGetLocalPath(file.Key, out string localSource))
                 {
-                    _logger.ErrorLog($"Failed to download CDN file {file.Key}");
-                    FileUtils.DeleteFile(tempPath, _logger);
-                    return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
+                    if (!File.Exists(localSource))
+                    {
+                        _logger.ErrorLog(
+                            $"Local mirror file is missing for {file.Key}: {localSource}");
+                        return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
+                    }
+
+                    File.Copy(localSource, tempPath, overwrite: true);
+                    File.SetLastWriteTimeUtc(tempPath, File.GetLastWriteTimeUtc(localSource));
+                }
+                else
+                {
+                    var result = await HttpUtils.Instance.DownloadToFileAsync(
+                        _catalog.GetObjectUri(file.Key),
+                        tempPath,
+                        options.TimeoutSeconds,
+                        _logger,
+                        cancellationToken);
+                    if (!result.Success || !File.Exists(tempPath))
+                    {
+                        _logger.ErrorLog($"Failed to download CDN file {file.Key}");
+                        FileUtils.DeleteFile(tempPath, _logger);
+                        return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
+                    }
                 }
 
                 long length = new FileInfo(tempPath).Length;
@@ -476,7 +491,8 @@ namespace SynthRiderzManager.Content
             }
             catch (Exception e)
             {
-                _logger.ErrorLog($"Failed to download CDN file {file.Key}: {e.Message}");
+                string action = _catalog.IsLocalMirror ? "copy" : "download";
+                _logger.ErrorLog($"Failed to {action} CDN file {file.Key}: {e.Message}");
                 FileUtils.DeleteFile(tempPath, _logger);
                 return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
             }

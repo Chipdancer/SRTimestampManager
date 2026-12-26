@@ -14,6 +14,8 @@ internal sealed class CdnCommandOptions
 
     public string? Directory { get; private set; }
 
+    public string? SourceDirectory { get; private set; }
+
     public bool DryRun { get; private set; }
 
     public bool Overwrite { get; private set; }
@@ -164,6 +166,27 @@ internal sealed class CdnCommandOptions
                 parsed.EndId = end;
                 idsSpecified = true;
             }
+            else if (arg.Equals("--source", StringComparison.OrdinalIgnoreCase))
+            {
+                if (parsed.SourceDirectory != null)
+                {
+                    errors.Repeated("--source");
+                }
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue("--source", "<mirror-directory>");
+                    continue;
+                }
+                parsed.SourceDirectory = NormalizeOption(args[++i]);
+            }
+            else if (arg.StartsWith("--source=", StringComparison.OrdinalIgnoreCase))
+            {
+                if (parsed.SourceDirectory != null)
+                {
+                    errors.Repeated("--source");
+                }
+                parsed.SourceDirectory = NormalizeOption(arg["--source=".Length..]);
+            }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
                 parsed.DryRun = true;
@@ -246,6 +269,16 @@ internal sealed class CdnCommandOptions
         if (parsed.Raw && parsed.Install)
         {
             errors.Add("--raw is only valid with mirror.");
+        }
+
+        if (parsed.SourceDirectory != null && !parsed.Install)
+        {
+            errors.Add("--source is only valid with install.");
+        }
+
+        if (parsed.SourceDirectory != null && string.IsNullOrWhiteSpace(parsed.SourceDirectory))
+        {
+            errors.InvalidValue(parsed.SourceDirectory, "--source", "<mirror-directory>");
         }
 
         if (errors.HasErrors)

@@ -44,13 +44,23 @@ namespace SynthRiderzManager.Content
                     new[] { ".playlist" }),
             };
 
-        public CdnCatalog(string? baseUrl = null)
+        public CdnCatalog(string? baseUrl = null, string? localMirrorRoot = null)
         {
             BaseUrl = (string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl)
                 .TrimEnd('/');
+            LocalRoot = string.IsNullOrWhiteSpace(localMirrorRoot)
+                ? null
+                : Path.GetFullPath(localMirrorRoot);
         }
 
+        public static CdnCatalog ForLocalMirror(string localMirrorRoot) =>
+            new(localMirrorRoot: localMirrorRoot);
+
         public string BaseUrl { get; }
+
+        public string? LocalRoot { get; }
+
+        public bool IsLocalMirror => LocalRoot != null;
 
         public Task<IReadOnlyList<CdnContentFile>> ListBeatmapFilesAsync(
             ILogHandler logger,
@@ -74,6 +84,11 @@ namespace SynthRiderzManager.Content
             if (pageSize < 1 || pageSize > 1000)
             {
                 throw new ArgumentOutOfRangeException(nameof(pageSize), "Page size must be 1-1000.");
+            }
+
+            if (LocalRoot != null)
+            {
+                return ListLocalContentFiles(contentType, logger, cancellationToken);
             }
 
             CdnContentSpec spec = GetSpec(contentType);
@@ -185,6 +200,36 @@ namespace SynthRiderzManager.Content
             return files;
         }
 
+        public bool TryGetLocalPath(string key, out string path)
+        {
+            path = string.Empty;
+            if (LocalRoot == null || string.IsNullOrWhiteSpace(key))
+            {
+                return false;
+            }
+
+            try
+            {
+                string candidate = Path.GetFullPath(Path.Combine(
+                    LocalRoot,
+                    key.Replace('/', Path.DirectorySeparatorChar)));
+                if (!FileUtils.IsPathInside(LocalRoot, candidate))
+                {
+                    return false;
+                }
+
+                path = candidate;
+                return true;
+            }
+            catch (Exception e) when (
+                e is ArgumentException ||
+                e is NotSupportedException ||
+                e is PathTooLongException)
+            {
+                return false;
+            }
+        }
+
         public Uri GetObjectUri(string key)
         {
             if (string.IsNullOrWhiteSpace(key))
@@ -197,6 +242,77 @@ namespace SynthRiderzManager.Content
                 key.Split('/').Select(Uri.EscapeDataString));
             return new Uri($"{BaseUrl}/{escapedKey}");
         }
+
+        private IReadOnlyList<CdnContentFile> ListLocalContentFiles(
+            ContentType contentType,
+            ILogHandler logger,
+            CancellationToken cancellationToken)
+        {
+            CdnContentSpec spec = GetSpec(contentType);
+            string directory = Path.Combine(
+                LocalRoot!,
+                spec.Prefix.Replace('/', Path.DirectorySeparatorChar));
+            if (!Directory.Exists(directory))
+            {
+                logger.DebugLog($"Local mirror {spec.Prefix} directory is missing: {directory}");
+                return Array.Empty<CdnContentFile>();
+            }
+
+            var files = new List<CdnContentFile>();
+            try
+            {
+                foreach (string idDirectory in Directory.EnumerateDirectories(directory))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string idText = Path.GetFileName(idDirectory);
+                    if (!int.TryParse(
+                            idText,
+                            NumberStyles.None,
+                            CultureInfo.InvariantCulture,
+                            out int contentId) ||
+                        contentId <= 0)
+                    {
+                        logger.DebugLog($"Skipping unrecognized local mirror directory '{idText}'.");
+                        continue;
+                    }
+
+                    foreach (string path in Directory.EnumerateFiles(idDirectory))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        string fileName = Path.GetFileName(path);
+                        if (!IsAllowedLocalFile(contentType, fileName))
+                        {
+                            logger.DebugLog($"Skipping unrecognized local mirror file '{path}'.");
+                            continue;
+                        }
+
+                        var info = new FileInfo(path);
+                        files.Add(new CdnContentFile(
+                            contentType,
+                            contentId,
+                            $"{spec.Prefix}/{contentId.ToString(CultureInfo.InvariantCulture)}/{fileName}",
+                            fileName,
+                            info.Length,
+                            null,
+                            new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero)));
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                logger.ErrorLog($"Failed to scan local mirror {directory}: {e.Message}");
+            }
+
+            logger.DebugLog(
+                $"Local mirror {spec.Prefix} listing complete: " +
+                $"{Pluralize.Count(files.Count, "file")}.");
+            return files;
+        }
+
+        private static bool IsAllowedLocalFile(ContentType contentType, string fileName) =>
+            contentType == ContentType.Map
+                ? fileName.EndsWith(".synth", StringComparison.OrdinalIgnoreCase)
+                : ContentFileExtensions.IsAllowed(contentType, fileName);
 
         private static CdnContentSpec GetSpec(ContentType contentType) =>
             ContentSpecs.TryGetValue(contentType, out CdnContentSpec? spec)

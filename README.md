@@ -381,7 +381,7 @@ srm download --override-policy --reason "manual review"
 The CDN command has three subcommands and supports four content types.
 
 ```text
-srm cdn install [directory] [--type maps|stages|avatars|playlists|all] [options]
+srm cdn install [directory] [--type maps|stages|avatars|playlists|all] [--source <mirror>] [options]
 srm cdn mirror <directory> [--type maps|stages|avatars|playlists|all] [--raw] [options]
 srm cdn backfill <library> <mirror> [--type maps|stages|avatars|playlists|all] [options]
 ```
@@ -506,6 +506,21 @@ separate section with their reason; assets already present in the mirror are cou
 not listed as skipped. `--verbose` adds scan details. The command is local-only; it does
 not query the Synthriderz API.
 
+To install from that mirror without contacting the network, pass its root to
+`srm cdn install --source`:
+
+```powershell
+srm cdn install "C:\...\SynthRidersUC" --type all --source D:\SynthRiderzCDN --dry-run
+srm cdn install "C:\...\SynthRidersUC" --type all --source D:\SynthRiderzCDN
+```
+
+The local source must use the same `<root>/<prefix>/<id>/<filename>` layout produced by
+`srm cdn mirror` and `srm cdn backfill`. Install reads maps from `beatmaps`, stages from
+`models/stages`, avatars from `models/avatars`, and playlists from `playlists`. It treats
+the local files as published content and selects the highest version per ID, with stages
+keeping every platform variant. `--all-versions`, `--ids`, `--dry-run`, and `--overwrite`
+work the same way as a network install. `--source` is valid only with `install`.
+
 ### Downloads, resume, and integrity
 
 The command does not need a filename in advance. It discovers files from the listing or the
@@ -539,6 +554,7 @@ API and creates the destination directories as needed.
 | `--include-unpublished` | Include unpublished items. |
 | `--ids <start>[-<end>]` | Restrict the content ID range. |
 | `--raw` | Mirror every listed map or stage file without SynthRiderz API classification. Mirror only. Use with `--all` for every stored version. |
+| `--source <mirror>` | Install from a local `srm cdn mirror` directory instead of the network. Install only. |
 | `--dry-run` | List items, files, routing, and total size without writing. With `--verbose`, also list removed IDs and missing files. |
 | `--overwrite` | Download even when a file with the same size already exists. |
 | `--verify-etag` | Verify single-part MD5 ETags after download. CDN types only. |
@@ -549,6 +565,7 @@ API and creates the destination directories as needed.
 `backfill` uses only `--type`, `--dry-run`, `--overwrite`, and `--verbose`; `--all`,
 `--all-versions`, `--include-drafts`, `--include-unpublished`, `--ids`, `--raw`,
 `--verify-etag`, `--max-concurrent`, and `--timeout` belong to `install` and `mirror`.
+`--source` belongs to `install` only. `--raw` is not valid with `install`.
 
 Single-dash aliases such as `-type` and `-ids` are accepted. On Windows, avoid ending a
 quoted path with a backslash: PowerShell treats `\"` as an escaped quote, so
@@ -659,6 +676,13 @@ srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
+
+## Version 1.21.0
+
+- Added `srm cdn install --source <mirror>` to install maps, stages, avatars, and playlists
+  from a local `srm cdn mirror` directory without contacting the Synthriderz CDN or API.
+- Local installs use the same selection, target, overwrite, timestamp, and database rules
+  as network installs, including highest-version selection and every stage platform variant.
 
 ## Version 1.20.4
 
@@ -1235,8 +1259,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.20.4
-git push origin v1.20.4
+git tag v1.21.0
+git push origin v1.21.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1250,7 +1274,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.20.4
+pwsh ./scripts/Publish-Release.ps1 -Version 1.21.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_20_4.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_21_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
