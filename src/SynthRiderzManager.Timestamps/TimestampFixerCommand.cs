@@ -8,21 +8,21 @@ namespace SynthRiderzManager.Timestamps
 #if !UNITY_2021_3_OR_NEWER // Ignore in Unity
     public class TimestampFixerCommand
     {
-        static async Task Main(string[] args) => await RunAsync(args);
+        static async Task<int> Main(string[] args) => await RunAsync(args);
 
-        public static async Task RunAsync(string[] args)
+        public static async Task<int> RunAsync(string[] args)
         {
             if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
             {
                 ConsoleOutput.WriteErrorLine(passwordError);
-                return;
+                return 2;
             }
             args = commandArgs;
 
             if (args.Any(IsHelpOption))
             {
                 PrintHelp();
-                return;
+                return 0;
             }
 
             bool fixSongNames = false;
@@ -67,7 +67,7 @@ namespace SynthRiderzManager.Timestamps
                 ConsoleOutput.WriteErrorLine("Invalid arguments.");
                 errors.WriteToStderr();
                 PrintHelp();
-                return;
+                return 2;
             }
             args = positional.ToArray();
 
@@ -78,7 +78,7 @@ namespace SynthRiderzManager.Timestamps
             using var installLock = InstallLock.AcquireOrNull(logger);
             if (installLock == null)
             {
-                return;
+                return 1;
             }
 
             // If we have an override for the synth directory, use that
@@ -89,7 +89,7 @@ namespace SynthRiderzManager.Timestamps
                 if (!Directory.Exists(synthDir))
                 {
                     Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");
-                    return;
+                    return 2;
                 }
 
                 FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
@@ -129,6 +129,8 @@ namespace SynthRiderzManager.Timestamps
                     cancellation.Token);
                 logger.DebugLog("SynthDB song-name update complete.");
             }
+
+            return 0;
         }
 
         private static bool IsHelpOption(string arg) =>
@@ -140,18 +142,23 @@ namespace SynthRiderzManager.Timestamps
             ConsoleOutput.WriteHelpTitle("srm fix - apply resolved timestamps to local custom songs.");
             Console.WriteLine();
             ConsoleOutput.WriteHelpSection("Usage");
-            ConsoleOutput.WriteHelpLine("  srm fix [SynthRidersUC-directory] [--fix-song-names] [--archive-drafts] [--verbose] [--synth-password <value>|--synth-password-file <path>]");
+            ConsoleOutput.WriteHelpLine("  srm fix [directory] [options]");
             ConsoleOutput.WriteHelpLine("  srm fix --help | -h");
             Console.WriteLine();
             ConsoleOutput.WriteHelpLine("If no directory is provided, the default Synth Riders custom content directory is used.");
             ConsoleOutput.WriteHelpLine("The tool updates .synth file timestamps and the Synth Riders database.");
-            ConsoleOutput.WriteHelpLine("--fix-song-names repairs SynthDB song names from API cache data (or from");
-            ConsoleOutput.WriteHelpLine("encrypted beatmap metadata when a password is supplied) and reports tracks");
-            ConsoleOutput.WriteHelpLine("that could not be validated against the API.");
-            ConsoleOutput.WriteHelpLine("--archive-drafts moves older draft maps that have a newer published version");
-            ConsoleOutput.WriteHelpLine("to OLD_DRAFTS and removes byte-identical duplicate map copies. A newer draft");
-            ConsoleOutput.WriteHelpLine("stays active with its published version.");
-            ConsoleOutput.WriteHelpLine("--verbose shows detailed processing logs.");
+            Console.WriteLine();
+            ConsoleOutput.WriteHelpSection("Options");
+            ConsoleOutput.WriteHelpLine("  --fix-song-names");
+            ConsoleOutput.WriteHelpLine("      Repair SynthDB song names from API cache data (or encrypted beatmap");
+            ConsoleOutput.WriteHelpLine("      metadata when a password is supplied); report tracks not validated by the API.");
+            ConsoleOutput.WriteHelpLine("  --archive-drafts");
+            ConsoleOutput.WriteHelpLine("      Move older drafts with a newer published version to OLD_DRAFTS and");
+            ConsoleOutput.WriteHelpLine("      remove byte-identical duplicate map copies.");
+            ConsoleOutput.WriteHelpLine("  --verbose");
+            ConsoleOutput.WriteHelpLine("      Show detailed processing logs.");
+            ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
+            ConsoleOutput.WriteHelpLine("      Read encrypted .synth metadata with a runtime-only password. Use one option.");
         }
     }
 #endif

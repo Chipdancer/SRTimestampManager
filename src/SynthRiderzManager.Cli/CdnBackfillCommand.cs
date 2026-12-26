@@ -35,10 +35,22 @@ internal static class CdnBackfillCommand
             return 2;
         }
 
+        string? libraryArgument = options!.LibraryDirectory;
+        if (string.IsNullOrWhiteSpace(libraryArgument))
+        {
+            libraryArgument = Path.GetDirectoryName(FileUtils.CustomSongsPath);
+        }
+        if (string.IsNullOrWhiteSpace(libraryArgument))
+        {
+            ConsoleOutput.WriteErrorLine(
+                "No library directory detected; pass [directory] or set SYNTHRIDERS_UC.");
+            return 2;
+        }
+
         string library;
         try
         {
-            library = Path.GetFullPath(ContentRootResolver.Normalize(options!.LibraryDirectory!));
+            library = Path.GetFullPath(ContentRootResolver.Normalize(libraryArgument));
         }
         catch (Exception e)
         {
@@ -52,10 +64,11 @@ internal static class CdnBackfillCommand
             return 2;
         }
 
+        string mirrorArgument = options.MirrorDirectory ?? options.SourceDirectory!;
         string mirror;
         try
         {
-            mirror = Path.GetFullPath(ContentRootResolver.Normalize(options.MirrorDirectory!));
+            mirror = Path.GetFullPath(ContentRootResolver.Normalize(mirrorArgument));
         }
         catch (Exception e)
         {
@@ -81,7 +94,8 @@ internal static class CdnBackfillCommand
                     mirror,
                     options.ContentType,
                     options.DryRun,
-                    options.Overwrite),
+                    options.Overwrite,
+                    options.ContentTypes),
                 cancellation.Token);
             return PrintResult(result, library, mirror, options.DryRun);
         }
@@ -252,15 +266,18 @@ internal static class CdnBackfillCommand
             "srm cdn backfill - copy library assets missing from a CDN mirror.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm cdn backfill <library> <mirror> [--type <type|all>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill [library] --source <mirror> [--type <types>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill <library> <mirror> [--type <types>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn backfill --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Arguments");
-        ConsoleOutput.WriteHelpLine("  <library>   SynthRidersUC root, its parent, or CustomSongs.");
-        ConsoleOutput.WriteHelpLine("  <mirror>    Destination root used by srm cdn mirror.");
+        ConsoleOutput.WriteHelpLine("  [library]   SynthRidersUC root, its parent, or CustomSongs. Defaults to the detected root.");
+        ConsoleOutput.WriteHelpLine("  --source <mirror>  Destination root used by srm cdn mirror.");
+        ConsoleOutput.WriteHelpLine("  [mirror]    Accepted as the second positional argument for compatibility.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Selection");
-        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists|all   Default: all.");
+        ConsoleOutput.WriteHelpLine("  --type <maps|stages|avatars|playlists|all>   Default: all.");
+        ConsoleOutput.WriteHelpLine("  Values may be comma-separated or repeated; singular names are accepted.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Options");
         ConsoleOutput.WriteHelpLine("  --dry-run    Report missing assets without writing files.");
@@ -268,6 +285,7 @@ internal static class CdnBackfillCommand
         ConsoleOutput.WriteHelpLine("  --verbose    Show scan details and skipped files.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" --source D:\\SynthRiderzCDN --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --type maps");
         ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --type stages");

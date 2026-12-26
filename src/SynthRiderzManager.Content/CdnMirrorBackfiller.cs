@@ -19,7 +19,8 @@ namespace SynthRiderzManager.Content
         string MirrorRoot,
         ContentType? ContentType = null,
         bool DryRun = false,
-        bool Overwrite = false);
+        bool Overwrite = false,
+        IReadOnlyList<ContentType>? ContentTypes = null);
 
     public sealed record CdnBackfillItem(
         ContentType ContentType,
@@ -260,9 +261,39 @@ namespace SynthRiderzManager.Content
                     continue;
                 }
 
-                if (File.Exists(item.TargetPath) && !options.Overwrite)
+                if (File.Exists(item.TargetPath))
+                {
+                    if (await FilesIdenticalAsync(
+                            item.SourcePath,
+                            item.TargetPath,
+                            cancellationToken))
+                    {
+                        alreadyPresent++;
+                        continue;
+                    }
+
+                    if (!options.Overwrite)
+                    {
+                        skipped.Add(new CdnBackfillSkip(
+                            item.SourcePath,
+                            "target exists with different content"));
+                        continue;
+                    }
+
+                    missing.Add(item);
+                    continue;
+                }
+
+                string? sameContent = await FindSameContentAsync(
+                    item.SourcePath,
+                    Path.GetDirectoryName(item.TargetPath),
+                    cancellationToken);
+                if (sameContent != null)
                 {
                     alreadyPresent++;
+                    skipped.Add(new CdnBackfillSkip(
+                        item.SourcePath,
+                        $"same content as {Path.GetFileName(sameContent)}"));
                     continue;
                 }
 
@@ -312,10 +343,76 @@ namespace SynthRiderzManager.Content
                 skipped);
         }
 
-        private static IReadOnlyList<ContentType> GetContentTypes(CdnBackfillOptions options) =>
-            options.ContentType.HasValue
+        private static async Task<bool> FilesIdenticalAsync(
+            string firstPath,
+            string secondPath,
+            CancellationToken cancellationToken)
+        {
+            if (new FileInfo(firstPath).Length != new FileInfo(secondPath).Length)
+            {
+                return false;
+            }
+
+            string? firstHash = await FileUtils.ComputeSha256HexAsync(
+                firstPath,
+                cancellationToken);
+            string? secondHash = await FileUtils.ComputeSha256HexAsync(
+                secondPath,
+                cancellationToken);
+            return !string.IsNullOrWhiteSpace(firstHash) &&
+                string.Equals(firstHash, secondHash, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static async Task<string?> FindSameContentAsync(
+            string sourcePath,
+            string? directory,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            {
+                return null;
+            }
+
+            long length = new FileInfo(sourcePath).Length;
+            string? sourceHash = await FileUtils.ComputeSha256HexAsync(
+                sourcePath,
+                cancellationToken);
+            if (string.IsNullOrWhiteSpace(sourceHash))
+            {
+                return null;
+            }
+
+            foreach (string candidate in Directory.EnumerateFiles(directory))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (new FileInfo(candidate).Length != length)
+                {
+                    continue;
+                }
+
+                string? candidateHash = await FileUtils.ComputeSha256HexAsync(
+                    candidate,
+                    cancellationToken);
+                if (string.Equals(sourceHash, candidateHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private static IReadOnlyList<ContentType> GetContentTypes(CdnBackfillOptions options)
+        {
+            if (options.ContentTypes is { Count: > 0 })
+            {
+                return options.ContentTypes;
+            }
+
+            return options.ContentType.HasValue
                 ? new[] { options.ContentType.Value }
                 : DefaultContentTypes;
+        }
 
         private IEnumerable<string> EnumerateContentFiles(
             ContentType contentType,

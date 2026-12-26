@@ -145,7 +145,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("--all-versions", capture.Out);
             Assert.Contains("--include-drafts", capture.Out);
             Assert.Contains("--include-unpublished", capture.Out);
-            Assert.Contains("--type maps|stages|avatars|playlists", capture.Out);
+            Assert.Contains("--type <maps|stages|avatars|playlists|all>", capture.Out);
             Assert.Contains("<prefix>/<id>/<filename>", capture.Out);
 
             capture.Clear();
@@ -176,6 +176,36 @@ namespace SynthRiderzManager.Tests
                 "cdn", "install", Path.Combine(_directory, "missing"),
             }));
             Assert.Contains("Invalid arguments", capture.Error);
+        }
+
+        [Fact]
+        public async Task Srm_CdnInstallDryRunListsPlannedFiles()
+        {
+            string mirror = Path.Combine(_directory, "dry-run-mirror");
+            string source = Path.Combine(
+                mirror,
+                "models",
+                "stages",
+                "456",
+                "456-stage.stage");
+            Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+            File.WriteAllText(source, "stage");
+
+            using var capture = new ConsoleCapture();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "cdn", "install", _contentRoot,
+                "--source", mirror,
+                "--type", "stages",
+                "--dry-run",
+            }));
+
+            Assert.Contains("Planned stage changes", capture.Out);
+            Assert.Contains("download | 456-stage.stage", capture.Out);
+            Assert.False(File.Exists(Path.Combine(
+                _contentRoot,
+                "CustomStages",
+                "456-stage.stage")));
         }
 
         [Fact]
@@ -222,22 +252,22 @@ namespace SynthRiderzManager.Tests
         {
             using var capture = new ConsoleCapture();
 
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--all-versions" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--all-versions" }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--include-drafts" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--include-drafts" }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[]
+            Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "download", "--scan-all", "--since", "week",
             }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[]
+            Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "download", "--scan-all", "--duplicate-drafts", "keep",
             }));
@@ -249,19 +279,19 @@ namespace SynthRiderzManager.Tests
         {
             using var capture = new ConsoleCapture();
 
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--all", "--since", "week" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--all", "--since", "week" }));
             Assert.Contains("Invalid arguments.", capture.Error);
             Assert.Contains("'--all'", capture.Error);
             Assert.Contains("'--since'", capture.Error);
             Assert.Contains("cannot be used together", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--override-policy" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--override-policy" }));
             Assert.Contains("'--override-policy'", capture.Error);
             Assert.Contains("'--reason'", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[]
+            Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "download", "--scan-all", "first", "second", "--bogus",
             }));
@@ -290,7 +320,7 @@ namespace SynthRiderzManager.Tests
         {
             using var capture = new ConsoleCapture();
 
-            Assert.Equal(0, await Program.RunAsync(new[]
+            Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "download", "--type", "beatmap", "--all", "--refresh-timestamps", "--since", "week",
             }));
@@ -305,15 +335,15 @@ namespace SynthRiderzManager.Tests
         {
             using var capture = new ConsoleCapture();
 
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--since", "nope" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--since", "nope" }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--ids", "10-5" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--ids", "10-5" }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--ids", "0" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--ids", "0" }));
             Assert.Contains("Invalid arguments", capture.Error);
 
             capture.Clear();
@@ -575,7 +605,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("doesn't exist", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[]
+            Assert.Equal(2, await Program.RunAsync(new[]
             {
                 "download", "--include-converts", "--include-automapper",
                 Path.Combine(_directory, "missing"),
@@ -1034,15 +1064,15 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("non-negative", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--override-policy" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--override-policy" }));
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--allow-uploader", "0" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--allow-uploader", "0" }));
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(new[] { "download", "--allow-content", "bad" }));
+            Assert.Equal(2, await Program.RunAsync(new[] { "download", "--allow-content", "bad" }));
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
@@ -1116,7 +1146,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("doesn't exist", capture.Error);
 
             capture.Clear();
-            Assert.Equal(0, await Program.RunAsync(
+            Assert.Equal(2, await Program.RunAsync(
                 new[] { "download", "--type", "beatmap", "--all", missing }));
             Assert.DoesNotContain("Invalid arguments.", capture.Error);
             Assert.Contains("doesn't exist", capture.Error);
@@ -1226,14 +1256,16 @@ namespace SynthRiderzManager.Tests
         {
             using var capture = new ConsoleCapture();
 
-            await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(new[] { "--help" });
+            Assert.Equal(0, await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { "--help" }));
             Assert.Contains("srm fix", capture.Out);
             Assert.Contains("--fix-song-names", capture.Out);
             Assert.Contains("--archive-drafts", capture.Out);
             Assert.Contains("--verbose", capture.Out);
 
             capture.Clear();
-            await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(new[] { "--unknown" });
+            Assert.Equal(2, await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { "--unknown" }));
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();

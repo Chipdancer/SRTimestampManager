@@ -267,7 +267,8 @@ internal static class PolicyCommand
                 reason = args[++i];
             }
             else if (kind == "uploader" &&
-                     arg.Equals("--types", StringComparison.OrdinalIgnoreCase))
+                     (arg.Equals("--types", StringComparison.OrdinalIgnoreCase) ||
+                      arg.Equals("--type", StringComparison.OrdinalIgnoreCase)))
             {
                 if (i + 1 >= args.Length)
                 {
@@ -572,8 +573,8 @@ internal static class PolicyCommand
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
         ConsoleOutput.WriteHelpLine("  srm policy show [directory]");
-        ConsoleOutput.WriteHelpLine("  srm policy block uploader <id> [--username <name>] [--types <list>] [--reason <text>] [directory]");
-        ConsoleOutput.WriteHelpLine("  srm policy unblock uploader <id> [--types <list>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy block uploader <id> [--username <name>] [--type <list>] [--reason <text>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm policy unblock uploader <id> [--type <list>] [directory]");
         ConsoleOutput.WriteHelpLine("  srm policy block content <type>:<id> [--reason <text>] [directory]");
         ConsoleOutput.WriteHelpLine("  srm policy unblock content <type>:<id> [directory]");
         ConsoleOutput.WriteHelpLine("  srm policy set [options] [directory]");
@@ -585,7 +586,7 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("Pass a SynthRidersUC path to read or write that library's policy. The library");
         ConsoleOutput.WriteHelpLine("file overrides only the settings it contains; everything else comes from global.");
         ConsoleOutput.WriteHelpLine("Without a directory, policy commands read and write the global policy.");
-        ConsoleOutput.WriteHelpLine("Use --types with comma-separated maps, stages, avatars, playlists, or all.");
+        ConsoleOutput.WriteHelpLine("Use --type (or --types) with comma-separated maps, stages, avatars, playlists, or all.");
         ConsoleOutput.WriteHelpLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
         ConsoleOutput.WriteHelpLine("--skip-converts and --skip-automapper make those filters the download default;");
         ConsoleOutput.WriteHelpLine("use --include-converts or --include-automapper to override them for one run.");

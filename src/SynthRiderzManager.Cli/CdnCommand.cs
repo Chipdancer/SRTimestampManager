@@ -53,13 +53,13 @@ internal static class CdnCommand
             }
         }
 
-        if (!options.AllTypes)
-        {
-            return await RunForTypeAsync(options, options.ContentType, sourceDirectory);
-        }
-
+        IReadOnlyList<ContentType> contentTypes = options.AllTypes
+            ? CdnCommandOptions.AllContentTypes
+            : options.ContentTypes.Count > 0
+                ? options.ContentTypes
+                : new[] { options.ContentType };
         int exitCode = 0;
-        foreach (ContentType contentType in CdnCommandOptions.AllContentTypes)
+        foreach (ContentType contentType in contentTypes)
         {
             exitCode = Math.Max(exitCode, await RunForTypeAsync(options, contentType, sourceDirectory));
         }
@@ -424,28 +424,21 @@ internal static class CdnCommand
                 if (result.FilesIgnored > 0)
                 {
                     ConsoleOutput.WriteLogLine(
-                        $"Ignored {Pluralize.Count(result.FilesIgnored, "existing file")} whose size or ETag " +
-                        "does not match the CDN.");
+                        $"Ignored {Pluralize.Count(result.FilesIgnored, "existing file")} whose " +
+                        "content does not match the CDN.");
                 }
 
-                if (verbose)
-                {
-                    if (result.RemovedMapIds is { Count: > 0 })
-                    {
-                        ConsoleOutput.WriteLogLine(
-                            $"Confirmed missing map IDs ({NumberFormatter.FormatCount(result.RemovedMapIds.Count)}): " +
-                            string.Join(", ", result.RemovedMapIds));
-                    }
+                PrintInstallPlan(
+                    "Planned map changes",
+                    result.Changes,
+                    result.Ignored,
+                    customSongsRoot);
 
-                    if (result.MissingFiles is { Count: > 0 })
-                    {
-                        ConsoleOutput.WriteLogLine($"Missing files ({NumberFormatter.FormatCount(result.MissingFiles.Count)}):");
-                        var rowColors = new RowColorAlternator();
-                        foreach (string file in result.MissingFiles)
-                        {
-                            ConsoleOutput.WriteRowLine($"  {file}", rowColors);
-                        }
-                    }
+                if (verbose && result.RemovedMapIds is { Count: > 0 })
+                {
+                    ConsoleOutput.WriteLogLine(
+                        $"Confirmed missing map IDs ({NumberFormatter.FormatCount(result.RemovedMapIds.Count)}): " +
+                        string.Join(", ", result.RemovedMapIds));
                 }
             }
             else if (result.Success)
@@ -556,6 +549,11 @@ internal static class CdnCommand
                     $"Dry run: {Pluralize.Count(result.ItemsSelected, typeLabel)}, " +
                     $"{Pluralize.Count(result.FilesSelected, "file")}, " +
                     $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.");
+                PrintInstallPlan(
+                    $"Planned {typeLabel} changes",
+                    result.Changes,
+                    result.Ignored,
+                    targetDirectory);
             }
             else if (result.Success)
             {
@@ -583,6 +581,49 @@ internal static class CdnCommand
             ConsoleOutput.WriteErrorLine(
                 $"CDN {contentType.ToString().ToLowerInvariant()} install failed: {e.Message}");
             return 1;
+        }
+    }
+
+    private static void PrintInstallPlan(
+        string title,
+        IReadOnlyList<CdnInstallPlanItem>? changes,
+        IReadOnlyList<CdnInstallSkip>? ignored,
+        string root)
+    {
+        if (changes is { Count: > 0 })
+        {
+            ConsoleOutput.WriteSection(title);
+            var rowColors = new RowColorAlternator();
+            foreach (CdnInstallPlanItem change in changes
+                         .OrderBy(change => change.Path, StringComparer.OrdinalIgnoreCase))
+            {
+                string row = change.Action switch
+                {
+                    "move" or "copy" when change.SourcePath != null =>
+                        $"{change.Action} | {PathDisplay.Relative(change.SourcePath, root)} -> " +
+                        PathDisplay.Relative(change.Path, root),
+                    _ => $"{change.Action} | {PathDisplay.Relative(change.Path, root)}" +
+                        (string.IsNullOrWhiteSpace(change.Detail) ? "" : $" ({change.Detail})"),
+                };
+                ConsoleOutput.WriteRowLine($"  {row}", rowColors);
+            }
+        }
+        else
+        {
+            ConsoleOutput.WriteLogLine("No file changes planned.");
+        }
+
+        if (ignored is { Count: > 0 })
+        {
+            ConsoleOutput.WriteSection("Ignored existing files");
+            var rowColors = new RowColorAlternator();
+            foreach (CdnInstallSkip skip in ignored
+                         .OrderBy(skip => skip.Path, StringComparer.OrdinalIgnoreCase))
+            {
+                ConsoleOutput.WriteRowLine(
+                    $"  {PathDisplay.Relative(skip.Path, root)} ({skip.Reason})",
+                    rowColors);
+            }
         }
     }
 
@@ -718,9 +759,9 @@ internal static class CdnCommand
             "srm cdn - mirror the Synthriderz CDN or install archives into a library.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <type|all>] [--source <mirror>] [options]");
-        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <type|all>] [--raw] [options]");
-        ConsoleOutput.WriteHelpLine("  srm cdn backfill <library> <mirror> [--type <type|all>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn install [directory] [--type <types>] [--source <mirror>] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn mirror <directory> [--type <types>] [--raw] [options]");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill [library] --source <mirror> [--type <types>] [options]");
         ConsoleOutput.WriteHelpLine("  srm cdn --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Modes");
@@ -729,13 +770,14 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  mirror    Copy the bucket layout to <directory>/<prefix>/<id>/<filename>.");
         ConsoleOutput.WriteHelpLine("            The target directory is required.");
         ConsoleOutput.WriteHelpLine("  backfill  Copy library assets missing from <mirror> into the bucket layout.");
-        ConsoleOutput.WriteHelpLine("            <library> is a SynthRidersUC root.");
+        ConsoleOutput.WriteHelpLine("            [library] defaults to the detected SynthRidersUC root.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Content types");
-        ConsoleOutput.WriteHelpLine("  --type maps|stages|avatars|playlists|all   Default: maps; all for backfill.");
+        ConsoleOutput.WriteHelpLine("  --type <maps|stages|avatars|playlists|all>   Default: maps; all for backfill.");
+        ConsoleOutput.WriteHelpLine("  Values may be comma-separated or repeated; singular names are accepted.");
         ConsoleOutput.WriteHelpLine("  Maps and stages are read from the CDN object listing.");
         ConsoleOutput.WriteHelpLine("  Avatars and playlists are not in the CDN; the API supplies their downloads.");
-        ConsoleOutput.WriteHelpLine("  --source installs from a local srm cdn mirror instead of the network.");
+        ConsoleOutput.WriteHelpLine("  --source names a local srm cdn mirror; install reads from it and backfill writes to it.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Selection");
         ConsoleOutput.WriteHelpLine("  --all                      Shorthand for --all-versions --include-drafts --include-unpublished.");
@@ -748,9 +790,9 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpSection("Options");
         ConsoleOutput.WriteHelpLine("  --raw                      Mirror every listed map or stage file without the SynthRiderz API.");
         ConsoleOutput.WriteHelpLine("                             Use with --all for every stored version. API types still use the API.");
-        ConsoleOutput.WriteHelpLine("  --source <mirror>          Install from a local srm cdn mirror directory. Install only.");
-        ConsoleOutput.WriteHelpLine("  --dry-run                  Report the plan without writing files.");
-        ConsoleOutput.WriteHelpLine("  --overwrite                Download files even when a matching file exists.");
+        ConsoleOutput.WriteHelpLine("  --source <mirror>          Local srm cdn mirror. Install reads from it; backfill writes to it.");
+        ConsoleOutput.WriteHelpLine("  --dry-run                  Report the plan without writing files or the database.");
+        ConsoleOutput.WriteHelpLine("  --overwrite                Replace a target only when its content differs.");
         ConsoleOutput.WriteHelpLine("  --verify-etag              Verify single-part ETags (MD5) after download.");
         ConsoleOutput.WriteHelpLine("  --max-concurrent <1-16>    Parallel downloads. Default: 4.");
         ConsoleOutput.WriteHelpLine("  --timeout <10-3600>        Per-request timeout in seconds. Default: 120.");
@@ -767,6 +809,6 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type maps --raw --all");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --type stages --all-versions");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzContent --type playlists");
-        ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" --source D:\\SynthRiderzCDN --dry-run");
     }
 }

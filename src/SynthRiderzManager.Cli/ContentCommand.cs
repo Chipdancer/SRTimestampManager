@@ -34,8 +34,8 @@ internal static class ContentCommand
         List<ContentType>? requestedTypes = TryGetRequestedTypes(args);
         if (requestedTypes is { Count: 1 } && requestedTypes[0] == ContentType.Map)
         {
-            await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(RemoveTypeOptions(args));
-            return 0;
+            return await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(
+                RemoveTypeOptions(args));
         }
 
         bool typeSpecified = false;
@@ -148,16 +148,18 @@ internal static class ContentCommand
             FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
         }
 
+        int exitCode = 0;
         if (contentTypes.Contains(ContentType.Map))
         {
-            await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(RemoveTypeOptions(args));
+            exitCode = await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(
+                RemoveTypeOptions(args));
         }
         List<ContentType> nonMapTypes = contentTypes
             .Where(type => type != ContentType.Map)
             .ToList();
         if (nonMapTypes.Count == 0)
         {
-            return 0;
+            return exitCode;
         }
 
         var logger = new ConsoleLogHandler
@@ -192,7 +194,6 @@ internal static class ContentCommand
             policyOptions: policyOptions,
             database: database,
             customFileManager: customFileManager);
-        int exitCode = 0;
         foreach (ContentType contentType in nonMapTypes)
         {
             ContentDownloadResult result = await manager.DownloadAsync(
@@ -473,15 +474,16 @@ internal static class ContentCommand
 
     private static void PrintHelp()
     {
-        ConsoleOutput.WriteHelpTitle("srm download - download Synth Riders beatmaps, stages, avatars, and playlists.");
+        ConsoleOutput.WriteHelpTitle(
+            "srm content - download multiple content types (alias: srm download --type).");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm download [directory] [options]");
+        ConsoleOutput.WriteHelpLine("  srm content [directory] --type <beatmap|stage|avatar|playlist>[,...] [options]");
         ConsoleOutput.WriteHelpLine("  srm download --type <beatmap|stage|avatar|playlist>[,...] [options] [directory]");
-        ConsoleOutput.WriteHelpLine("  srm download --type <beatmap|stage|avatar|playlist>[,...] --help");
+        ConsoleOutput.WriteHelpLine("  srm content --help | -h");
         Console.WriteLine();
-        ConsoleOutput.WriteHelpLine("  Without --type, srm downloads beatmaps. --type accepts comma-separated");
-        ConsoleOutput.WriteHelpLine("  values and may be repeated.");
+        ConsoleOutput.WriteHelpLine("  --type accepts comma-separated or repeated values; singular and plural");
+        ConsoleOutput.WriteHelpLine("  names are accepted. Without --type, srm download handles beatmaps.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Options");
         ConsoleOutput.WriteHelpLine("  --all");

@@ -1044,8 +1044,12 @@ internal static class ReportCommand
 
     private static void PrintHelp()
     {
+        ConsoleOutput.WriteHelpTitle(
+            "srm report - inspect cached site history and local content.");
+        Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm report <type>:<id>");
+        ConsoleOutput.WriteHelpLine("  srm report <type>:<id> [--synth-password <value>|--synth-password-file <path>]");
+        ConsoleOutput.WriteHelpLine("  srm report --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
         ConsoleOutput.WriteHelpLine("and retained map-version history.");

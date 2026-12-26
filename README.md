@@ -19,9 +19,12 @@ Tests live in `tests/SynthRiderzManager.Tests`. The supported entry point is `sr
 
 ```text
 srm download [directory] [options]     # download beatmaps, stages, avatars, or playlists
-srm cdn install [directory] [options]  # install missing CDN versions into a live library
+srm content [directory] --type ...     # download several content types (alias for download --type)
+srm cdn install [directory] [--source <mirror>] [options]
+                                       # install missing CDN versions into a live library
 srm cdn mirror <directory> [options]   # mirror the CDN archive tree
-srm cdn backfill <library> <mirror>    # add library assets missing from a mirror
+srm cdn backfill [library] [--source <mirror>] [options]
+                                       # add library assets missing from a mirror
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
 srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply resolved timestamps
 srm policy [command]                   # inspect or edit download policy
@@ -381,12 +384,16 @@ srm download --override-policy --reason "manual review"
 The CDN command has three subcommands and supports four content types.
 
 ```text
-srm cdn install [directory] [--type maps|stages|avatars|playlists|all] [--source <mirror>] [options]
-srm cdn mirror <directory> [--type maps|stages|avatars|playlists|all] [--raw] [options]
-srm cdn backfill <library> <mirror> [--type maps|stages|avatars|playlists|all] [options]
+srm cdn install [directory] [--type <types>] [--source <mirror>] [options]
+srm cdn mirror <directory> [--type <types>] [--raw] [options]
+srm cdn backfill [library] [--source <mirror>] [--type <types>] [options]
+srm cdn backfill <library> <mirror> [--type <types>] [options]   # compatibility form
 ```
 
-`--type` defaults to `maps`. Maps and stages are read from the public CDN object listing.
+`--type` accepts `maps`, `stages`, `avatars`, `playlists`, or `all`. Values may be
+comma-separated or repeated, and singular names (`map`, `stage`, `avatar`, `playlist`) are
+accepted. It defaults to `maps`, or `all` for `backfill`. Maps and stages are read from the
+public CDN object listing.
 Avatars and playlists are not stored in that bucket; the Synthriderz API supplies their
 item list and download routes. The command still uses the same selection, resume, and
 timestamp rules for them.
@@ -470,14 +477,21 @@ the bucket's `events/` prefix; use an S3 client for a complete bucket copy.
 
 `srm cdn backfill` is the reverse of `srm cdn install` for archive files. It scans a live
 SynthRidersUC library, finds assets that are absent from an existing `srm cdn mirror`
-folder, and copies them into the mirror's bucket layout. It never deletes or rewrites a
-mirror file unless `--overwrite` is set.
+folder, and copies them into the mirror's bucket layout. It never deletes a mirror file. An
+existing file whose content matches is counted as present and left untouched, even with
+`--overwrite`. A target with different content is skipped unless `--overwrite` is set, and
+the skip reason is printed. Identical content under a different filename is recognized by
+SHA-256 and reported, so it is not copied again.
 
 ```powershell
-srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --dry-run
-srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN
-srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --type maps
+srm cdn backfill "C:\...\SynthRidersUC" --source D:\SynthRiderzCDN --dry-run
+srm cdn backfill "C:\...\SynthRidersUC" --source D:\SynthRiderzCDN
+srm cdn backfill "C:\...\SynthRidersUC" --source D:\SynthRiderzCDN --type maps
+srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --type maps  # compatibility
 ```
+
+`[library]` defaults to the detected SynthRidersUC root. `--source` names the mirror for
+`backfill` as it does for `install`; the second positional form is kept for compatibility.
 
 The command reads maps from `CustomSongs` and its archive folders (`OLD_DRAFTS`,
 `OLD_VERSIONS`, `UNPUBLISHED`, `REMOVED`, and `PRIVATE`), stages from `CustomStages`,
@@ -498,13 +512,14 @@ keeps the local filename. The target paths are:
 <mirror>/playlists/<id>/<filename>
 ```
 
-`--type` defaults to `all` for `backfill`. `--dry-run` reports the missing assets without
-creating the mirror. `--overwrite` replaces an existing target. Every run lists the copied
-or planned assets, grouped by content type; each section prints the source and destination
-roots once, then only the relative file rows. Explicitly skipped assets are listed in a
-separate section with their reason; assets already present in the mirror are counted but
-not listed as skipped. `--verbose` adds scan details. The command is local-only; it does
-not query the Synthriderz API.
+`--dry-run` reports the missing assets without creating the mirror. `--overwrite`
+replaces a target only when its content differs. Every run lists the copied or planned
+assets, grouped by content type; each section prints the source and destination roots once,
+then only the relative file rows. Explicitly skipped assets are listed in a separate
+section with their reason, including a target that differs without `--overwrite` and a file
+whose content already exists under another name. Assets already present under the expected
+name are counted but not listed. `--verbose` adds scan details. The command is local-only;
+it does not query the Synthriderz API.
 
 To install from that mirror without contacting the network, pass its root to
 `srm cdn install --source`:
@@ -519,7 +534,7 @@ The local source must use the same `<root>/<prefix>/<id>/<filename>` layout prod
 `models/stages`, avatars from `models/avatars`, and playlists from `playlists`. It treats
 the local files as published content and selects the highest version per ID, with stages
 keeping every platform variant. `--all-versions`, `--ids`, `--dry-run`, and `--overwrite`
-work the same way as a network install. `--source` is valid only with `install`.
+work the same way as a network install. `--source` is valid with `install` and `backfill`.
 
 ### Downloads, resume, and integrity
 
@@ -547,25 +562,25 @@ API and creates the destination directories as needed.
 
 | Option | Behavior |
 | --- | --- |
-| `--type <type|all>` | Select `maps`, `stages`, `avatars`, `playlists`, or `all`. Default: `maps`. |
+| `--type <types>` | Select `maps`, `stages`, `avatars`, `playlists`, or `all`. Accepts comma-separated or repeated values. Default: `maps`, or `all` for `backfill`. |
 | `--all` | Shorthand for `--all-versions --include-drafts --include-unpublished`. Applies to `install` and `mirror` for every type and does not change `--type` or `--ids`. |
 | `--all-versions` | Keep every stored CDN version for each ID. Maps and stages only. |
 | `--include-drafts` | Include draft items. |
 | `--include-unpublished` | Include unpublished items. |
 | `--ids <start>[-<end>]` | Restrict the content ID range. |
 | `--raw` | Mirror every listed map or stage file without SynthRiderz API classification. Mirror only. Use with `--all` for every stored version. |
-| `--source <mirror>` | Install from a local `srm cdn mirror` directory instead of the network. Install only. |
-| `--dry-run` | List items, files, routing, and total size without writing. With `--verbose`, also list removed IDs and missing files. |
-| `--overwrite` | Download even when a file with the same size already exists. |
+| `--source <mirror>` | Read from a local `srm cdn mirror` directory for `install`, or write to it for `backfill`, instead of using the network. |
+| `--dry-run` | List items, files, routing, concrete download/replace/move/copy rows, and total size without writing files or the database. With `--verbose`, also list removed IDs and missing files. |
+| `--overwrite` | Replace a target whose content differs. A byte-identical target is still left untouched. |
 | `--verify-etag` | Verify single-part MD5 ETags after download. CDN types only. |
 | `--max-concurrent <1-16>` | Parallel CDN downloads. Default: `4`. |
 | `--timeout <10-3600>` | Per-request timeout in seconds. Default: `120`. |
 | `--verbose` | Show listing progress, ignored-file counts, removed IDs, missing files, and skipped files. |
 
-`backfill` uses only `--type`, `--dry-run`, `--overwrite`, and `--verbose`; `--all`,
-`--all-versions`, `--include-drafts`, `--include-unpublished`, `--ids`, `--raw`,
+`backfill` uses only `--type`, `--source`, `--dry-run`, `--overwrite`, and `--verbose`;
+`--all`, `--all-versions`, `--include-drafts`, `--include-unpublished`, `--ids`, `--raw`,
 `--verify-etag`, `--max-concurrent`, and `--timeout` belong to `install` and `mirror`.
-`--source` belongs to `install` only. `--raw` is not valid with `install`.
+`--raw` is not valid with `install`.
 
 Single-dash aliases such as `-type` and `-ids` are accepted. On Windows, avoid ending a
 quoted path with a backslash: PowerShell treats `\"` as an escaped quote, so
@@ -676,6 +691,24 @@ srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
+
+## Version 1.22.0
+
+- Aligned `srm cdn install` and `srm cdn backfill`: both accept `--source <mirror>`,
+  `--type` with comma-separated or repeated values, the same plural/singular names, and
+  the same help sections. `backfill` also accepts the legacy `<library> <mirror>` form and
+  defaults `[library]` to the detected SynthRidersUC root.
+- `srm cdn install --dry-run` now lists each concrete file it would download, replace,
+  move, or copy. It no longer creates `library.sqlite` or any other file.
+- Existing files whose content matches are never rewritten, including with `--overwrite`.
+  A mismatched target is reported and skipped unless `--overwrite` is set.
+- Content install and backfill now validate content by SHA-256, so identical files under
+  different names are recognized instead of copied or downloaded again.
+- `srm download`, `srm fix`, and `srm content` now return the same exit codes as the other
+  commands: 2 for invalid arguments or a missing library, 1 for a failed run, 0 otherwise.
+- `srm content` has its own help title, documents the `srm download --type` alias, and
+  appears in the top-level command list. `srm policy block|unblock uploader` accepts
+  `--type` as an alias for `--types`.
 
 ## Version 1.21.0
 
@@ -1259,8 +1292,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.21.0
-git push origin v1.21.0
+git tag v1.22.0
+git push origin v1.22.0
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1274,7 +1307,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.21.0
+pwsh ./scripts/Publish-Release.ps1 -Version 1.22.0
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_21_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_22_0.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

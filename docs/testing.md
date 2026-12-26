@@ -175,15 +175,22 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.21.0:
+Manual gates to run for 1.22.0:
 
 - Run `srm cdn mirror` into a temporary directory, then run
   `srm cdn install <library> --type all --source <mirror>` with networking unavailable:
   verify maps, stages, avatars, and playlists install from the local layout.
-- Run `srm cdn backfill --dry-run`: verify every planned asset is listed, each content
-  section prints its source and destination roots once, rows use relative paths, explicitly
-  skipped assets appear in a separate section with reasons, already-present assets do not,
-  and no `Would copy` rows appear.
+- Run `srm cdn install <library> --source <mirror> --dry-run`: verify each file that would
+  be downloaded or replaced is listed, no database or content file is created, and a file
+  whose bytes already match is not listed.
+- Rename an installed stage, avatar, or playlist without changing its bytes, then rerun
+  `srm cdn install --source`: verify the renamed file is recognized by SHA-256, not listed
+  as a change, and not downloaded again.
+- Run `srm cdn backfill <library> --source <mirror> --dry-run`: verify every planned asset
+  is listed, each content section prints its source and destination roots once, rows use
+  relative paths, targets with different content appear in the skipped section with
+  reasons, byte-identical targets under any name are counted as present, and no `Would
+  copy` rows appear.
 - Run a beatmap download with `--verbose`: verify queued and downloaded rows alternate
   shades, the final progress line shows the full count, and no blank lines surround the
   `Saved local database` row.
@@ -202,9 +209,10 @@ Manual gates to run for 1.21.0:
 - Run `srm cdn mirror D:\Mirror --type maps --raw --ids 6463 --dry-run`: verify there is no
   `Checking SynthRiderz availability` line and the CDN file is selected.
 - Remove one known map, stage, avatar, and playlist from a mirror, then run
-  `srm cdn backfill <library> <mirror> --dry-run` and without `--dry-run`: verify the
-  missing assets are reported and copied into `beatmaps/`, `models/stages/`,
-  `models/avatars/`, and `playlists/`, while existing mirror files stay unchanged.
+  `srm cdn backfill <library> --source <mirror> --dry-run` and without `--dry-run`:
+  verify the missing assets are reported and copied into `beatmaps/`, `models/stages/`,
+  `models/avatars/`, and `playlists/`, while byte-identical mirror files stay unchanged,
+  including with `--overwrite`.
 - `srm cdn install --type maps --all-versions` for a map with several drafts and published
   versions: verify each `OLD_DRAFTS`/`OLD_VERSIONS` file gets its own `track.data.json`
   timestamp, and that the CDN `LastModified` time is used only when track data is absent.

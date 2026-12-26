@@ -57,11 +57,9 @@ internal static class Program
                 {
                     return await ContentCommand.RunAsync(commandArgs);
                 }
-                await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(commandArgs);
-                return 0;
+                return await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(commandArgs);
             case "fix":
-                await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(commandArgs);
-                return 0;
+                return await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(commandArgs);
             case "policy":
                 return await PolicyCommand.RunAsync(commandArgs);
             case "content":
@@ -152,9 +150,12 @@ internal static class Program
         ConsoleOutput.WriteHelpSection("  Download");
         ConsoleOutput.WriteHelpLine("    download [directory] [options]     Download maps (default), or multiple content types with --type.");
         ConsoleOutput.WriteHelpLine("                                       --type <beatmap|stage|avatar|playlist>[,...]");
-        ConsoleOutput.WriteHelpLine("    cdn install [directory] [options]  Install published CDN archives into a library.");
+        ConsoleOutput.WriteHelpLine("    content [directory] --type ...     Download several content types (alias for download --type).");
+        ConsoleOutput.WriteHelpLine("    cdn install [directory] [--source <mirror>] [options]");
+        ConsoleOutput.WriteHelpLine("                                       Install published CDN archives into a library.");
         ConsoleOutput.WriteHelpLine("    cdn mirror <directory> [options]   Mirror the CDN archive tree.");
-        ConsoleOutput.WriteHelpLine("    cdn backfill <library> <mirror>    Add library assets missing from a mirror.");
+        ConsoleOutput.WriteHelpLine("    cdn backfill [library] [--source <mirror>] [options]");
+        ConsoleOutput.WriteHelpLine("                                       Add library assets missing from a mirror.");
         ConsoleOutput.WriteHelpLine("    content recheck <type>:<id>        Clear a removed tombstone and check one item again.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Timestamps");
@@ -200,7 +201,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  srm cdn install --dry-run");
         ConsoleOutput.WriteHelpLine("  srm cdn install --include-drafts --include-unpublished --all-versions");
         ConsoleOutput.WriteHelpLine("  srm cdn mirror D:\\SynthRiderzCDN --dry-run");
-        ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --dry-run");
+        ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" --source D:\\SynthRiderzCDN --dry-run");
         ConsoleOutput.WriteHelpLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");

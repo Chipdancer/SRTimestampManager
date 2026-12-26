@@ -10,21 +10,21 @@ namespace SynthRiderzManager.Downloads;
 /// </summary>
 public class DownloadAllCommand
 {
-    static async Task Main(string[] args) => await RunAsync(args);
+    static async Task<int> Main(string[] args) => await RunAsync(args);
 
-    public static async Task RunAsync(string[] args)
+    public static async Task<int> RunAsync(string[] args)
     {
         if (!SynthPasswordOptions.TryExtract(args, out string[] commandArgs, out string? passwordError))
         {
             WriteError(passwordError!);
-            return;
+            return 2;
         }
         args = commandArgs;
 
         if (args.Any(IsHelpOption))
         {
             PrintHelp();
-            return;
+            return 0;
         }
 
         bool scanAll = false;
@@ -337,7 +337,7 @@ public class DownloadAllCommand
             WriteError("Invalid arguments.");
             errors.WriteToStderr();
             PrintHelp();
-            return;
+            return 2;
         }
 
         var runStartTime = DateTime.UtcNow;
@@ -353,7 +353,7 @@ public class DownloadAllCommand
             if (!Directory.Exists(synthDir))
             {
                 Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");
-                return;
+                return 2;
             }
 
             FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
@@ -364,7 +364,7 @@ public class DownloadAllCommand
         using var installLock = InstallLock.AcquireOrNull(logger);
         if (installLock == null)
         {
-            return;
+            return 1;
         }
 
         if (dryRun && !reconcile)
@@ -432,7 +432,7 @@ public class DownloadAllCommand
                 verbose,
                 logger,
                 logger);
-            return;
+            return 0;
         }
 
         var mapRepo = new MapRepo(
@@ -712,6 +712,8 @@ public class DownloadAllCommand
                 }
             }
         }
+
+        return result.Success ? 0 : 1;
     }
 
     private static bool IsHelpOption(string arg) =>

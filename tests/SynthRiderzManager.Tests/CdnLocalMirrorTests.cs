@@ -124,6 +124,235 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task ContentInstaller_DryRunReportsOnlyFilesThatWouldChange()
+        {
+            const string contents = "local stage";
+            Write(
+                Path.Combine(
+                    _mirror,
+                    "models",
+                    "stages",
+                    "174",
+                    "174-Rainbow-Road-PC-v1.stage"),
+                contents);
+            string target = Path.Combine(_synthRoot, "CustomStages");
+            var installer = new CdnContentInstaller(
+                CdnCatalog.ForLocalMirror(_mirror),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnContentInstallResult dryRun = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+
+            CdnInstallPlanItem change = Assert.Single(dryRun.Changes!);
+            Assert.Equal("download", change.Action);
+            Assert.Equal(Path.Combine(target, "174-Rainbow-Road-PC-v1.stage"), change.Path);
+            Assert.Equal(contents.Length, dryRun.BytesPlanned);
+            Assert.False(File.Exists(LibraryDatabasePath()));
+
+            CdnContentInstallResult install = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.True(install.Success);
+            Assert.Equal(1, install.Downloaded);
+
+            CdnContentInstallResult secondDryRun = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Empty(secondDryRun.Changes!);
+            Assert.Equal(0, secondDryRun.BytesPlanned);
+        }
+
+        [Fact]
+        public async Task ContentInstaller_RecognizesRenamedFileByHash()
+        {
+            Write(
+                Path.Combine(
+                    _mirror,
+                    "models",
+                    "stages",
+                    "174",
+                    "174-Rainbow-Road-PC-v1.stage"),
+                "local stage");
+            string target = Path.Combine(_synthRoot, "CustomStages");
+            var installer = new CdnContentInstaller(
+                CdnCatalog.ForLocalMirror(_mirror),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+            CdnContentInstallResult install = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Equal(1, install.Downloaded);
+
+            string renamed = Path.Combine(target, "renamed.stage");
+            File.Move(Path.Combine(target, "174-Rainbow-Road-PC-v1.stage"), renamed);
+            DateTime stamp = new(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(renamed, stamp);
+
+            CdnContentInstallResult dryRun = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Empty(dryRun.Changes!);
+            Assert.Equal(0, dryRun.BytesPlanned);
+
+            CdnContentInstallResult secondInstall = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    Overwrite: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Equal(0, secondInstall.Downloaded);
+            Assert.False(File.Exists(Path.Combine(
+                target,
+                "174-Rainbow-Road-PC-v1.stage")));
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(renamed));
+        }
+
+        [Fact]
+        public async Task ContentInstaller_RecognizesUnmanagedFileByHash()
+        {
+            Write(
+                Path.Combine(
+                    _mirror,
+                    "models",
+                    "stages",
+                    "174",
+                    "174-Rainbow-Road-PC-v1.stage"),
+                "local stage");
+            string target = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(target);
+            string unmanaged = Path.Combine(target, "unmanaged.stage");
+            File.WriteAllText(unmanaged, "local stage");
+            var installer = new CdnContentInstaller(
+                CdnCatalog.ForLocalMirror(_mirror),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnContentInstallResult dryRun = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Empty(dryRun.Changes!);
+
+            CdnContentInstallResult install = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    Overwrite: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Equal(0, install.Downloaded);
+            Assert.False(File.Exists(Path.Combine(
+                target,
+                "174-Rainbow-Road-PC-v1.stage")));
+            Assert.Equal("local stage", await File.ReadAllTextAsync(unmanaged));
+        }
+
+        [Fact]
+        public async Task ContentInstaller_DryRunReportsReplacementForMismatchedFile()
+        {
+            Write(
+                Path.Combine(
+                    _mirror,
+                    "models",
+                    "stages",
+                    "174",
+                    "174-Rainbow-Road-PC-v1.stage"),
+                "local stage");
+            string target = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(target);
+            string targetFile = Path.Combine(target, "174-Rainbow-Road-PC-v1.stage");
+            File.WriteAllText(targetFile, "wrong");
+            var installer = new CdnContentInstaller(
+                CdnCatalog.ForLocalMirror(_mirror),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnContentInstallResult dryRun = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    target,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+
+            CdnInstallPlanItem change = Assert.Single(dryRun.Changes!);
+            Assert.Equal("replace", change.Action);
+            Assert.Equal(targetFile, change.Path);
+            Assert.Equal("wrong", await File.ReadAllTextAsync(targetFile));
+        }
+
+        [Fact]
+        public async Task RepositoryInstaller_DryRunReportsOnlyFilesThatWouldChange()
+        {
+            string sourcePath = Path.Combine(_mirror, "beatmaps", "42", "42-song.synth");
+            WriteMapArchive(sourcePath, 42, "local-hash");
+            string customSongs = Path.Combine(_synthRoot, "CustomSongs");
+            var installer = new CdnRepositoryInstaller(
+                CdnCatalog.ForLocalMirror(_mirror),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnRepositoryResult dryRun = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    customSongs,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+
+            CdnInstallPlanItem change = Assert.Single(dryRun.Changes!);
+            Assert.Equal("download", change.Action);
+            Assert.Equal(Path.Combine(customSongs, "42-song.synth"), change.Path);
+            Assert.False(File.Exists(LibraryDatabasePath()));
+
+            CdnRepositoryResult install = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    customSongs,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.True(install.Success);
+            Assert.Equal(1, install.Downloaded);
+
+            CdnRepositoryResult secondDryRun = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    customSongs,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1),
+                CancellationToken.None);
+            Assert.Empty(secondDryRun.Changes!);
+            Assert.Equal(0, secondDryRun.FilesMissing);
+            Assert.Equal(1, secondDryRun.FilesReused);
+        }
+
+        [Fact]
         public async Task RepositoryInstaller_InstallsMapFromLocalMirror()
         {
             string sourcePath = Path.Combine(_mirror, "beatmaps", "42", "42-song.synth");
@@ -150,6 +379,11 @@ namespace SynthRiderzManager.Tests
                 new FileInfo(sourcePath).Length,
                 new FileInfo(installed).Length);
         }
+
+        private string LibraryDatabasePath() => Path.Combine(
+            _synthRoot,
+            "SynthRiderzManager",
+            "library.sqlite");
 
         private static string Write(string path, string contents)
         {

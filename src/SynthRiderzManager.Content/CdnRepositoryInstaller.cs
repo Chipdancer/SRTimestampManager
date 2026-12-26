@@ -46,7 +46,9 @@ namespace SynthRiderzManager.Content
         long BytesDownloaded,
         IReadOnlyList<int>? RemovedMapIds = null,
         IReadOnlyList<string>? MissingFiles = null,
-        int FilesIgnored = 0);
+        int FilesIgnored = 0,
+        IReadOnlyList<CdnInstallPlanItem>? Changes = null,
+        IReadOnlyList<CdnInstallSkip>? Ignored = null);
 
     /// <summary>
     /// Places CDN archives into the live Synth Riders library. The API decides whether a
@@ -69,7 +71,7 @@ namespace SynthRiderzManager.Content
         private readonly CustomFileManager _files;
         private readonly ILogHandler _logger;
         private readonly CdnBulkDownloader _downloader;
-        private int _ignoredCandidates;
+        private readonly List<CdnInstallSkip> _ignoredCandidates = new();
         private int _metadataRepairedReuseCount;
         private readonly HashSet<string> _claimedLocalPaths = new(StringComparer.OrdinalIgnoreCase);
         private Dictionary<int, List<string>>? _renamableFilesById;
@@ -93,11 +95,18 @@ namespace SynthRiderzManager.Content
         {
             ValidateOptions(options);
             string root = Path.GetFullPath(options.CustomSongsRoot);
-            _ignoredCandidates = 0;
+            _ignoredCandidates.Clear();
             _metadataRepairedReuseCount = 0;
             _claimedLocalPaths.Clear();
             _renamableFilesById = null;
-            await _files.db.Load();
+            if (options.DryRun)
+            {
+                await _files.db.LoadExistingIfPresent();
+            }
+            else
+            {
+                await _files.db.Load();
+            }
             _files.db.ResetDuplicateHashCounters();
 
             IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListBeatmapFilesAsync(
@@ -264,13 +273,14 @@ namespace SynthRiderzManager.Content
                 .Where(action => action.ExistingPath == null)
                 .Select(action => action.File.FileName)
                 .ToList();
-            if (_ignoredCandidates > 0)
+            if (_ignoredCandidates.Count > 0)
             {
                 _logger.DebugLog(
-                    $"Ignored {Pluralize.Count(_ignoredCandidates, "existing file")} whose size or ETag " +
+                    $"Ignored {Pluralize.Count(_ignoredCandidates.Count, "existing file")} whose size or ETag " +
                     "does not match the CDN.");
             }
 
+            IReadOnlyList<CdnInstallPlanItem> changes = BuildPlan(root, actions);
             if (options.DryRun)
             {
                 return new CdnRepositoryResult(
@@ -293,7 +303,9 @@ namespace SynthRiderzManager.Content
                     0,
                     RemovedMapIds: removedMapIds,
                     MissingFiles: missingFiles,
-                    FilesIgnored: _ignoredCandidates);
+                    FilesIgnored: _ignoredCandidates.Count,
+                    Changes: changes,
+                    Ignored: _ignoredCandidates);
             }
 
             Directory.CreateDirectory(root);
@@ -447,7 +459,52 @@ namespace SynthRiderzManager.Content
                 bytesDownloaded,
                 RemovedMapIds: removedMapIds,
                 MissingFiles: missingFiles,
-                FilesIgnored: _ignoredCandidates);
+                FilesIgnored: _ignoredCandidates.Count,
+                Changes: changes,
+                Ignored: _ignoredCandidates);
+        }
+
+        private static IReadOnlyList<CdnInstallPlanItem> BuildPlan(
+            string root,
+            IReadOnlyList<InstallAction> actions)
+        {
+            var changes = new List<CdnInstallPlanItem>();
+            foreach (InstallAction action in actions)
+            {
+                if (action.ExistingPath == null)
+                {
+                    bool replace = File.Exists(action.TargetPath);
+                    changes.Add(new CdnInstallPlanItem(
+                        action.TargetPath,
+                        replace ? "replace" : "download",
+                        Detail: replace ? "existing file differs from the CDN" : null));
+                }
+                else if (!PathsEqual(action.ExistingPath, action.TargetPath))
+                {
+                    changes.Add(new CdnInstallPlanItem(
+                        action.TargetPath,
+                        ArchiveFolders.IsCopyOnly(action.TargetFolder) ? "copy" : "move",
+                        SourcePath: action.ExistingPath));
+                }
+
+                if (action.NeedsUnpublishedCopy)
+                {
+                    string copyPath = GetTargetPath(
+                        root,
+                        ArchiveFolders.Unpublished,
+                        action.File.FileName);
+                    if (!File.Exists(copyPath) ||
+                        new FileInfo(copyPath).Length != action.File.Size)
+                    {
+                        changes.Add(new CdnInstallPlanItem(
+                            copyPath,
+                            "copy",
+                            SourcePath: action.TargetPath));
+                    }
+                }
+            }
+
+            return changes;
         }
 
         private static bool ShouldInclude(
@@ -544,11 +601,6 @@ namespace SynthRiderzManager.Content
             bool isCurrent,
             CancellationToken cancellationToken)
         {
-            if (options.Overwrite)
-            {
-                return null;
-            }
-
             var candidates = new List<string> { targetPath };
             candidates.Add(GetTargetPath(root, ArchiveFolders.Active, file.FileName));
             foreach (string folder in SearchFolders)
@@ -568,7 +620,8 @@ namespace SynthRiderzManager.Content
                 {
                     // srm repairs stale synthriderz.meta.json in place, which changes the
                     // zip size. Reuse that file when its metadata already matches the API.
-                    if (!options.VerifyEtag &&
+                    if (!options.Overwrite &&
+                        !options.VerifyEtag &&
                         isCurrent &&
                         await LocalMetadataMatchesApiAsync(candidate, status.Map, cancellationToken))
                     {
@@ -576,17 +629,21 @@ namespace SynthRiderzManager.Content
                         return candidate;
                     }
 
-                    _ignoredCandidates++;
+                    _ignoredCandidates.Add(new CdnInstallSkip(
+                        candidate,
+                        "size differs from the CDN"));
                     continue;
                 }
 
-                if (options.VerifyEtag &&
-                    !await CdnBulkDownloader.VerifyEtagAsync(
+                if (!await ExistingCopyMatchesAsync(
                         candidate,
-                        file.ETag,
+                        file,
+                        options,
                         cancellationToken))
                 {
-                    _ignoredCandidates++;
+                    _ignoredCandidates.Add(new CdnInstallSkip(
+                        candidate,
+                        "content differs from the CDN"));
                     continue;
                 }
 
@@ -602,6 +659,50 @@ namespace SynthRiderzManager.Content
                 cancellationToken);
         }
 
+        private async Task<bool> ExistingCopyMatchesAsync(
+            string path,
+            CdnContentFile file,
+            CdnRepositoryOptions options,
+            CancellationToken cancellationToken)
+        {
+            long length = new FileInfo(path).Length;
+            if (file.Size > 0 && length != file.Size)
+            {
+                return false;
+            }
+
+            bool verifyEtag = options.VerifyEtag || options.Overwrite;
+            if (verifyEtag &&
+                file.ETag is { Length: 32 } &&
+                file.ETag.All(Uri.IsHexDigit) &&
+                !await CdnBulkDownloader.VerifyEtagAsync(
+                    path,
+                    file.ETag,
+                    cancellationToken))
+            {
+                return false;
+            }
+
+            if (!_catalog.TryGetLocalPath(file.Key, out string sourcePath) ||
+                !File.Exists(sourcePath))
+            {
+                return true;
+            }
+
+            if (new FileInfo(sourcePath).Length != length)
+            {
+                return false;
+            }
+
+            string? sourceHash = await FileUtils.ComputeSha256HexAsync(
+                sourcePath,
+                cancellationToken);
+            string? targetHash = await FileUtils.ComputeSha256HexAsync(path, cancellationToken);
+            return string.IsNullOrWhiteSpace(sourceHash) ||
+                string.IsNullOrWhiteSpace(targetHash) ||
+                string.Equals(sourceHash, targetHash, StringComparison.OrdinalIgnoreCase);
+        }
+
         private async Task<string?> FindRenamableLocalCopyAsync(
             string root,
             CdnContentFile file,
@@ -610,7 +711,7 @@ namespace SynthRiderzManager.Content
             bool isCurrent,
             CancellationToken cancellationToken)
         {
-            if (options.Overwrite || !isCurrent)
+            if (!isCurrent)
             {
                 return null;
             }
@@ -636,10 +737,10 @@ namespace SynthRiderzManager.Content
                     continue;
                 }
 
-                if (options.VerifyEtag &&
-                    !await CdnBulkDownloader.VerifyEtagAsync(
+                if (!await ExistingCopyMatchesAsync(
                         candidate,
-                        file.ETag,
+                        file,
+                        options,
                         cancellationToken))
                 {
                     continue;

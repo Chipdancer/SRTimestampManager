@@ -1159,6 +1159,16 @@ namespace SynthRiderzManager.Core
             await LoadExisting(loadApiCache: false);
         }
 
+        public async Task LoadExistingIfPresent()
+        {
+            if (!File.Exists(GetDbPath()))
+            {
+                return;
+            }
+
+            await LoadExisting();
+        }
+
         public ContentRootState EnsureContentRootState(string? rootPath = null)
         {
             string fullPath = Path.GetFullPath(rootPath ?? FileUtils.SynthCustomContentDir);

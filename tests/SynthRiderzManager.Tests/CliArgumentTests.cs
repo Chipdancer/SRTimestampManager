@@ -161,6 +161,27 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CdnCommandOptions_AcceptRepeatedAndCommaSeparatedTypes()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnCommandOptions.TryParse(
+                new[]
+                {
+                    "install", "--type", "stages,avatars", "--type", "playlists",
+                },
+                errors,
+                out CdnCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.Equal(
+                new[] { ContentType.Stage, ContentType.Avatar, ContentType.Playlist },
+                options!.ContentTypes);
+            Assert.Equal(ContentType.Stage, options.ContentType);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
         public void CdnCommandOptions_RejectSourceForMirror()
         {
             var errors = new CliArgumentErrors();
@@ -218,7 +239,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void CdnBackfillOptions_RequireBothDirectories()
+        public void CdnBackfillOptions_RequireASource()
         {
             var errors = new CliArgumentErrors();
 
@@ -229,7 +250,46 @@ namespace SynthRiderzManager.Tests
 
             Assert.Contains(
                 errors.Messages,
-                message => message.Contains("<mirror>", StringComparison.Ordinal));
+                message => message.Contains("--source", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public void CdnBackfillOptions_ParseSourceFlagWithDefaultLibrary()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.True(CdnBackfillCommandOptions.TryParse(
+                new[] { "--source", @"D:\SynthRiderzCDN", "--type", "stages,avatars" },
+                errors,
+                out CdnBackfillCommandOptions? options));
+
+            Assert.NotNull(options);
+            Assert.Null(options!.LibraryDirectory);
+            Assert.Equal(@"D:\SynthRiderzCDN", options.SourceDirectory);
+            Assert.Equal(
+                new[] { ContentType.Stage, ContentType.Avatar },
+                options.ContentTypes);
+            Assert.False(errors.HasErrors);
+        }
+
+        [Fact]
+        public void CdnBackfillOptions_RejectSourceAndPositionalMirror()
+        {
+            var errors = new CliArgumentErrors();
+
+            Assert.False(CdnBackfillCommandOptions.TryParse(
+                new[]
+                {
+                    @"C:\SynthRidersUC", @"D:\SynthRiderzCDN",
+                    "--source", @"E:\OtherMirror",
+                },
+                errors,
+                out _));
+
+            Assert.Contains(
+                errors.Messages,
+                message => message.Contains("--source", StringComparison.Ordinal) &&
+                    message.Contains("<mirror>", StringComparison.Ordinal));
         }
 
         [Fact]

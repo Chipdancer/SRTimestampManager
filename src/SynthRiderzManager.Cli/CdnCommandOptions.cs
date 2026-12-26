@@ -10,6 +10,8 @@ internal sealed class CdnCommandOptions
 
     public ContentType ContentType { get; private set; } = ContentType.Map;
 
+    public List<ContentType> ContentTypes { get; } = new();
+
     public bool AllTypes { get; private set; }
 
     public string? Directory { get; private set; }
@@ -71,7 +73,6 @@ internal sealed class CdnCommandOptions
         {
             Install = mode == "install",
         };
-        bool typeSpecified = false;
         bool idsSpecified = false;
         bool maxConcurrentSpecified = false;
         bool timeoutSpecified = false;
@@ -82,50 +83,24 @@ internal sealed class CdnCommandOptions
             string arg = NormalizeOption(rawArg);
             if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
             {
-                if (typeSpecified)
-                {
-                    errors.Repeated("--type");
-                }
                 if (i + 1 >= args.Length)
                 {
                     errors.MissingValue("--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
                 string value = args[++i];
-                if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                {
-                    parsed.AllTypes = true;
-                    typeSpecified = true;
-                    continue;
-                }
-                if (!TryParseContentType(value, out ContentType contentType))
+                if (!parsed.ApplyContentTypes(value))
                 {
                     errors.InvalidValue(value, "--type", "maps, stages, avatars, playlists, or all");
-                    continue;
                 }
-                parsed.ContentType = contentType;
-                typeSpecified = true;
             }
             else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
             {
-                if (typeSpecified)
-                {
-                    errors.Repeated("--type");
-                }
                 string value = arg["--type=".Length..];
-                if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                {
-                    parsed.AllTypes = true;
-                    typeSpecified = true;
-                    continue;
-                }
-                if (!TryParseContentType(value, out ContentType contentType))
+                if (!parsed.ApplyContentTypes(value))
                 {
                     errors.InvalidValue(value, "--type", "maps, stages, avatars, playlists, or all");
-                    continue;
                 }
-                parsed.ContentType = contentType;
-                typeSpecified = true;
             }
             else if (arg.Equals("--all", StringComparison.OrdinalIgnoreCase))
             {
@@ -292,6 +267,51 @@ internal sealed class CdnCommandOptions
 
     private static string NormalizeOption(string arg) =>
         arg.Length > 1 && arg[0] == '-' && arg[1] != '-' ? "-" + arg : arg;
+
+    private bool ApplyContentTypes(string value)
+    {
+        var types = new List<ContentType>();
+        bool all = false;
+        foreach (string token in value.Split(
+                     new[] { ',', ';' },
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (token.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                all = true;
+                types.Clear();
+                continue;
+            }
+            if (!TryParseContentType(token, out ContentType contentType))
+            {
+                return false;
+            }
+            if (!types.Contains(contentType))
+            {
+                types.Add(contentType);
+            }
+        }
+        if (!all && types.Count == 0)
+        {
+            return false;
+        }
+        if (all)
+        {
+            AllTypes = true;
+            ContentTypes.Clear();
+            return true;
+        }
+        AllTypes = false;
+        foreach (ContentType contentType in types)
+        {
+            if (!ContentTypes.Contains(contentType))
+            {
+                ContentTypes.Add(contentType);
+            }
+        }
+        ContentType = ContentTypes[0];
+        return true;
+    }
 
     internal static bool TryParseContentType(string value, out ContentType contentType)
     {

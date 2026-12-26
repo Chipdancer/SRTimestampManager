@@ -9,7 +9,11 @@ internal sealed class CdnBackfillCommandOptions
 
     public string? MirrorDirectory { get; private set; }
 
+    public string? SourceDirectory { get; private set; }
+
     public ContentType? ContentType { get; private set; }
+
+    public List<ContentType> ContentTypes { get; } = new();
 
     public bool DryRun { get; private set; }
 
@@ -24,57 +28,45 @@ internal sealed class CdnBackfillCommandOptions
     {
         options = null;
         var parsed = new CdnBackfillCommandOptions();
-        bool typeSpecified = false;
         for (int i = 0; i < args.Length; i++)
         {
             string rawArg = args[i];
             string arg = NormalizeOption(rawArg);
             if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
             {
-                if (typeSpecified)
-                {
-                    errors.Repeated("--type");
-                }
                 if (i + 1 >= args.Length)
                 {
                     errors.MissingValue("--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
                 string value = args[++i];
-                if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                {
-                    parsed.ContentType = null;
-                    typeSpecified = true;
-                    continue;
-                }
-                if (!CdnCommandOptions.TryParseContentType(value, out ContentType contentType))
+                if (!parsed.ApplyContentTypes(value))
                 {
                     errors.InvalidValue(value, "--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
-                parsed.ContentType = contentType;
-                typeSpecified = true;
             }
             else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
             {
-                if (typeSpecified)
-                {
-                    errors.Repeated("--type");
-                }
                 string value = arg["--type=".Length..];
-                if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                {
-                    parsed.ContentType = null;
-                    typeSpecified = true;
-                    continue;
-                }
-                if (!CdnCommandOptions.TryParseContentType(value, out ContentType contentType))
+                if (!parsed.ApplyContentTypes(value))
                 {
                     errors.InvalidValue(value, "--type", "maps, stages, avatars, playlists, or all");
                     continue;
                 }
-                parsed.ContentType = contentType;
-                typeSpecified = true;
+            }
+            else if (arg.Equals("--source", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue("--source", "a mirror directory");
+                    continue;
+                }
+                parsed.SetSource(args[++i], errors);
+            }
+            else if (arg.StartsWith("--source=", StringComparison.OrdinalIgnoreCase))
+            {
+                parsed.SetSource(arg["--source=".Length..], errors);
             }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
@@ -98,6 +90,11 @@ internal sealed class CdnBackfillCommandOptions
             }
             else if (parsed.MirrorDirectory == null)
             {
+                if (parsed.SourceDirectory != null)
+                {
+                    errors.Incompatible("--source", "<mirror>");
+                    continue;
+                }
                 parsed.MirrorDirectory = arg;
             }
             else
@@ -106,13 +103,9 @@ internal sealed class CdnBackfillCommandOptions
             }
         }
 
-        if (parsed.LibraryDirectory == null)
+        if (parsed.MirrorDirectory == null && parsed.SourceDirectory == null)
         {
-            errors.MissingRequiredArgument("<library>");
-        }
-        if (parsed.MirrorDirectory == null)
-        {
-            errors.MissingRequiredArgument("<mirror>");
+            errors.MissingRequiredArgument("--source <mirror>");
         }
 
         if (errors.HasErrors)
@@ -121,6 +114,65 @@ internal sealed class CdnBackfillCommandOptions
         }
 
         options = parsed;
+        return true;
+    }
+
+    private void SetSource(string value, CliArgumentErrors errors)
+    {
+        if (MirrorDirectory != null)
+        {
+            errors.Incompatible("--source", "<mirror>");
+            return;
+        }
+        if (SourceDirectory != null)
+        {
+            errors.Repeated("--source");
+            return;
+        }
+        SourceDirectory = value;
+    }
+
+    private bool ApplyContentTypes(string value)
+    {
+        var types = new List<ContentType>();
+        bool all = false;
+        foreach (string token in value.Split(
+                     new[] { ',', ';' },
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (token.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                all = true;
+                types.Clear();
+                continue;
+            }
+            if (!CdnCommandOptions.TryParseContentType(token, out ContentType contentType))
+            {
+                return false;
+            }
+            if (!types.Contains(contentType))
+            {
+                types.Add(contentType);
+            }
+        }
+        if (!all && types.Count == 0)
+        {
+            return false;
+        }
+        if (all)
+        {
+            ContentType = null;
+            ContentTypes.Clear();
+            return true;
+        }
+        foreach (ContentType contentType in types)
+        {
+            if (!ContentTypes.Contains(contentType))
+            {
+                ContentTypes.Add(contentType);
+            }
+        }
+        ContentType = ContentTypes[0];
         return true;
     }
 

@@ -74,11 +74,12 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success);
             Assert.Equal(5, result.Scanned);
             Assert.Equal(5, result.Identified);
-            Assert.Equal(1, result.AlreadyPresent);
+            Assert.Equal(0, result.AlreadyPresent);
             Assert.Equal(4, result.Copied);
             Assert.Equal(0, result.Failed);
             Assert.Equal(4, result.Missing.Count);
-            Assert.Empty(result.Skipped);
+            CdnBackfillSkip skipped = Assert.Single(result.Skipped);
+            Assert.Contains("target exists with different content", skipped.Reason);
             Assert.Equal("already here", File.ReadAllText(existing));
             Assert.Equal("active", File.ReadAllText(activeMap));
             Assert.Equal("old", File.ReadAllText(Path.Combine(
@@ -184,7 +185,9 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.Equal(0, skipped.Copied);
-            Assert.Equal(1, skipped.AlreadyPresent);
+            Assert.Equal(0, skipped.AlreadyPresent);
+            CdnBackfillSkip skip = Assert.Single(skipped.Skipped);
+            Assert.Contains("target exists with different content", skip.Reason);
             Assert.Equal("old", File.ReadAllText(target));
 
             CdnBackfillResult overwritten = await backfiller.BackfillAsync(
@@ -197,6 +200,60 @@ namespace SynthRiderzManager.Tests
 
             Assert.Equal(1, overwritten.Copied);
             Assert.Equal("new", File.ReadAllText(target));
+        }
+
+        [Fact]
+        public async Task BackfillAsync_RecognizesIdenticalContentUnderAnotherName()
+        {
+            Write(
+                Path.Combine(_library, "CustomStages", "456-stage.stage"),
+                "stage");
+            string renamed = Write(
+                Path.Combine(_mirror, "models", "stages", "456", "renamed.stage"),
+                "stage");
+
+            var backfiller = new CdnMirrorBackfiller(_logger);
+            CdnBackfillResult result = await backfiller.BackfillAsync(
+                new CdnBackfillOptions(_library, _mirror, ContentType.Stage),
+                CancellationToken.None);
+
+            Assert.Equal(0, result.Copied);
+            Assert.Equal(1, result.AlreadyPresent);
+            CdnBackfillSkip skip = Assert.Single(result.Skipped);
+            Assert.Contains("same content as renamed.stage", skip.Reason);
+            Assert.False(File.Exists(Path.Combine(
+                _mirror,
+                "models",
+                "stages",
+                "456",
+                "456-stage.stage")));
+            Assert.Equal("stage", File.ReadAllText(renamed));
+        }
+
+        [Fact]
+        public async Task BackfillAsync_DoesNotRewriteIdenticalTargetWithOverwrite()
+        {
+            Write(
+                Path.Combine(_library, "CustomStages", "456-stage.stage"),
+                "stage");
+            string target = Write(
+                Path.Combine(_mirror, "models", "stages", "456", "456-stage.stage"),
+                "stage");
+            DateTime stamp = new(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(target, stamp);
+
+            var backfiller = new CdnMirrorBackfiller(_logger);
+            CdnBackfillResult result = await backfiller.BackfillAsync(
+                new CdnBackfillOptions(
+                    _library,
+                    _mirror,
+                    ContentType.Stage,
+                    Overwrite: true),
+                CancellationToken.None);
+
+            Assert.Equal(0, result.Copied);
+            Assert.Equal(1, result.AlreadyPresent);
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(target));
         }
 
         [Fact]

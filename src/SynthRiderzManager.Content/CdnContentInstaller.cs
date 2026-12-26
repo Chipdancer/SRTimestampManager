@@ -37,7 +37,9 @@ namespace SynthRiderzManager.Content
         int Failed,
         int Unknown,
         long BytesPlanned,
-        long BytesDownloaded);
+        long BytesDownloaded,
+        IReadOnlyList<CdnInstallPlanItem>? Changes = null,
+        IReadOnlyList<CdnInstallSkip>? Ignored = null);
 
     /// <summary>
     /// Installs non-map CDN content into the live content folders. Stage archives keep
@@ -74,7 +76,14 @@ namespace SynthRiderzManager.Content
             }
 
             string targetDirectory = Path.GetFullPath(options.TargetDirectory);
-            await _files.db.Load();
+            if (options.DryRun)
+            {
+                await _files.db.LoadExistingIfPresent();
+            }
+            else
+            {
+                await _files.db.Load();
+            }
 
             IReadOnlyList<CdnContentFile> allFiles = await _catalog.ListContentFilesAsync(
                 options.ContentType,
@@ -113,27 +122,11 @@ namespace SynthRiderzManager.Content
                 options.ContentType);
             int itemsFound = filtered.Select(file => file.ContentId).Distinct().Count();
             int itemsSelected = selected.Select(file => file.ContentId).Distinct().Count();
-            long bytesPlanned = selected
-                .Where(file => !File.Exists(Path.Combine(targetDirectory, file.FileName)))
-                .Sum(file => file.Size);
-
-            if (options.DryRun)
+            if (!options.DryRun)
             {
-                return new CdnContentInstallResult(
-                    unknown == 0,
-                    itemsFound,
-                    itemsSelected,
-                    filtered.Count,
-                    selected.Count,
-                    0,
-                    0,
-                    0,
-                    unknown,
-                    bytesPlanned,
-                    0);
+                Directory.CreateDirectory(targetDirectory);
             }
 
-            Directory.CreateDirectory(targetDirectory);
             ContentFileReconcileResult reconciliation =
                 await ContentFileReconciler.ReconcileAsync(
                     _files.db,
@@ -150,6 +143,33 @@ namespace SynthRiderzManager.Content
                     $"{reconciliation.Unmanaged} unmanaged, {reconciliation.Duplicates} duplicate.");
             }
 
+            ContentInstallPlan plan = await BuildPlanAsync(
+                selected,
+                statuses,
+                targetDirectory,
+                options,
+                cancellationToken);
+
+            if (options.DryRun)
+            {
+                return new CdnContentInstallResult(
+                    unknown == 0,
+                    itemsFound,
+                    itemsSelected,
+                    filtered.Count,
+                    selected.Count,
+                    0,
+                    0,
+                    0,
+                    unknown,
+                    plan.Bytes,
+                    0,
+                    Changes: plan.Changes);
+            }
+
+            var changedPaths = new HashSet<string>(
+                plan.Changes.Select(change => change.Path),
+                StringComparer.OrdinalIgnoreCase);
             var downloadOptions = new CdnDownloadOptions(
                 targetDirectory,
                 DryRun: false,
@@ -171,11 +191,13 @@ namespace SynthRiderzManager.Content
             {
                 CdnContentFile file = selected[index];
                 statuses.TryGetValue(file.ContentId, out CdnContentStatus? status);
-                ContentTarget target = ResolveContentTarget(
+                ContentTarget target = await ResolveContentTargetAsync(
                     file,
                     status,
                     targetDirectory,
-                    selectedCounts[file.ContentId]);
+                    selectedCounts[file.ContentId],
+                    options,
+                    cancellationToken);
                 targetPaths[index] = target.Path;
                 forceOverwrite[index] = target.Overwrite;
             }
@@ -189,6 +211,14 @@ namespace SynthRiderzManager.Content
                 },
                 async (entry, token) =>
                 {
+                    if (!changedPaths.Contains(targetPaths[entry.Index]))
+                    {
+                        results[entry.Index] = new CdnFileDownloadResult(
+                            CdnFileDownloadOutcome.Skipped,
+                            0);
+                        return;
+                    }
+
                     results[entry.Index] = await _downloader.DownloadFileToPathAsync(
                         entry.File,
                         targetPaths[entry.Index],
@@ -258,15 +288,68 @@ namespace SynthRiderzManager.Content
                 skipped,
                 failed,
                 unknown,
-                bytesPlanned,
-                bytesDownloaded);
+                plan.Bytes,
+                bytesDownloaded,
+                Changes: plan.Changes);
         }
 
-        private ContentTarget ResolveContentTarget(
+        private async Task<ContentInstallPlan> BuildPlanAsync(
+            IReadOnlyList<CdnContentFile> selected,
+            IReadOnlyDictionary<int, CdnContentStatus> statuses,
+            string targetDirectory,
+            CdnContentInstallOptions options,
+            CancellationToken cancellationToken)
+        {
+            Dictionary<int, int> selectedCounts = selected
+                .GroupBy(file => file.ContentId)
+                .ToDictionary(group => group.Key, group => group.Count());
+            var changes = new List<CdnInstallPlanItem>();
+            long bytes = 0;
+            foreach (CdnContentFile file in selected)
+            {
+                statuses.TryGetValue(file.ContentId, out CdnContentStatus? status);
+                ContentTarget target = await ResolveContentTargetAsync(
+                    file,
+                    status,
+                    targetDirectory,
+                    selectedCounts[file.ContentId],
+                    options,
+                    cancellationToken);
+                if (!File.Exists(target.Path))
+                {
+                    changes.Add(new CdnInstallPlanItem(target.Path, "download"));
+                    bytes += file.Size;
+                    continue;
+                }
+
+                if (!await ExistingContentMatchesAsync(
+                        target.Path,
+                        file,
+                        options,
+                        cancellationToken))
+                {
+                    changes.Add(new CdnInstallPlanItem(
+                        target.Path,
+                        "replace",
+                        Detail: "existing file differs from the CDN"));
+                    bytes += file.Size;
+                }
+            }
+
+            return new ContentInstallPlan(changes, bytes);
+        }
+
+        private sealed record ContentInstallPlan(
+            IReadOnlyList<CdnInstallPlanItem> Changes,
+            long Bytes);
+
+        private async Task<ContentTarget> ResolveContentTargetAsync(
             CdnContentFile file,
             CdnContentStatus? status,
             string targetDirectory,
-            int selectedFilesForContent)
+            int selectedFilesForContent,
+            CdnContentInstallOptions options,
+            CancellationToken cancellationToken)
         {
             string remotePath = Path.GetFullPath(Path.Combine(targetDirectory, file.FileName));
             List<ContentFileRecord> sameContent = _files.db
@@ -334,10 +417,133 @@ namespace SynthRiderzManager.Content
                     item != null || sameContent[0].Length != file.Size);
             }
 
-            return new ContentTarget(remotePath, false);
+            string? hashMatch = await FindContentByHashAsync(
+                targetDirectory,
+                file,
+                options,
+                cancellationToken);
+            return hashMatch != null
+                ? new ContentTarget(hashMatch, false)
+                : new ContentTarget(remotePath, false);
+        }
+
+        private async Task<string?> FindContentByHashAsync(
+            string targetDirectory,
+            CdnContentFile file,
+            CdnContentInstallOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (!Directory.Exists(targetDirectory))
+            {
+                return null;
+            }
+
+            string? sourceHash = null;
+            bool hasLocalSource =
+                _catalog.TryGetLocalPath(file.Key, out string sourcePath) &&
+                File.Exists(sourcePath);
+            if (hasLocalSource)
+            {
+                sourceHash = await FileUtils.ComputeSha256HexAsync(
+                    sourcePath,
+                    cancellationToken);
+                if (string.IsNullOrWhiteSpace(sourceHash))
+                {
+                    return null;
+                }
+            }
+            else if (!options.VerifyEtag ||
+                     file.ETag is not { Length: 32 } ||
+                     !file.ETag.All(Uri.IsHexDigit))
+            {
+                return null;
+            }
+
+            foreach (string candidate in Directory.EnumerateFiles(
+                         targetDirectory,
+                         "*",
+                         SearchOption.TopDirectoryOnly))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!ContentFileExtensions.IsAllowed(
+                        file.ContentType,
+                        Path.GetFileName(candidate)))
+                {
+                    continue;
+                }
+
+                if (file.Size > 0 && new FileInfo(candidate).Length != file.Size)
+                {
+                    continue;
+                }
+
+                if (hasLocalSource)
+                {
+                    string? candidateHash = await FileUtils.ComputeSha256HexAsync(
+                        candidate,
+                        cancellationToken);
+                    if (string.Equals(
+                            sourceHash,
+                            candidateHash,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        return candidate;
+                    }
+                }
+                else if (await VerifyEtagWithCacheAsync(
+                             candidate,
+                             file.ETag,
+                             cancellationToken))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
         }
 
         private readonly record struct ContentTarget(string Path, bool Overwrite);
+
+        private async Task<bool> ExistingContentMatchesAsync(
+            string path,
+            CdnContentFile file,
+            CdnContentInstallOptions options,
+            CancellationToken cancellationToken)
+        {
+            long length = new FileInfo(path).Length;
+            if (file.Size > 0 && length != file.Size)
+            {
+                return false;
+            }
+
+            bool verifyEtag = options.VerifyEtag || options.Overwrite;
+            if (verifyEtag &&
+                file.ETag is { Length: 32 } &&
+                file.ETag.All(Uri.IsHexDigit) &&
+                !await VerifyEtagWithCacheAsync(path, file.ETag, cancellationToken))
+            {
+                return false;
+            }
+
+            if (!_catalog.TryGetLocalPath(file.Key, out string sourcePath) ||
+                !File.Exists(sourcePath))
+            {
+                return true;
+            }
+
+            if (new FileInfo(sourcePath).Length != length)
+            {
+                return false;
+            }
+
+            string? sourceHash = await FileUtils.ComputeSha256HexAsync(
+                sourcePath,
+                cancellationToken);
+            string? targetHash = await FileUtils.ComputeSha256HexAsync(path, cancellationToken);
+            return string.IsNullOrWhiteSpace(sourceHash) ||
+                string.IsNullOrWhiteSpace(targetHash) ||
+                string.Equals(sourceHash, targetHash, StringComparison.OrdinalIgnoreCase);
+        }
 
         private async Task<bool> VerifyEtagWithCacheAsync(
             string path,
