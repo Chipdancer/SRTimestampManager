@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Threading;
@@ -63,12 +64,16 @@ namespace SynthRiderzManager.Tests
             Write(Path.Combine(_mirror, "beatmaps", "42", "skip.txt"), "skip");
 
             var catalog = CdnCatalog.ForLocalMirror(_mirror);
+            var progressLogger = new ProgressTestLogger();
 
             System.Collections.Generic.IReadOnlyList<CdnContentFile> maps =
                 await catalog.ListContentFilesAsync(
                     ContentType.Map,
-                    _logger,
+                    progressLogger,
                     CancellationToken.None);
+            Assert.Contains(
+                progressLogger.ProgressMessages,
+                message => message.Contains("Scanning local mirror beatmaps", StringComparison.Ordinal));
             CdnContentFile map = Assert.Single(maps);
             Assert.Equal(42, map.ContentId);
             Assert.Equal("beatmaps/42/42-song.synth", map.Key);
@@ -188,11 +193,12 @@ namespace SynthRiderzManager.Tests
                     "174-Rainbow-Road-PC-v1.stage"),
                 "local stage");
             string target = Path.Combine(_synthRoot, "CustomStages");
+            var progressLogger = new ProgressTestLogger();
             var installer = new CdnContentInstaller(
                 CdnCatalog.ForLocalMirror(_mirror),
                 new LocalCdnStatusProvider(),
                 new CustomFileManager(_logger),
-                _logger);
+                progressLogger);
             CdnContentInstallResult install = await installer.InstallAsync(
                 new CdnContentInstallOptions(
                     ContentType.Stage,
@@ -215,6 +221,9 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
             Assert.Empty(dryRun.Changes!);
             Assert.Equal(0, dryRun.BytesPlanned);
+            Assert.Contains(
+                progressLogger.ProgressMessages,
+                message => message.Contains("Planning stage install", StringComparison.Ordinal));
 
             CdnContentInstallResult secondInstall = await installer.InstallAsync(
                 new CdnContentInstallOptions(
@@ -315,11 +324,12 @@ namespace SynthRiderzManager.Tests
             string sourcePath = Path.Combine(_mirror, "beatmaps", "42", "42-song.synth");
             WriteMapArchive(sourcePath, 42, "local-hash");
             string customSongs = Path.Combine(_synthRoot, "CustomSongs");
+            var progressLogger = new ProgressTestLogger();
             var installer = new CdnRepositoryInstaller(
                 CdnCatalog.ForLocalMirror(_mirror),
                 new LocalCdnStatusProvider(),
                 new CustomFileManager(_logger),
-                _logger);
+                progressLogger);
 
             CdnRepositoryResult dryRun = await installer.InstallAsync(
                 new CdnRepositoryOptions(
@@ -332,6 +342,9 @@ namespace SynthRiderzManager.Tests
             Assert.Equal("download", change.Action);
             Assert.Equal(Path.Combine(customSongs, "42-song.synth"), change.Path);
             Assert.False(File.Exists(LibraryDatabasePath()));
+            Assert.Contains(
+                progressLogger.ProgressMessages,
+                message => message.Contains("Planning map install", StringComparison.Ordinal));
 
             CdnRepositoryResult install = await installer.InstallAsync(
                 new CdnRepositoryOptions(
@@ -359,11 +372,12 @@ namespace SynthRiderzManager.Tests
             WriteMapArchive(sourcePath, 42, "local-hash");
             string customSongs = Path.Combine(_synthRoot, "CustomSongs");
 
+            var progressLogger = new ProgressTestLogger();
             var installer = new CdnRepositoryInstaller(
                 CdnCatalog.ForLocalMirror(_mirror),
                 new LocalCdnStatusProvider(),
-                new CustomFileManager(_logger),
-                _logger);
+                new CustomFileManager(progressLogger),
+                progressLogger);
 
             CdnRepositoryResult result = await installer.InstallAsync(
                 new CdnRepositoryOptions(
@@ -371,8 +385,11 @@ namespace SynthRiderzManager.Tests
                     MaxConcurrentDownloads: 1),
                 CancellationToken.None);
 
-            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.True(result.Success, string.Join(" | ", progressLogger.ErrorMessages));
             Assert.Equal(1, result.Downloaded);
+            Assert.Contains(
+                progressLogger.ProgressMessages,
+                message => message.Contains("Installing map files", StringComparison.Ordinal));
             string installed = Path.Combine(customSongs, "42-song.synth");
             Assert.True(File.Exists(installed));
             Assert.Equal(
@@ -409,6 +426,26 @@ namespace SynthRiderzManager.Tests
             ZipArchiveEntry metadata = archive.CreateEntry("synthriderz.meta.json");
             using var writer = new StreamWriter(metadata.Open());
             writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+        }
+    }
+
+    internal sealed class ProgressTestLogger : ILogHandler, IProgressLogHandler
+    {
+        public List<string> ProgressMessages { get; } = new();
+        public List<string> ErrorMessages { get; } = new();
+
+        public void DebugLog(string message)
+        {
+        }
+
+        public void ErrorLog(string message) => ErrorMessages.Add(message);
+
+        public void ProgressLog(string message, int line) => ProgressMessages.Add(message);
+
+        public void RecordProgressLog(string message) => ProgressMessages.Add(message);
+
+        public void CompleteProgressLog()
+        {
         }
     }
 }

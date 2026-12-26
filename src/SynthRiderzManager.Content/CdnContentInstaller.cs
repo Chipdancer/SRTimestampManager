@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -202,6 +203,31 @@ namespace SynthRiderzManager.Content
                 forceOverwrite[index] = target.Overwrite;
             }
 
+            var installProgress = _logger as IProgressLogHandler;
+            string installTypeLabel = options.ContentType.ToString().ToLowerInvariant();
+            int processedFiles = 0;
+            if (installProgress != null)
+            {
+                installProgress.ProgressLog($"Installing {installTypeLabel} files...", 0);
+                installProgress.ProgressLog(
+                    $"Processed 0/{NumberFormatter.FormatCount(selected.Count)} files",
+                    1);
+            }
+
+            void ReportInstallProgress()
+            {
+                int completed = Interlocked.Increment(ref processedFiles);
+                if (installProgress != null &&
+                    (completed == selected.Count || completed % 10 == 0))
+                {
+                    installProgress.ProgressLog($"Installing {installTypeLabel} files...", 0);
+                    installProgress.ProgressLog(
+                        $"Processed {NumberFormatter.FormatCount(completed)}/" +
+                        $"{NumberFormatter.FormatCount(selected.Count)} files",
+                        1);
+                }
+            }
+
             await Parallel.ForEachAsync(
                 selected.Select((file, index) => (File: file, Index: index)),
                 new ParallelOptions
@@ -216,6 +242,7 @@ namespace SynthRiderzManager.Content
                         results[entry.Index] = new CdnFileDownloadResult(
                             CdnFileDownloadOutcome.Skipped,
                             0);
+                        ReportInstallProgress();
                         return;
                     }
 
@@ -227,7 +254,16 @@ namespace SynthRiderzManager.Content
                         token,
                         etagVerifier: VerifyEtagWithCacheAsync,
                         forceOverwrite: forceOverwrite[entry.Index]);
+                    ReportInstallProgress();
                 });
+
+            if (installProgress != null)
+            {
+                installProgress.ProgressLog(
+                    $"Processed {NumberFormatter.FormatCount(processedFiles)} {installTypeLabel} files.",
+                    0);
+                installProgress.CompleteProgressLog();
+            }
 
             int downloaded = 0;
             int skipped = 0;
@@ -305,35 +341,76 @@ namespace SynthRiderzManager.Content
                 .ToDictionary(group => group.Key, group => group.Count());
             var changes = new List<CdnInstallPlanItem>();
             long bytes = 0;
-            foreach (CdnContentFile file in selected)
+            var progressLogger = _logger as IProgressLogHandler;
+            var progressTimer = Stopwatch.StartNew();
+            string typeLabel = options.ContentType.ToString().ToLowerInvariant();
+            int checkedFiles = 0;
+            if (progressLogger != null)
             {
-                statuses.TryGetValue(file.ContentId, out CdnContentStatus? status);
-                ContentTarget target = await ResolveContentTargetAsync(
-                    file,
-                    status,
-                    targetDirectory,
-                    selectedCounts[file.ContentId],
-                    options,
-                    cancellationToken);
-                if (!File.Exists(target.Path))
+                progressLogger.ProgressLog($"Planning {typeLabel} install...", 0);
+                progressLogger.ProgressLog(
+                    $"Checked 0/{NumberFormatter.FormatCount(selected.Count)} files",
+                    1);
+            }
+
+            void ReportProgress()
+            {
+                if (progressLogger == null ||
+                    progressTimer.Elapsed < TimeSpan.FromSeconds(1))
                 {
-                    changes.Add(new CdnInstallPlanItem(target.Path, "download"));
-                    bytes += file.Size;
-                    continue;
+                    return;
                 }
 
-                if (!await ExistingContentMatchesAsync(
-                        target.Path,
-                        file,
-                        options,
-                        cancellationToken))
+                progressLogger.ProgressLog($"Planning {typeLabel} install...", 0);
+                progressLogger.ProgressLog(
+                    $"Checked {NumberFormatter.FormatCount(checkedFiles)}/" +
+                    $"{NumberFormatter.FormatCount(selected.Count)} files",
+                    1);
+                progressTimer.Restart();
+            }
+
+            try
+            {
+                foreach (CdnContentFile file in selected)
                 {
-                    changes.Add(new CdnInstallPlanItem(
-                        target.Path,
-                        "replace",
-                        Detail: "existing file differs from the CDN"));
-                    bytes += file.Size;
+                    statuses.TryGetValue(file.ContentId, out CdnContentStatus? status);
+                    ContentTarget target = await ResolveContentTargetAsync(
+                        file,
+                        status,
+                        targetDirectory,
+                        selectedCounts[file.ContentId],
+                        options,
+                        cancellationToken);
+                    checkedFiles++;
+                    ReportProgress();
+                    if (!File.Exists(target.Path))
+                    {
+                        changes.Add(new CdnInstallPlanItem(target.Path, "download"));
+                        bytes += file.Size;
+                        continue;
+                    }
+
+                    if (!await ExistingContentMatchesAsync(
+                            target.Path,
+                            file,
+                            options,
+                            cancellationToken))
+                    {
+                        changes.Add(new CdnInstallPlanItem(
+                            target.Path,
+                            "replace",
+                            Detail: "existing file differs from the CDN"));
+                        bytes += file.Size;
+                    }
                 }
+
+                progressLogger?.ProgressLog(
+                    $"Planned {NumberFormatter.FormatCount(checkedFiles)} files.",
+                    0);
+            }
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
             }
 
             return new ContentInstallPlan(changes, bytes);

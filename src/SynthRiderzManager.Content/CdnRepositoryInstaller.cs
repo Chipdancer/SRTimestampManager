@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -187,6 +188,33 @@ namespace SynthRiderzManager.Content
 
             var actions = new List<InstallAction>();
             int filesFound = 0;
+            var progressLogger = _logger as IProgressLogHandler;
+            var progressTimer = Stopwatch.StartNew();
+            int checkedFiles = 0;
+            if (progressLogger != null)
+            {
+                progressLogger.ProgressLog("Planning map install...", 0);
+                progressLogger.ProgressLog(
+                    $"Checked 0/{NumberFormatter.FormatCount(filtered.Count)} map files",
+                    1);
+            }
+
+            void ReportPlanProgress(bool force)
+            {
+                if (progressLogger == null ||
+                    (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1)))
+                {
+                    return;
+                }
+
+                progressLogger.ProgressLog("Planning map install...", 0);
+                progressLogger.ProgressLog(
+                    $"Checked {NumberFormatter.FormatCount(checkedFiles)}/" +
+                    $"{NumberFormatter.FormatCount(filtered.Count)} map files",
+                    1);
+                progressTimer.Restart();
+            }
+
             foreach (IGrouping<int, CdnContentFile> group in filtered
                          .GroupBy(file => file.MapId)
                          .OrderBy(group => group.Key))
@@ -251,8 +279,15 @@ namespace SynthRiderzManager.Content
                         needsUnpublishedCopy,
                         IsCurrent: isCurrent,
                         IsApiCurrent: isApiCurrent));
+                    checkedFiles++;
+                    ReportPlanProgress(force: false);
                 }
             }
+
+            progressLogger?.ProgressLog(
+                $"Checked {NumberFormatter.FormatCount(checkedFiles)} map files.",
+                0);
+            progressLogger?.CompleteProgressLog();
 
             actions = actions
                 .OrderBy(action => action.File.MapId)
@@ -321,8 +356,20 @@ namespace SynthRiderzManager.Content
                 VerifyEtag: options.VerifyEtag);
             var downloadResults = new ConcurrentDictionary<string, CdnFileDownloadResult>(
                 StringComparer.Ordinal);
+            List<InstallAction> downloadActions = actions
+                .Where(action => action.ExistingPath == null)
+                .ToList();
+            int completedDownloads = 0;
+            if (progressLogger != null)
+            {
+                progressLogger.ProgressLog("Installing map files...", 0);
+                progressLogger.ProgressLog(
+                    $"Processed 0/{NumberFormatter.FormatCount(downloadActions.Count)} files",
+                    1);
+            }
+
             await Parallel.ForEachAsync(
-                actions.Where(action => action.ExistingPath == null),
+                downloadActions,
                 new ParallelOptions
                 {
                     MaxDegreeOfParallelism = options.MaxConcurrentDownloads,
@@ -337,7 +384,25 @@ namespace SynthRiderzManager.Content
                         downloadOptions,
                         token);
                     downloadResults[action.File.Key] = result;
+                    int completed = Interlocked.Increment(ref completedDownloads);
+                    if (progressLogger != null &&
+                        (completed == downloadActions.Count || completed % 10 == 0))
+                    {
+                        progressLogger.ProgressLog("Installing map files...", 0);
+                        progressLogger.ProgressLog(
+                            $"Processed {NumberFormatter.FormatCount(completed)}/" +
+                            $"{NumberFormatter.FormatCount(downloadActions.Count)} files",
+                            1);
+                    }
                 });
+
+            if (progressLogger != null)
+            {
+                progressLogger.ProgressLog(
+                    $"Processed {NumberFormatter.FormatCount(completedDownloads)} map files.",
+                    0);
+                progressLogger.CompleteProgressLog();
+            }
 
             int filesMoved = 0;
             int filesCopied = 0;
@@ -683,7 +748,8 @@ namespace SynthRiderzManager.Content
                 return false;
             }
 
-            if (!_catalog.TryGetLocalPath(file.Key, out string sourcePath) ||
+            if (!options.Overwrite ||
+                !_catalog.TryGetLocalPath(file.Key, out string sourcePath) ||
                 !File.Exists(sourcePath))
             {
                 return true;

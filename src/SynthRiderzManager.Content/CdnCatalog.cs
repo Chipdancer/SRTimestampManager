@@ -259,11 +259,43 @@ namespace SynthRiderzManager.Content
             }
 
             var files = new List<CdnContentFile>();
+            var progressLogger = logger as IProgressLogHandler;
+            var progressTimer = Stopwatch.StartNew();
+            int idCount = 0;
+            int idIndex = 0;
+            if (progressLogger != null)
+            {
+                ProgressLog(
+                    $"Scanning local mirror {spec.Prefix}...",
+                    "Enumerating content directories",
+                    force: true);
+            }
+
+            void ProgressLog(string message, string detail, bool force)
+            {
+                if (progressLogger == null ||
+                    (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1)))
+                {
+                    return;
+                }
+
+                progressLogger.ProgressLog(message, 0);
+                progressLogger.ProgressLog(detail, 1);
+                progressTimer.Restart();
+            }
+
             try
             {
-                foreach (string idDirectory in Directory.EnumerateDirectories(directory))
+                string[] idDirectories = Directory.GetDirectories(directory);
+                idCount = idDirectories.Length;
+                ProgressLog(
+                    $"Scanning local mirror {spec.Prefix}...",
+                    $"0/{NumberFormatter.FormatCount(idCount)} content directories",
+                    force: true);
+                foreach (string idDirectory in idDirectories)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    idIndex++;
                     string idText = Path.GetFileName(idDirectory);
                     if (!int.TryParse(
                             idText,
@@ -296,11 +328,21 @@ namespace SynthRiderzManager.Content
                             null,
                             new DateTimeOffset(info.LastWriteTimeUtc, TimeSpan.Zero)));
                     }
+
+                    ProgressLog(
+                        $"Scanning local mirror {spec.Prefix}...",
+                        $"{NumberFormatter.FormatCount(idIndex)}/{NumberFormatter.FormatCount(idCount)} content directories, " +
+                        $"{Pluralize.Count(files.Count, "file")}",
+                        force: false);
                 }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 logger.ErrorLog($"Failed to scan local mirror {directory}: {e.Message}");
+            }
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
             }
 
             logger.DebugLog(
