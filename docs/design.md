@@ -1223,10 +1223,13 @@ invalid filenames, and duplicate targets are rejected or skipped.
 
 Existing targets are left untouched by default. `--overwrite` replaces them. A copy uses a
 temporary `.srm-backfill-<guid>.partial` file and preserves the source modification time, so
-an interrupted run leaves no partial final file. `--dry-run` performs the full scan and
-reports missing assets without creating the mirror or writing files. `--type` defaults to
-`all`; `install` and `mirror` keep their `maps` default. Backfill never deletes mirror
-files, writes `library.sqlite`, changes live folders, or calls the Synthriderz API.
+an interrupted run leaves no partial final file. The result lists copied or planned assets
+grouped by content type, with each source and destination root printed once, and lists
+explicitly skipped assets separately with their reason. Targets already present in the
+mirror are counted but not listed as skipped. `--dry-run` performs the full scan and reports
+missing assets without creating the mirror or writing files. `--type` defaults to `all`;
+`install` and `mirror` keep their `maps` default. Backfill never deletes mirror files,
+writes `library.sqlite`, changes live folders, or calls the Synthriderz API.
 
 ### D33 — Storage capability belongs to the root
 
@@ -1939,11 +1942,14 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.20.3 is the current release. It removes blank lines from single-line progress
-blocks, keeps database saves on one progress row, formats queued and downloaded beatmap
-rows consistently with alternating shades, and reports the final download count.
-Version 1.20.2 named each duplicate-cleanup root once and printed only the paths relative
-to it. Version 1.20.1 fixed parallel CDN progress rendering,
+Version 1.20.4 is the current release. It always lists CDN backfill assets grouped by
+content type, prints each source and destination root once, uses relative file rows, lists
+explicitly skipped assets with reasons, and removes the redundant dry-run copy rows.
+Version 1.20.3 removed blank
+lines from single-line progress blocks, kept database saves on one progress row, formatted
+queued and downloaded beatmap rows consistently with alternating shades, and reported the
+final download count. Version 1.20.2 named each duplicate-cleanup root once and printed only
+the paths relative to it. Version 1.20.1 fixed parallel CDN progress rendering,
 sanitized unsafe playlist filenames in `srm cdn mirror`, and removed byte-identical
 duplicate map files from active and move-only archive folders and from map mirrors.
 Version 1.20.0 added `srm cdn backfill`, which copies local library assets missing from a

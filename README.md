@@ -499,8 +499,12 @@ keeps the local filename. The target paths are:
 ```
 
 `--type` defaults to `all` for `backfill`. `--dry-run` reports the missing assets without
-creating the mirror. `--overwrite` replaces an existing target. `--verbose` lists every
-asset copied or planned. The command is local-only; it does not query the Synthriderz API.
+creating the mirror. `--overwrite` replaces an existing target. Every run lists the copied
+or planned assets, grouped by content type; each section prints the source and destination
+roots once, then only the relative file rows. Explicitly skipped assets are listed in a
+separate section with their reason; assets already present in the mirror are counted but
+not listed as skipped. `--verbose` adds scan details. The command is local-only; it does
+not query the Synthriderz API.
 
 ### Downloads, resume, and integrity
 
@@ -655,6 +659,14 @@ srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
+
+## Version 1.20.4
+
+- CDN backfill always lists every copied or planned asset, grouped by content type. Each
+  section prints its source and destination roots once, then only relative file rows.
+- Explicitly skipped assets are listed separately with their reason. Files already present
+  in the mirror are counted but not listed as skipped.
+- Removed the redundant `Would copy` dry-run rows.
 
 ## Version 1.20.3
 
@@ -1223,8 +1235,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.20.3
-git push origin v1.20.3
+git tag v1.20.4
+git push origin v1.20.4
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1238,7 +1250,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.20.3
+pwsh ./scripts/Publish-Release.ps1 -Version 1.20.4
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_20_3.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_20_4.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

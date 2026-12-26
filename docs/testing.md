@@ -175,8 +175,12 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.20.3:
+Manual gates to run for 1.20.4:
 
+- Run `srm cdn backfill --dry-run`: verify every planned asset is listed, each content
+  section prints its source and destination roots once, rows use relative paths, explicitly
+  skipped assets appear in a separate section with reasons, already-present assets do not,
+  and no `Would copy` rows appear.
 - Run a beatmap download with `--verbose`: verify queued and downloaded rows alternate
   shades, the final progress line shows the full count, and no blank lines surround the
   `Saved local database` row.
