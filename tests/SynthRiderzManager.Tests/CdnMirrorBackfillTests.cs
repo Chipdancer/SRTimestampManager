@@ -162,6 +162,9 @@ namespace SynthRiderzManager.Tests
             Assert.Single(result.Missing);
             Assert.Equal(0, result.Copied);
             Assert.False(Directory.Exists(_mirror));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Would copy", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -288,6 +291,14 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, result.Copied);
             Assert.Single(result.Skipped);
             Assert.False(Directory.Exists(_mirror));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains(
+                    $"Skipping avatar without a Z ID: {Path.Combine("CustomAvatars", "avatar.vrm")}",
+                    StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Skipping avatar without a Z ID: " + _library));
         }
 
         private static string Write(string path, string contents)

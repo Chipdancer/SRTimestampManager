@@ -168,7 +168,8 @@ namespace SynthRiderzManager.Content
                     {
                         skipped.Add(path);
                         _logger.DebugLog(
-                            $"Skipping {contentType.ToString().ToLowerInvariant()} without a Z ID: {path}");
+                            $"Skipping {contentType.ToString().ToLowerInvariant()} without a Z ID: " +
+                            $"{PathDisplay.Relative(path, libraryRoot)}");
                         continue;
                     }
 
@@ -200,7 +201,8 @@ namespace SynthRiderzManager.Content
                 {
                     skipped.Add(candidate.SourcePath);
                     _logger.DebugLog(
-                        $"Skipping {candidate.ContentType.ToString().ToLowerInvariant()} with an unsafe filename: {candidate.SourcePath}");
+                        $"Skipping {candidate.ContentType.ToString().ToLowerInvariant()} with an unsafe filename: " +
+                        $"{PathDisplay.Relative(candidate.SourcePath, libraryRoot)}");
                     continue;
                 }
 
@@ -228,7 +230,8 @@ namespace SynthRiderzManager.Content
                     e is UnauthorizedAccessException)
                 {
                     skipped.Add(candidate.SourcePath);
-                    _logger.ErrorLog($"Failed to read {candidate.SourcePath}: {e.Message}");
+                    _logger.ErrorLog(
+                        $"Failed to read {PathDisplay.Relative(candidate.SourcePath, libraryRoot)}: {e.Message}");
                     continue;
                 }
 
@@ -253,7 +256,9 @@ namespace SynthRiderzManager.Content
                 {
                     skipped.Add(item.SourcePath);
                     _logger.DebugLog(
-                        $"Skipping duplicate source for {item.TargetPath}: {item.SourcePath}");
+                        $"Skipping duplicate source for " +
+                        $"{PathDisplay.Relative(item.TargetPath, mirrorRoot)}: " +
+                        $"{PathDisplay.Relative(item.SourcePath, libraryRoot)}");
                     continue;
                 }
 
@@ -268,12 +273,6 @@ namespace SynthRiderzManager.Content
 
             if (options.DryRun)
             {
-                foreach (CdnBackfillItem item in missing)
-                {
-                    _logger.DebugLog(
-                        $"Would copy {item.SourcePath} to {item.TargetPath}");
-                }
-
                 return new CdnBackfillResult(
                     true,
                     scanned,
@@ -344,7 +343,7 @@ namespace SynthRiderzManager.Content
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                _logger.ErrorLog($"Failed to scan {directory}: {e.Message}");
+                _logger.ErrorLog($"Failed to scan {PathDisplay.Relative(directory, libraryRoot)}: {e.Message}");
                 yield break;
             }
 

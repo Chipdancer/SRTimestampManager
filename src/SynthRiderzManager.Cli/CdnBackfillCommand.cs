@@ -76,7 +76,7 @@ internal static class CdnBackfillCommand
                     options.DryRun,
                     options.Overwrite),
                 cancellation.Token);
-            return PrintResult(result, mirror, options.DryRun, options.Verbose);
+            return PrintResult(result, library, mirror, options.DryRun, options.Verbose);
         }
         catch (OperationCanceledException)
         {
@@ -92,6 +92,7 @@ internal static class CdnBackfillCommand
 
     private static int PrintResult(
         CdnBackfillResult result,
+        string library,
         string mirror,
         bool dryRun,
         bool verbose)
@@ -118,7 +119,8 @@ internal static class CdnBackfillCommand
             {
                 ConsoleOutput.WriteBody(
                     $"  {item.ContentType.ToString().ToLowerInvariant()} {item.ContentId}: " +
-                    $"{item.SourcePath} -> {item.TargetPath}");
+                    $"{PathDisplay.Relative(item.SourcePath, library)} -> " +
+                    $"{PathDisplay.Relative(item.TargetPath, mirror)}");
             }
         }
 
