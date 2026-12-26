@@ -175,7 +175,7 @@ Manual gates performed locally:
 - `scripts/Install-GitHooks.ps1`: set `core.hooksPath=.githooks` and made the hook
   executable.
 
-Manual gates to run for 1.22.0:
+Manual gates to run for 1.22.1:
 
 - Run `srm cdn mirror` into a temporary directory, then run
   `srm cdn install <library> --type all --source <mirror>` with networking unavailable:
@@ -198,6 +198,8 @@ Manual gates to run for 1.22.0:
   directory once and every removed or kept row shows only the path relative to it.
 - Run a parallel CDN download with `--verbose`: verify both live progress lines stay below
   each completed item and never overwrite it.
+- Run a local-mirror install with `--dry-run`: verify scanning, planning, and reconciliation
+  rows appear before the final plan, and no progress block is left behind.
 - Mirror a playlist whose name contains Windows-invalid characters: verify the file uses a
   safe name and falls back to `playlist-<id>.playlist` when the name is empty.
 - Put a map and a byte-identical 32-hex-hash-suffixed copy in `OLD_DRAFTS`, then run
