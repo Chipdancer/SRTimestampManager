@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using SynthRiderzManager.Cli;
 using SynthRiderzManager.Content;
 using SynthRiderzManager.Core;
 using SynthRiderzManager.Core.Models;
@@ -277,6 +278,73 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void BuildSections_GroupsRootsAndListsOnlyRelativeFileRows()
+        {
+            string library = Path.Combine(_root, "library");
+            string mirror = Path.Combine(_root, "mirror-output");
+            var missing = new[]
+            {
+                new CdnBackfillItem(
+                    ContentType.Map,
+                    10056,
+                    Path.Combine(
+                        library,
+                        "CustomSongs",
+                        "10056-Sia-Solsbury-Hill-R432-foroculusquest.synth"),
+                    Path.Combine(
+                        mirror,
+                        "beatmaps",
+                        "10056",
+                        "10056-Sia-Solsbury-Hill-R432-foroculusquest.synth"),
+                    10),
+                new CdnBackfillItem(
+                    ContentType.Map,
+                    321,
+                    Path.Combine(library, "CustomSongs", "renamed.synth"),
+                    Path.Combine(mirror, "beatmaps", "321", "321-canonical.synth"),
+                    10),
+                new CdnBackfillItem(
+                    ContentType.Stage,
+                    456,
+                    Path.Combine(library, "CustomStages", "456-stage.stage"),
+                    Path.Combine(mirror, "models", "stages", "456", "456-stage.stage"),
+                    10),
+            };
+            var result = new CdnBackfillResult(
+                true,
+                3,
+                3,
+                0,
+                0,
+                0,
+                0,
+                missing,
+                Array.Empty<CdnBackfillSkip>());
+
+            var sections = CdnBackfillCommand.BuildSections(result, library, mirror);
+
+            Assert.Equal(2, sections.Count);
+            CdnBackfillSectionDisplay songs = Assert.Single(
+                sections,
+                section => section.Title == "Custom songs");
+            Assert.Equal(Path.Combine(library, "CustomSongs"), songs.SourceRoot);
+            Assert.Equal(Path.Combine(mirror, "beatmaps"), songs.DestinationRoot);
+            Assert.Equal(
+                new[]
+                {
+                    "10056-Sia-Solsbury-Hill-R432-foroculusquest.synth",
+                    $"renamed.synth -> {Path.Combine("321", "321-canonical.synth")}",
+                },
+                songs.Rows);
+            CdnBackfillSectionDisplay stages = Assert.Single(
+                sections,
+                section => section.Title == "Custom stages");
+            Assert.Equal(Path.Combine(library, "CustomStages"), stages.SourceRoot);
+            Assert.Equal(Path.Combine(mirror, "models", "stages"), stages.DestinationRoot);
+            Assert.Equal(new[] { "456-stage.stage" }, stages.Rows);
+        }
+
+        [Fact]
         public async Task BackfillAsync_SkipsFilesWithoutAZId()
         {
             Write(Path.Combine(_library, "CustomAvatars", "avatar.vrm"), "avatar");
@@ -289,16 +357,51 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success);
             Assert.Equal(1, result.Scanned);
             Assert.Equal(0, result.Copied);
-            Assert.Single(result.Skipped);
+            CdnBackfillSkip skipped = Assert.Single(result.Skipped);
+            Assert.Equal(
+                Path.Combine(_library, "CustomAvatars", "avatar.vrm"),
+                skipped.SourcePath);
+            Assert.Equal("missing a Z ID", skipped.Reason);
             Assert.False(Directory.Exists(_mirror));
-            Assert.Contains(
-                _logger.DebugMessages,
-                message => message.Contains(
-                    $"Skipping avatar without a Z ID: {Path.Combine("CustomAvatars", "avatar.vrm")}",
-                    StringComparison.Ordinal));
-            Assert.DoesNotContain(
-                _logger.DebugMessages,
-                message => message.Contains("Skipping avatar without a Z ID: " + _library));
+        }
+
+        [Fact]
+        public void BuildSkippedSection_ListsRelativePathsWithReasons()
+        {
+            string library = Path.Combine(_root, "library");
+            var skipped = new[]
+            {
+                new CdnBackfillSkip(
+                    Path.Combine(library, "CustomSongs", "DRAFT-XXXX-v1-Song.synth"),
+                    "missing a Z ID"),
+                new CdnBackfillSkip(
+                    Path.Combine(library, "CustomSongs", "OLD_DRAFTS", "copy.synth"),
+                    "duplicate target"),
+            };
+            var result = new CdnBackfillResult(
+                true,
+                2,
+                0,
+                0,
+                0,
+                0,
+                0,
+                Array.Empty<CdnBackfillItem>(),
+                skipped);
+
+            CdnBackfillSectionDisplay? section = CdnBackfillCommand.BuildSkippedSection(result, library);
+
+            Assert.NotNull(section);
+            Assert.Equal("Skipped assets", section!.Title);
+            Assert.Equal(library, section.SourceRoot);
+            Assert.Equal(string.Empty, section.DestinationRoot);
+            Assert.Equal(
+                new[]
+                {
+                    $"{Path.Combine("CustomSongs", "DRAFT-XXXX-v1-Song.synth")} (missing a Z ID)",
+                    $"{Path.Combine("CustomSongs", "OLD_DRAFTS", "copy.synth")} (duplicate target)",
+                },
+                section.Rows);
         }
 
         private static string Write(string path, string contents)

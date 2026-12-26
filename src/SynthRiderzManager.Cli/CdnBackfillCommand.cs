@@ -1,7 +1,14 @@
 using SynthRiderzManager.Content;
 using SynthRiderzManager.Core;
+using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Cli;
+
+internal sealed record CdnBackfillSectionDisplay(
+    string Title,
+    string SourceRoot,
+    string DestinationRoot,
+    IReadOnlyList<string> Rows);
 
 internal static class CdnBackfillCommand
 {
@@ -76,7 +83,7 @@ internal static class CdnBackfillCommand
                     options.DryRun,
                     options.Overwrite),
                 cancellation.Token);
-            return PrintResult(result, library, mirror, options.DryRun, options.Verbose);
+            return PrintResult(result, library, mirror, options.DryRun);
         }
         catch (OperationCanceledException)
         {
@@ -94,8 +101,7 @@ internal static class CdnBackfillCommand
         CdnBackfillResult result,
         string library,
         string mirror,
-        bool dryRun,
-        bool verbose)
+        bool dryRun)
     {
         if (dryRun)
         {
@@ -113,19 +119,128 @@ internal static class CdnBackfillCommand
                 $"({CdnBulkDownloader.FormatBytes(result.BytesCopied)}).");
         }
 
-        if (verbose)
+        foreach (CdnBackfillSectionDisplay section in BuildSections(result, library, mirror))
         {
-            foreach (CdnBackfillItem item in result.Missing)
-            {
-                ConsoleOutput.WriteBody(
-                    $"  {item.ContentType.ToString().ToLowerInvariant()} {item.ContentId}: " +
-                    $"{PathDisplay.Relative(item.SourcePath, library)} -> " +
-                    $"{PathDisplay.Relative(item.TargetPath, mirror)}");
-            }
+            PrintSection(section);
+        }
+
+        CdnBackfillSectionDisplay? skippedSection = BuildSkippedSection(result, library);
+        if (skippedSection != null)
+        {
+            PrintSection(skippedSection);
         }
 
         return result.Success ? 0 : 1;
     }
+
+    private static void PrintSection(CdnBackfillSectionDisplay section)
+    {
+        ConsoleOutput.WriteSection(section.Title);
+        ConsoleOutput.WriteKeyValue("  Source: ", section.SourceRoot);
+        if (!string.IsNullOrWhiteSpace(section.DestinationRoot))
+        {
+            ConsoleOutput.WriteKeyValue("  Destination: ", section.DestinationRoot);
+        }
+
+        var rowColors = new RowColorAlternator();
+        foreach (string row in section.Rows)
+        {
+            ConsoleOutput.WriteRowLine($"  {row}", rowColors);
+        }
+    }
+
+    internal static CdnBackfillSectionDisplay? BuildSkippedSection(
+        CdnBackfillResult result,
+        string library)
+    {
+        if (result.Skipped.Count == 0)
+        {
+            return null;
+        }
+
+        var rows = new List<string>();
+        foreach (CdnBackfillSkip skip in result.Skipped
+                     .OrderBy(skip => skip.SourcePath, StringComparer.OrdinalIgnoreCase))
+        {
+            rows.Add(
+                $"{PathDisplay.Relative(skip.SourcePath, library)} ({skip.Reason})");
+        }
+
+        return new CdnBackfillSectionDisplay(
+            "Skipped assets",
+            library,
+            string.Empty,
+            rows);
+    }
+
+    internal static IReadOnlyList<CdnBackfillSectionDisplay> BuildSections(
+        CdnBackfillResult result,
+        string library,
+        string mirror)
+    {
+        var sections = new List<CdnBackfillSectionDisplay>();
+        foreach (var group in result.Missing
+                     .GroupBy(item => (
+                         item.ContentType,
+                         SourceRoot: GetSourceRoot(library, item.SourcePath)))
+                     .OrderBy(group => group.Key.ContentType)
+                     .ThenBy(group => group.Key.SourceRoot, StringComparer.OrdinalIgnoreCase))
+        {
+            string destinationRoot = Path.Combine(
+                mirror,
+                CdnContentPaths.GetBucketPrefix(group.Key.ContentType)
+                    .Replace('/', Path.DirectorySeparatorChar));
+            var rows = new List<string>();
+            foreach (CdnBackfillItem item in group
+                         .OrderBy(item => item.SourcePath, StringComparer.OrdinalIgnoreCase))
+            {
+                string sourceName = Path.GetRelativePath(group.Key.SourceRoot, item.SourcePath);
+                bool renamed = !string.Equals(
+                    Path.GetFileName(item.SourcePath),
+                    Path.GetFileName(item.TargetPath),
+                    StringComparison.OrdinalIgnoreCase);
+                if (renamed)
+                {
+                    string targetName = Path.GetRelativePath(destinationRoot, item.TargetPath);
+                    rows.Add($"{sourceName} -> {targetName}");
+                }
+                else
+                {
+                    rows.Add(sourceName);
+                }
+            }
+
+            sections.Add(new CdnBackfillSectionDisplay(
+                GetSectionTitle(group.Key.ContentType),
+                group.Key.SourceRoot,
+                destinationRoot,
+                rows));
+        }
+
+        return sections;
+    }
+
+    private static string GetSourceRoot(string library, string sourcePath)
+    {
+        string relative = PathDisplay.Relative(sourcePath, library);
+        int separator = relative.IndexOfAny(new[]
+        {
+            Path.DirectorySeparatorChar,
+            Path.AltDirectorySeparatorChar,
+        });
+        return separator <= 0
+            ? Path.GetDirectoryName(sourcePath) ?? library
+            : Path.Combine(library, relative[..separator]);
+    }
+
+    private static string GetSectionTitle(ContentType contentType) => contentType switch
+    {
+        ContentType.Map => "Custom songs",
+        ContentType.Stage => "Custom stages",
+        ContentType.Avatar => "Custom avatars",
+        ContentType.Playlist => "Custom playlists",
+        _ => contentType.ToString(),
+    };
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
@@ -150,7 +265,7 @@ internal static class CdnBackfillCommand
         ConsoleOutput.WriteHelpSection("Options");
         ConsoleOutput.WriteHelpLine("  --dry-run    Report missing assets without writing files.");
         ConsoleOutput.WriteHelpLine("  --overwrite  Replace a mirror file when the target already exists.");
-        ConsoleOutput.WriteHelpLine("  --verbose    List every asset copied or planned.");
+        ConsoleOutput.WriteHelpLine("  --verbose    Show scan details and skipped files.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
         ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" D:\\SynthRiderzCDN --dry-run");

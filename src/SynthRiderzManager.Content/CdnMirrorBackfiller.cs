@@ -28,6 +28,8 @@ namespace SynthRiderzManager.Content
         string TargetPath,
         long Size);
 
+    public sealed record CdnBackfillSkip(string SourcePath, string Reason);
+
     public sealed record CdnBackfillResult(
         bool Success,
         int Scanned,
@@ -37,7 +39,7 @@ namespace SynthRiderzManager.Content
         int Failed,
         long BytesCopied,
         IReadOnlyList<CdnBackfillItem> Missing,
-        IReadOnlyList<string> Skipped);
+        IReadOnlyList<CdnBackfillSkip> Skipped);
 
     /// <summary>
     /// Copies assets from a live Synth Riders library into a CDN-shaped mirror. Existing
@@ -156,7 +158,7 @@ namespace SynthRiderzManager.Content
             CancellationToken cancellationToken)
         {
             var candidates = new List<LocalAssetCandidate>();
-            var skipped = new List<string>();
+            var skipped = new List<CdnBackfillSkip>();
             int scanned = 0;
             foreach (ContentType contentType in GetContentTypes(options))
             {
@@ -166,10 +168,7 @@ namespace SynthRiderzManager.Content
                     scanned++;
                     if (!TryResolveContentId(contentType, path, database, out int contentId))
                     {
-                        skipped.Add(path);
-                        _logger.DebugLog(
-                            $"Skipping {contentType.ToString().ToLowerInvariant()} without a Z ID: " +
-                            $"{PathDisplay.Relative(path, libraryRoot)}");
+                        skipped.Add(new CdnBackfillSkip(path, "missing a Z ID"));
                         continue;
                     }
 
@@ -199,10 +198,9 @@ namespace SynthRiderzManager.Content
                     onlyLocalFileForId);
                 if (fileName == null)
                 {
-                    skipped.Add(candidate.SourcePath);
-                    _logger.DebugLog(
-                        $"Skipping {candidate.ContentType.ToString().ToLowerInvariant()} with an unsafe filename: " +
-                        $"{PathDisplay.Relative(candidate.SourcePath, libraryRoot)}");
+                    skipped.Add(new CdnBackfillSkip(
+                        candidate.SourcePath,
+                        "unsafe filename"));
                     continue;
                 }
 
@@ -214,7 +212,9 @@ namespace SynthRiderzManager.Content
                     fileName));
                 if (!FileUtils.IsPathInside(mirrorRoot, targetPath))
                 {
-                    skipped.Add(candidate.SourcePath);
+                    skipped.Add(new CdnBackfillSkip(
+                        candidate.SourcePath,
+                        "target outside mirror"));
                     _logger.ErrorLog(
                         $"Refusing {candidate.ContentType.ToString().ToLowerInvariant()} path outside the mirror: {fileName}");
                     continue;
@@ -229,7 +229,7 @@ namespace SynthRiderzManager.Content
                     e is IOException ||
                     e is UnauthorizedAccessException)
                 {
-                    skipped.Add(candidate.SourcePath);
+                    skipped.Add(new CdnBackfillSkip(candidate.SourcePath, "read failed"));
                     _logger.ErrorLog(
                         $"Failed to read {PathDisplay.Relative(candidate.SourcePath, libraryRoot)}: {e.Message}");
                     continue;
@@ -254,11 +254,9 @@ namespace SynthRiderzManager.Content
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!seenTargets.Add(item.TargetPath))
                 {
-                    skipped.Add(item.SourcePath);
-                    _logger.DebugLog(
-                        $"Skipping duplicate source for " +
-                        $"{PathDisplay.Relative(item.TargetPath, mirrorRoot)}: " +
-                        $"{PathDisplay.Relative(item.SourcePath, libraryRoot)}");
+                    skipped.Add(new CdnBackfillSkip(
+                        item.SourcePath,
+                        "duplicate target"));
                     continue;
                 }
 
