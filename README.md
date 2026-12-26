@@ -692,6 +692,16 @@ srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
 
+## Version 1.22.2
+
+- `srm cdn install` keeps an existing map when `--overwrite` is not set, even if its
+  size differs from the CDN copy. Timestamp repair changes `.synth` archives, so size
+  alone does not mean the local map is wrong.
+- Dry runs report kept files as one summary line. Use `--verbose` to list every kept path.
+- Removed duplicate map actions and duplicate rows for the same source and target.
+- Content installs keep only one file per target filename, so ID collisions no longer
+  suggest the same destination twice.
+
 ## Version 1.22.1
 
 - `srm cdn install` now reports progress while scanning a local mirror, reconciling
@@ -1299,8 +1309,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and style, [docs/design.md](doc
 The version lives in `Directory.Build.props`; raise it, commit on `main`, and tag:
 
 ```sh
-git tag v1.22.1
-git push origin v1.22.1
+git tag v1.22.2
+git push origin v1.22.2
 ```
 
 The tag runs `.github/workflows/release.yml`, which verifies formatting and tests, packages all five archives, and creates or updates the GitHub release with `SHA256SUMS.txt` and release notes. A manual run of the workflow with an existing tag republishes that release without moving the tag.
@@ -1314,7 +1324,7 @@ pwsh ./scripts/Publish-Release.ps1 -BuildOnly
 To publish from a local machine instead (clean worktree, `gh` authenticated):
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.22.1
+pwsh ./scripts/Publish-Release.ps1 -Version 1.22.2
 ```
 
-Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_22_1.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.
+Releases are built for Windows x64, Linux x64/arm64, and macOS x64/arm64. Each archive is named `SynthRiderzManager-<rid>_v<version with underscores>.zip`, for example `SynthRiderzManager-osx-x64_v1_22_2.zip`, and contains the primary `srm` executable plus standalone platform-named builds of the download and timestamp tools: `srm-download-linux-x64` and `srm-fix-linux-x64` (`.exe` on Windows). Linux and macOS archives preserve the executable bit, and every release carries `SHA256SUMS.txt` for verification.

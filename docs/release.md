@@ -2,7 +2,7 @@
 
 The pipeline has one implementation, `scripts/Publish-Release.ps1`, and two ways to start
 it: by hand and from `.github/workflows/release.yml`. Both produce the same archives, named
-the same way, from the version in `Directory.Build.props`. The current release is `1.22.1`;
+the same way, from the version in `Directory.Build.props`. The current release is `1.22.2`;
 the examples below use it as the concrete version.
 
 ## The version
@@ -62,8 +62,8 @@ archive and `SHA256SUMS.txt`, and replace the notes.
 ### From GitHub
 
 ```sh
-git tag v1.22.1
-git push origin v1.22.1
+git tag v1.22.2
+git push origin v1.22.2
 ```
 
 `.github/workflows/release.yml` then verifies formatting and tests, builds the archives,
@@ -76,7 +76,7 @@ section has no bullets, the commit subjects since the previous tag are used.
 ### From a local machine
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.22.1
+pwsh ./scripts/Publish-Release.ps1 -Version 1.22.2
 ```
 
 The script requires a clean worktree that includes `origin/main`, the .NET SDK, and an
@@ -88,7 +88,7 @@ the same version.
 ### From CI without pushing
 
 ```powershell
-pwsh ./scripts/Publish-Release.ps1 -Version 1.22.1 -NoPush -OutputDirectory dist/release
+pwsh ./scripts/Publish-Release.ps1 -Version 1.22.2 -NoPush -OutputDirectory dist/release
 ```
 
 `-NoPush` requires the tag to exist and uses `GH_TOKEN` (or an authenticated `gh`) to

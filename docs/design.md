@@ -1971,10 +1971,13 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.22.1 is the current release. It adds progress rows for local mirror scans,
-install planning, content reconciliation, and map or content processing, and limits
-ordinary local-map reuse hashing to `--overwrite` and `--verify-etag` so dry-runs finish
-sooner. Version 1.22.0 aligned `srm cdn install` and `srm cdn backfill` around
+Version 1.22.2 is the current release. It keeps existing maps without `--overwrite`
+even when timestamp repair changed their archive size, summarizes kept paths unless
+`--verbose` is used, removes duplicate map actions, and keeps one content file per target
+filename. Version 1.22.1 added progress rows for local mirror scans, install planning,
+content reconciliation, and map or content processing, and limited ordinary local-map
+reuse hashing to `--overwrite` and `--verify-etag`. Version 1.22.0 aligned
+`srm cdn install` and `srm cdn backfill` around
 `--source <mirror>`, comma-separated or repeated `--type` values, and matching help
 sections. `install --dry-run` lists concrete file changes and writes no database or files.
 Matching content is never overwritten, and SHA-256 matching recognizes identical content
