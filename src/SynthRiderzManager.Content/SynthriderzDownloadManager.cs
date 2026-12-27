@@ -2763,7 +2763,7 @@ namespace SynthRiderzManager.Content
                 }
             }
 
-            customFileManager.db.RemoveMissingHashes(savedHashes);
+            customFileManager.db.RemoveMissingHashes(savedHashes, reportEmpty: false);
         }
 
         private static string GetDownloadedFileName(HttpResponseMessage response, int id)

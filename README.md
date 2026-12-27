@@ -733,6 +733,13 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.6
+
+- Database cleanup now reports once. The scanner no longer prints a separate
+  `Removing database entries...` debug line, and the post-walk cleanup suppresses an
+  empty `Removed 0 database entries` line. `srm download` no longer shows the same
+  cleanup summary twice.
+
 ## Version 1.25.5
 
 - Metadata prefetch now reuses cached API map metadata. A later run preloads known

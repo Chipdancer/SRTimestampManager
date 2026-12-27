@@ -1170,7 +1170,7 @@ namespace SynthRiderzManager.Core
         }
 
         /// Remove maps that aren't in the list of hashes
-        public int RemoveMissingHashes(HashSet<string> savedHashes)
+        public int RemoveMissingHashes(HashSet<string> savedHashes, bool reportEmpty = true)
         {
             using var operation = new OperationReporter(
                 logger,
@@ -1197,11 +1197,14 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            string elapsed = NumberFormatter.FormatDuration(operation.Elapsed);
-            operation.Complete(
-                $"Removed {Pluralize.Count(removed, "database entry", "database entries")} " +
-                $"in {elapsed}s.",
-                includeElapsed: false);
+            if (removed > 0 || reportEmpty)
+            {
+                string elapsed = NumberFormatter.FormatDuration(operation.Elapsed);
+                operation.Complete(
+                    $"Removed {Pluralize.Count(removed, "database entry", "database entries")} " +
+                    $"in {elapsed}s.",
+                    includeElapsed: false);
+            }
             return removed;
         }
 

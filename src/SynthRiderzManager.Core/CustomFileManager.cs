@@ -675,9 +675,7 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            // Successfully loaded maps
-            // Remove all db entries that are no longer on the local file system
-            logger.DebugLog("Removing database entries that aren't on the local file system...");
+            // Remove all db entries that are no longer on the local file system.
             db.RemoveMissingHashes(localHashes);
 
             // Save to db for next run

@@ -86,6 +86,22 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void RemoveMissingHashes_SuppressesEmptyRefreshReport()
+        {
+            var database = new LocalDatabase(_logger);
+            database.TryAddMap(new MapMetadata(1, "keep", MapPath("keep.synth")), _logger);
+
+            int removed = database.RemoveMissingHashes(
+                new HashSet<string> { "keep" },
+                reportEmpty: false);
+
+            Assert.Equal(0, removed);
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Removed 0 database entries"));
+        }
+
+        [Fact]
         public void ReplaceMapByPath_AllowsSharedHashesAndRejectsAnExistingPath()
         {
             string firstPath = MapPath("first.synth");
