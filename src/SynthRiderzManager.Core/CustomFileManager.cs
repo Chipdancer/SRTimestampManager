@@ -637,13 +637,11 @@ namespace SynthRiderzManager.Core
                         await db.Save();
                     }
                 }
-                operation.Detail(
-                    $"Scanned {NumberFormatter.FormatCount(scannedCount)} local files: " +
-                    $"{NumberFormatter.FormatCount(existingCount)} already indexed, " +
-                    $"{NumberFormatter.FormatCount(addedCount)} added, " +
-                    $"{NumberFormatter.FormatCount(skippedCount)} skipped as non-Synthriderz maps.");
                 operation.Complete(
                     $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | " +
+                    $"{NumberFormatter.FormatCount(existingCount)} already indexed, " +
+                    $"{NumberFormatter.FormatCount(addedCount)} added, " +
+                    $"{NumberFormatter.FormatCount(skippedCount)} skipped | " +
                     $"Indexed {count}");
             }
             catch (System.Exception e)

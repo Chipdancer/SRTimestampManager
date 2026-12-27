@@ -733,6 +733,12 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.7
+
+- The installed beatmap scan now reports one summary line:
+  `Installed beatmap scan complete: 5,551/5,551 files | 5,510 already indexed, 18 added, 23 skipped | Indexed 5,528 (0.1s)`.
+  The separate `Scanned ... local files` line is gone.
+
 ## Version 1.25.6
 
 - Database cleanup now reports once. The scanner no longer prints a separate

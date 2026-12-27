@@ -1991,8 +1991,10 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.6 is the current release. Database cleanup reports once per run: the scan
-debug line is gone, and empty post-walk cleanup is silent. Version 1.25.5 reuses cached
+Version 1.25.7 is the current release. The installed beatmap scan reports one summary
+line with indexed, added, and skipped counts. Version 1.25.6 reports database cleanup
+once per run; the scan debug line is gone, and empty post-walk cleanup is silent. Version
+1.25.5 reuses cached
 API map metadata in prefetch and persists confirmed-missing IDs. Version 1.25.4 puts stage release versions in
 parentheses after the title and reports only the completion line for quick operations.
 Version 1.25.3 buffers redirected progress output and writes it once at completion, uses

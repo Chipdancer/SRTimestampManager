@@ -54,6 +54,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task RefreshLocalDatabase_ReportsOneScanSummary()
+        {
+            string songs = Path.Combine(_contentRoot, "CustomSongs");
+            File.WriteAllText(Path.Combine(songs, "one.synth"), "not a map");
+            var manager = new CustomFileManager(_logger);
+
+            await manager.RefreshLocalDatabase();
+
+            Assert.Single(
+                _logger.DebugMessages,
+                message => message.Contains("Installed beatmap scan complete"));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.StartsWith("Scanned ", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void GetSynthriderzStageFiles_ReturnsEverySupportedStageExtension()
         {
             string stages = Path.Combine(_contentRoot, "CustomStages");
