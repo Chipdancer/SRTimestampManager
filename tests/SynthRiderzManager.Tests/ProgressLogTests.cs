@@ -138,6 +138,27 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressLog_RedirectedOutputWritesOnlyTheFinalBlock()
+        {
+            var console = new RedirectedConsole();
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Prefetching metadata: 1/10 installed beatmaps", 0);
+            logger.ProgressLog("Cached map metadata: 1 total", 1);
+            logger.ProgressLog("Prefetching metadata: 10/10 installed beatmaps", 0);
+            logger.ProgressLog("Cached map metadata: 10 total", 1);
+            logger.CompleteProgressLog();
+
+            Assert.Equal(
+                new[]
+                {
+                    "Prefetching metadata: 10/10 installed beatmaps",
+                    "Cached map metadata: 10 total",
+                },
+                console.Rows);
+        }
+
+        [Fact]
         public void PadProgressLine_NullMessagePadsToWidth()
         {
             Assert.Equal("     ", ConsoleLogHandler.PadProgressLine(null, 5));
@@ -159,6 +180,18 @@ namespace SynthRiderzManager.Tests
         public void GetDisplayWidth_NullMessageReturnsZero()
         {
             Assert.Equal(0, ConsoleLogHandler.GetDisplayWidth(null));
+        }
+
+        private sealed class RedirectedConsole : IConsoleProgressTarget
+        {
+            public List<string> Rows { get; } = new();
+            public bool IsOutputRedirected => true;
+            public int WindowWidth => 80;
+            public int CursorTop => 0;
+            public void WriteLine() => Rows.Add(string.Empty);
+            public void WriteLine(string message) => Rows.Add(message);
+            public void SetCursorPosition(int left, int top) { }
+            public void Write(string message, ConsoleColor color) => Rows.Add(message);
         }
 
         private sealed class FakeConsole : IConsoleProgressTarget

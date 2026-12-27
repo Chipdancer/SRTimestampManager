@@ -132,6 +132,12 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
+                LogProgress(
+                    $"Checked SynthRiderz availability for {ids.Length} " +
+                    $"{Pluralize.Word(ids.Length, "map ID", "map IDs")}; " +
+                    $"{availability.Count(entry => entry.Value == false)} confirmed missing.",
+                    0);
+                LogProgress("", 1);
                 CompleteProgressLog();
             }
 
@@ -175,7 +181,10 @@ namespace SynthRiderzManager.Content
                     return;
                 }
 
-                LogProgress($"Prefetching metadata: {completed}/{pending.Count} {Pluralize.Word(pending.Count, "installed beatmap")}", 0);
+                string prefetchStatus = completed >= pending.Count
+                    ? $"Prefetched metadata for {pending.Count} {Pluralize.Word(pending.Count, "installed beatmap")}"
+                    : $"Prefetching metadata: {completed}/{pending.Count} {Pluralize.Word(pending.Count, "installed beatmap")}";
+                LogProgress(prefetchStatus, 0);
                 LogProgress(
                     $"Cached map metadata: {_mapsByIdCache.Count} total " +
                     $"({cacheCountBefore} preloaded, {NewlyCached()} new)",
@@ -970,12 +979,12 @@ namespace SynthRiderzManager.Content
             void ReportWalkSummary()
             {
                 LogProgress(
-                    $"Pub:{publishedCount} Unpub:{unpublishedCount} new/{existingUnpublishedCount} existing " +
+                    $"Published:{publishedCount} Unpublished:{unpublishedCount} new / {existingUnpublishedCount} existing " +
                     $"Draft:{draftCount} Other:{unclassifiedCount} Installed:{skippedCount} Filtered:{filteredCount}",
                     1);
                 LogProgress(
-                    $"Removed:{newlyRemovedCount} new/{removedCount} existing " +
-                    $"Missing:{missingCount} total ({newlyConfirmedMissingCount} new/{cachedMissingCount} cached) " +
+                    $"Removed:{newlyRemovedCount} new / {removedCount} existing " +
+                    $"Missing:{missingCount} total ({newlyConfirmedMissingCount} new / {cachedMissingCount} cached) " +
                     $"{(customFileManager.DryRun ? "Planned:" + plannedCount + " " : "")}Errors:{failedCount}",
                     2);
             }
@@ -1564,16 +1573,19 @@ namespace SynthRiderzManager.Content
                 .Where(identity => identity.HasValue)
                 .Select(identity => identity!.Value)
                 .ToHashSet();
-            foreach (MapItem unpublishedMap in maps.Where(map => !map.published))
+            if (Purge)
             {
-                var identity = GetBeatmapIdentity(unpublishedMap);
-                if (identity.HasValue && publishedIdentities.Contains(identity.Value))
+                foreach (MapItem unpublishedMap in maps.Where(map => !map.published))
                 {
-                    requests.Add(new ArchiveCopyRequest(
-                        unpublishedMap.id,
-                        "",
-                        ArchiveDestination.DuplicateOfPublished,
-                        unpublishedMap.hash ?? ""));
+                    var identity = GetBeatmapIdentity(unpublishedMap);
+                    if (identity.HasValue && publishedIdentities.Contains(identity.Value))
+                    {
+                        requests.Add(new ArchiveCopyRequest(
+                            unpublishedMap.id,
+                            "",
+                            ArchiveDestination.DuplicateOfPublished,
+                            unpublishedMap.hash ?? ""));
+                    }
                 }
             }
 

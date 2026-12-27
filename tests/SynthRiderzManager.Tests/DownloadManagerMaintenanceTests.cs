@@ -143,6 +143,42 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task SyncUnpublishedCopies_DoesNotReportAnExpectedBackupAsRetained()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42");
+            var manager = CreateManager();
+            manager.customFileManager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath), _logger);
+            var unpublished = new MapItem
+            {
+                id = 42,
+                hash = "hash-42",
+                filename = "42-song.synth",
+                title = "Song",
+                artist = "Artist",
+                mapper = "Mapper",
+                published = false,
+            };
+            var published = new MapItem
+            {
+                id = 43,
+                hash = "hash-43",
+                filename = "43-song.synth",
+                title = "Song",
+                artist = "Artist",
+                mapper = "Mapper",
+                published = true,
+            };
+
+            await manager.SyncUnpublishedCopies(new[] { unpublished, published });
+
+            Assert.True(File.Exists(
+                Path.Combine(_songsDirectory, ArchiveFolders.Unpublished, "42-song.synth")));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Keeping backup copy for beatmap 42"));
+        }
+
+        [Fact]
         public async Task SyncUnpublishedCopies_DryRunPreviewsWithoutCopying()
         {
             string mapPath = CreateMap("43-song.synth", 43, "hash-43");

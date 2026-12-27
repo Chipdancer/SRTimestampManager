@@ -733,6 +733,24 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.3
+
+- Redirected output no longer replays every progress update. `ProgressLog` buffers
+  the final row values and `CompleteProgressLog` writes that block once, so captured
+  logs do not repeat `Probing`, prefetch, availability, or summary lines.
+- `OperationReporter` no longer prints a separate start line when live progress is
+  unavailable. The completion line is the single report; database cleanup therefore
+  shows `Removed N database entries in X.Xs.` once.
+- Walk summaries use consistent full labels (`Published`, `Unpublished`, `Removed`,
+  `Missing`) and are emitted once at completion. The redundant probe banner is gone.
+- Availability checks end with one summary line. The separate `Confirmed missing`,
+  `Checked ...`, and `Done ...` lines are no longer printed.
+- Zero-result draft-duplicate and new-map searches no longer print misleading lines.
+  A no-op download now says `No new beatmaps found; nothing downloaded.`
+- Expected `CustomSongs/UNPUBLISHED` backup copies no longer produce
+  `Keeping backup copy...` notices. That notice is reserved for copies that would be
+  removed or changed, and for `--purge` runs.
+
 ## Version 1.25.2
 
 - Database cleanup now uses the progress reporter. `Removing database entries that

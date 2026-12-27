@@ -419,10 +419,6 @@ public class DownloadAllCommand
                     .Where(id => id > 0);
                 int[] mapIds = mapIdsToCheck.Distinct().ToArray();
                 missingApiMapIds = await summarySynthriderzRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
-                WriteInfo(
-                    $"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}; " +
-                    $"{missingApiMapIds.Count} confirmed missing.");
-                WriteSuccess("Done checking SynthRiderz availability.");
             }
             await customFileManager.UpdateSynthDBMapSongNames(
                 customFileManager.GetCachedApiMapMetadata(),
@@ -493,14 +489,6 @@ public class DownloadAllCommand
                 }
                 else
                 {
-                    if (!verbose)
-                    {
-                        WriteInfo($"Checking beatmap IDs {startId}-{lastCandidateId}...");
-                    }
-                    else
-                    {
-                        logger.DebugLog($"Probing beatmap download IDs {startId}-{lastCandidateId}");
-                    }
                     cdnEndId = lastCandidateId;
                     result = await synthriderzRepo.DownloadBeatmapsByIdWalk(
                         startId,
@@ -560,10 +548,6 @@ public class DownloadAllCommand
             int[] mapIds = mapIdsToCheck.Distinct().ToArray();
             confirmedMissingApiMapIds =
                 await synthriderzRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
-            WriteInfo(
-                $"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}; " +
-                $"{confirmedMissingApiMapIds.Count} confirmed missing.");
-            WriteSuccess("Done checking SynthRiderz availability.");
         }
 
         // The published-at listing contains newly published status changes; avoid re-fetching every cached unpublished ID.
@@ -588,8 +572,13 @@ public class DownloadAllCommand
                     $"Downloaded draft ID {duplicate.Draft.id} '{duplicate.Draft.title}' by {duplicate.Draft.mapper} " +
                     $"also matches published ID {duplicate.Published.id} '{duplicate.Published.title}'.");
             }
-            logger.DebugLog($"Found {Pluralize.Count(draftDuplicates.Count, "downloaded draft beatmap")} matching a published ID by title, artist, and mapper");
-            await synthriderzRepo.RemoveDownloadedDraftDuplicates(draftDuplicates, archiveDuplicateDrafts);
+            if (draftDuplicates.Count > 0)
+            {
+                logger.DebugLog(
+                    $"Found {Pluralize.Count(draftDuplicates.Count, "downloaded draft beatmap")} " +
+                    "matching a published ID by title, artist, and mapper");
+                await synthriderzRepo.RemoveDownloadedDraftDuplicates(draftDuplicates, archiveDuplicateDrafts);
+            }
         }
         if (apiMaps.Count > 0)
         {
@@ -684,8 +673,9 @@ public class DownloadAllCommand
             string failedSummary = result.NewMapsFailed > 0
                 ? $"; {result.NewMapsFailed} failed"
                 : "";
-            logger.DebugLog(
-                $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new maps{failedSummary}");
+            logger.DebugLog(result.NewMapsFound == 0
+                ? "No new beatmaps found; nothing downloaded."
+                : $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new maps{failedSummary}");
         }
 
         if (result.Success && !dryRun && result.NewMapsFailed == 0)

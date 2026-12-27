@@ -249,7 +249,7 @@ namespace SynthRiderzManager.Core
             {
                 if (_console.IsOutputRedirected)
                 {
-                    _console.WriteLine(message);
+                    _progressLines[line] = message ?? string.Empty;
                     return;
                 }
 
@@ -321,6 +321,19 @@ namespace SynthRiderzManager.Core
 #if !UNITY_2021_3_OR_NEWER
             lock (ConsoleLock)
             {
+                if (_console.IsOutputRedirected)
+                {
+                    foreach (string message in _progressLines)
+                    {
+                        if (!string.IsNullOrEmpty(message))
+                        {
+                            _console.WriteLine(message);
+                        }
+                    }
+                    Array.Clear(_progressLines, 0, _progressLines.Length);
+                    return;
+                }
+
                 if (_progressStartRow >= 0)
                 {
                     _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());

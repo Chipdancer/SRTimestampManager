@@ -27,10 +27,6 @@ namespace SynthRiderzManager.Core
                 _progress!.ProgressLog($"{title}...", 0);
                 _progress.ProgressLog("", 1);
             }
-            else
-            {
-                WriteInfo($"{title}...");
-            }
         }
 
         public TimeSpan Elapsed => _timer.Elapsed;
@@ -77,7 +73,7 @@ namespace SynthRiderzManager.Core
             string summary = message ?? $"{_title} done";
             string elapsed = NumberFormatter.FormatDuration(_timer.Elapsed);
             string final = includeElapsed ? $"{summary} ({elapsed}s)" : summary;
-            if (_progress != null && !Console.IsOutputRedirected)
+            if (_progress != null)
             {
                 _progress.ProgressLog(final, 0);
                 _progress.ProgressLog("", 1);
