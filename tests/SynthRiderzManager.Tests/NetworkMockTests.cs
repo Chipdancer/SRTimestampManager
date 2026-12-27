@@ -69,6 +69,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task GetMapAvailability_IgnoresIdsBeyondLatestPublished()
+        {
+            using var server = new TestHttpServer();
+            var manager = CreateManager(server.BaseUrl + "beatmaps");
+            manager.customFileManager.db.SetApiMapAvailability(105, isAvailable: false);
+
+            Dictionary<int, bool?> availability = await manager.GetMapAvailability(
+                new[] { 101, 105 },
+                CancellationToken.None,
+                latestPublishedId: 100);
+
+            Assert.Empty(availability);
+            Assert.False(manager.customFileManager.db.IsApiMapConfirmedMissing(105));
+            Assert.Equal(0, server.RequestCount);
+        }
+
+        [Fact]
         public async Task GetMapById_ReadsTheRequestedMap()
         {
             using var server = new TestHttpServer();

@@ -1991,9 +1991,12 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.9 is the current release. Missing beatmap diagnostics include the known
-API and local metadata, and installed-map scans separate shared-hash version files from
-newly added maps. Version 1.25.8 introduced coloured walk-summary labels, emitted the
+Version 1.25.10 is the current release. Startup paths use `Content Root:`, `%APPDATA%`,
+and `<Content Root>`, and IDs above the latest published beatmap ID are ignored rather
+than counted or cached as missing. The installed beatmap scan summary is compact enough
+to avoid mid-word truncation, and missing beatmap diagnostics include the known API and
+local metadata. Version 1.25.9 separated shared-hash version files from newly
+added maps. Version 1.25.8 introduced coloured walk-summary labels, emitted the
 summary once at completion, reported cleanup as `None removed` or `N removed`, named
 newly confirmed missing beatmap IDs, and reused confirmed-missing cache entries. Version 1.25.7 reports the installed
 beatmap scan in one summary line with indexed, added, and skipped counts. Version 1.25.6 reports database cleanup

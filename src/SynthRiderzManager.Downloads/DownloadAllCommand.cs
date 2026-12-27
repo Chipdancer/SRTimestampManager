@@ -352,7 +352,7 @@ public class DownloadAllCommand
         {
             if (!reconcile)
             {
-                Debug.Log($"Content root: '{synthDir}'");
+                Debug.Log($"Content Root: '{synthDir}'");
             }
             synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
@@ -418,7 +418,12 @@ public class DownloadAllCommand
                     .Concat(customFileManager.GetDraftTrackMapIds())
                     .Where(id => id > 0);
                 int[] mapIds = mapIdsToCheck.Distinct().ToArray();
-                missingApiMapIds = await summarySynthriderzRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
+                int? latestPublishedId =
+                    await summarySynthriderzRepo.GetLatestPublishedBeatmapId(cancellationToken);
+                missingApiMapIds = await summarySynthriderzRepo.GetConfirmedMissingMapIds(
+                    mapIds,
+                    cancellationToken,
+                    latestPublishedId);
             }
             await customFileManager.UpdateSynthDBMapSongNames(
                 customFileManager.GetCachedApiMapMetadata(),
@@ -468,6 +473,7 @@ public class DownloadAllCommand
         };
         DownloadResult result;
         int? cdnEndId = null;
+        int? latestPublishedBeatmapId = null;
 
         if (scanAll)
         {
@@ -475,7 +481,7 @@ public class DownloadAllCommand
             {
                 WriteInfo("Checking the latest published beatmap ID...");
             }
-            var latestPublishedBeatmapId = await synthriderzRepo.GetLatestPublishedBeatmapId(cancellationToken);
+            latestPublishedBeatmapId = await synthriderzRepo.GetLatestPublishedBeatmapId(cancellationToken);
             if (latestPublishedBeatmapId.HasValue)
             {
                 int lastCandidateId = DownloadRange.GetScanEndId(
@@ -547,7 +553,10 @@ public class DownloadAllCommand
                 .Where(id => id > 0);
             int[] mapIds = mapIdsToCheck.Distinct().ToArray();
             confirmedMissingApiMapIds =
-                await synthriderzRepo.GetConfirmedMissingMapIds(mapIds, cancellationToken);
+                await synthriderzRepo.GetConfirmedMissingMapIds(
+                    mapIds,
+                    cancellationToken,
+                    latestPublishedBeatmapId);
         }
 
         // The published-at listing contains newly published status changes; avoid re-fetching every cached unpublished ID.

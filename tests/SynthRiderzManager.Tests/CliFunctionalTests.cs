@@ -1640,7 +1640,7 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary" }));
 
             Assert.Contains(
-                $"Content root: {_contentRoot}",
+                $"Content Root: {_contentRoot}",
                 capture.Out);
             Assert.Contains("Beatmaps no longer available on the site: 2", capture.Out);
             Assert.Contains($"(CustomSongs{Path.DirectorySeparatorChar})", capture.Out);

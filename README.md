@@ -733,6 +733,16 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.10
+
+- Shortened the installed beatmap scan summary so it fits a normal console width instead
+  of being middle-truncated as `fil...d`:
+  `Installed beatmap scan complete: 5551/5551 files | 5,510 indexed, 0 added, 18 shared-hash, 23 skipped (0.1s)`.
+- Startup output uses `Content Root:`, abbreviates the cache path as `%APPDATA%\SynthRiderzManager`,
+  and abbreviates the library path as `<Content Root>\SynthRiderzManager` after the root is shown.
+- IDs above the latest published beatmap ID are ignored: they are not probed, counted as
+  missing, or stored in the API cache. Cached speculative missing IDs above that bound are pruned.
+
 ## Version 1.25.9
 
 - Missing beatmap diagnostics now include all known API and local metadata:

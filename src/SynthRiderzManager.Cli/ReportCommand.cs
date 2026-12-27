@@ -425,8 +425,10 @@ internal static class ReportCommand
                 .Concat(customFileManager.GetDraftTrackMapIds())
                 .Distinct()
                 .ToArray();
+            int? latestPublishedId =
+                await downloadManager.GetLatestPublishedBeatmapId();
             Dictionary<int, bool?> availability =
-                await downloadManager.GetMapAvailability(mapIds);
+                await downloadManager.GetMapAvailability(mapIds, default, latestPublishedId);
             bool changed = false;
             foreach (var entry in availability)
             {
@@ -481,7 +483,7 @@ internal static class ReportCommand
             return 0;
         }
 
-        ConsoleOutput.WriteLogLine($"Content root: {FileUtils.SynthCustomContentDir}");
+        ConsoleOutput.WriteLogLine($"Content Root: {FileUtils.SynthCustomContentDir}");
         string songsFolder = Path.TrimEndingDirectorySeparator(FileUtils.CustomSongsPath);
         string songsFolderLabel = Path.GetFileName(songsFolder) + Path.DirectorySeparatorChar;
         Console.WriteLine();

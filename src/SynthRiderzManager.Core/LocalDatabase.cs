@@ -76,6 +76,9 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public int RemoveConfirmedMissingApiMapIdsAbove(int maxId) =>
+            _apiCache.RemoveConfirmedMissingApiMapIdsAbove(maxId);
+
         public HashSet<int> GetConfirmedMissingApiMapIdsCopy() =>
             _apiCache.GetConfirmedMissingApiMapIdsCopy();
 
@@ -1298,11 +1301,12 @@ namespace SynthRiderzManager.Core
             }
 
             string dbPath = Path.GetFullPath(GetDbPath());
+            string displayPath = PathDisplay.Abbreviate(dbPath);
             bool databaseExists = File.Exists(dbPath);
             using OperationReporter? operation = logMessages
                 ? new OperationReporter(
                     logger,
-                    $"Loading local library database at \"{dbPath}\"")
+                    $"Loading local library database at \"{displayPath}\"")
                 : null;
             bool loaded = false;
             await _saveGate.WaitAsync();
@@ -1342,10 +1346,10 @@ namespace SynthRiderzManager.Core
             }
 
             operation?.Complete(loaded
-                ? $"Loaded local library database at \"{dbPath}\""
+                ? $"Loaded local library database at \"{displayPath}\""
                 : databaseExists
-                    ? $"Failed to load local library database at \"{dbPath}\""
-                    : $"Local library database not found at \"{dbPath}\"");
+                    ? $"Failed to load local library database at \"{displayPath}\""
+                    : $"Local library database not found at \"{displayPath}\"");
             if (!loaded && databaseExists)
             {
                 logger.ErrorLog("Failed to load local database and no backup is available.");

@@ -95,13 +95,25 @@ namespace SynthRiderzManager.Content
 
         public async Task<Dictionary<int, bool?>> GetMapAvailability(
             IEnumerable<int> mapIds,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            int? latestPublishedId = null)
         {
             int[] ids = mapIds.Where(id => id > 0).Distinct().ToArray();
             var availability = new Dictionary<int, bool?>();
             if (ids.Length == 0)
             {
                 return availability;
+            }
+
+            int? maxPublicId = latestPublishedId;
+            if (maxPublicId is int publicId && publicId > 0)
+            {
+                customFileManager.db.RemoveConfirmedMissingApiMapIdsAbove(publicId);
+                ids = ids.Where(id => id <= publicId).ToArray();
+                if (ids.Length == 0)
+                {
+                    return availability;
+                }
             }
 
             int[] cachedMissingIds = ids
@@ -186,10 +198,11 @@ namespace SynthRiderzManager.Content
 
         public async Task<HashSet<int>> GetConfirmedMissingMapIds(
             IEnumerable<int> mapIds,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            int? latestPublishedId = null)
         {
             Dictionary<int, bool?> availability =
-                await GetMapAvailability(mapIds, cancellationToken);
+                await GetMapAvailability(mapIds, cancellationToken, latestPublishedId);
             return availability
                 .Where(entry => entry.Value == false)
                 .Select(entry => entry.Key)
@@ -878,6 +891,15 @@ namespace SynthRiderzManager.Content
             }
 
             using var tempScope = new TempDirectoryScope("Download", logger);
+            int scanLastId = latestPublishedId > 0
+                ? Math.Min(lastId, latestPublishedId)
+                : lastId;
+            if (scanLastId < firstId)
+            {
+                return new DownloadResult(true, 0);
+            }
+
+            customFileManager.db.RemoveConfirmedMissingApiMapIdsAbove(latestPublishedId);
             var missingIds = await LoadMissingBeatmapIdCache(forceProbe && !customFileManager.DryRun);
             int futureMissingIdsRemoved = missingIds.RemoveWhere(id => id > latestPublishedId);
             bool missingCacheDirty = futureMissingIdsRemoved > 0 && !customFileManager.DryRun;
@@ -890,7 +912,7 @@ namespace SynthRiderzManager.Content
                 .GroupBy(map => map.id)
                 .ToDictionary(group => group.Key, group => group.ToList());
             await PrefetchMapMetadataAsync(
-                existingMapsById.Keys.Where(id => id >= firstId && id <= lastId),
+                existingMapsById.Keys.Where(id => id >= firstId && id <= scanLastId),
                 cancellationToken);
             int downloadedCount = 0;
             int plannedCount = 0;
@@ -911,7 +933,7 @@ namespace SynthRiderzManager.Content
             var downloadTasks = new Queue<Task<IdDownloadResult>>();
             ReportWalkStatus(firstId);
 
-            for (int id = firstId; id <= lastId; id++)
+            for (int id = firstId; id <= scanLastId; id++)
             {
                 if (!recheckRemoved &&
                     customFileManager.db.IsContentRemoved(ContentType.Map, id))
@@ -1032,7 +1054,7 @@ namespace SynthRiderzManager.Content
                     failedCount++;
                 }
             }
-            ReportWalkStatus(lastId, includeSummary: true);
+            ReportWalkStatus(scanLastId, includeSummary: true);
             CompleteProgressLog();
             return new DownloadResult(
                 failedCount == 0,
@@ -1041,11 +1063,11 @@ namespace SynthRiderzManager.Content
                 failedCount);
 
             bool ShouldReportWalkStatus(int id) =>
-                id == firstId || id == lastId || (id - firstId + 1) % 25 == 0;
+                id == firstId || id == scanLastId || (id - firstId + 1) % 25 == 0;
 
             void ReportWalkStatus(int id, bool includeSummary = false)
             {
-                LogProgress($"Probing beatmap ID {id} of {lastId}", 0);
+                LogProgress($"Probing beatmap ID {id} of {scanLastId}", 0);
                 if (includeSummary)
                 {
                     ReportWalkSummary();
@@ -1153,6 +1175,12 @@ namespace SynthRiderzManager.Content
 
             async Task CountResult(IdDownloadResult result)
             {
+                if (result.Status == IdDownloadStatus.Missing &&
+                    result.Id > latestPublishedId)
+                {
+                    return;
+                }
+
                 if (recheckRemoved &&
                     result.Id > 0 &&
                     result.Status != IdDownloadStatus.Missing)

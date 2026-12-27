@@ -77,10 +77,10 @@ namespace SynthRiderzManager.Tests
             string summary = Assert.Single(
                 _logger.DebugMessages,
                 message => message.Contains("Installed beatmap scan complete") &&
-                           message.Contains("1 already indexed"));
+                           message.Contains("1 indexed, 0 added"));
+            Assert.Contains("1 indexed", summary);
             Assert.Contains("0 added", summary);
-            Assert.Contains("1 shared-hash version", summary);
-            Assert.Contains("Indexed 1", summary);
+            Assert.Contains("1 shared-hash", summary);
         }
 
         [Fact]

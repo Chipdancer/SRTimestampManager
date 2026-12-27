@@ -664,15 +664,14 @@ namespace SynthRiderzManager.Core
                     }
                 }
                 string duplicateSummary = duplicateHashCount > 0
-                    ? $"{Pluralize.Count(duplicateHashCount, "shared-hash version")}, "
+                    ? $"{NumberFormatter.FormatCount(duplicateHashCount)} shared-hash, "
                     : "";
                 operation.Complete(
                     $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | " +
-                    $"{NumberFormatter.FormatCount(existingCount)} already indexed, " +
+                    $"{NumberFormatter.FormatCount(indexedCount)} indexed, " +
                     $"{NumberFormatter.FormatCount(addedCount)} added, " +
                     duplicateSummary +
-                    $"{NumberFormatter.FormatCount(skippedCount)} skipped | " +
-                    $"Indexed {indexedCount}");
+                    $"{NumberFormatter.FormatCount(skippedCount)} skipped");
             }
             catch (System.Exception e)
             {

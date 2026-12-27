@@ -501,6 +501,20 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public int RemoveConfirmedMissingApiMapIdsAbove(int maxId)
+        {
+            lock (_sync)
+            {
+                int removed = confirmedMissingApiMapIds.RemoveWhere(id => id > maxId);
+                if (removed > 0)
+                {
+                    MarkDirty();
+                }
+
+                return removed;
+            }
+        }
+
         public HashSet<int> GetConfirmedMissingApiMapIdsCopy()
         {
             lock (_sync)
@@ -938,7 +952,7 @@ namespace SynthRiderzManager.Core
 
         public async Task<bool> LoadExisting(bool logMessages = true)
         {
-            string cachePath = Path.GetFullPath(_path);
+            string cachePath = PathDisplay.Abbreviate(_path);
             using OperationReporter? operation = logMessages
                 ? new OperationReporter(_logger, $"Loading API cache from \"{cachePath}\"")
                 : null;

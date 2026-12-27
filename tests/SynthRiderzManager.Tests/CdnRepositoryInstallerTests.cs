@@ -1005,6 +1005,9 @@ namespace SynthRiderzManager.Tests
         {
             using var server = new TestHttpServer();
             server.Enqueue(200, """
+                {"data":[{"id":42,"published":true,"is_draft":false,"filename":"42-v2-song.synth","hash":"hash-42"}]}
+                """);
+            server.Enqueue(200, """
                 {"id":42,"published":true,"is_draft":false,"filename":"42-v2-song.synth","hash":"hash-42"}
                 """);
             var files = new CustomFileManager(_logger);
@@ -1025,6 +1028,9 @@ namespace SynthRiderzManager.Tests
         public async Task StatusProvider_ClassifiesA404AsRemoved()
         {
             using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"data":[{"id":44,"published":true,"is_draft":false,"filename":"44-v1-song.synth","hash":"hash-44"}]}
+                """);
             server.Enqueue(404, "missing");
             var files = new CustomFileManager(_logger);
             var downloadManager = new SynthriderzDownloadManager(

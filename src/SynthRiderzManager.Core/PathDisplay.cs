@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace SynthRiderzManager.Core
 {
@@ -8,6 +9,73 @@ namespace SynthRiderzManager.Core
     /// </summary>
     public static class PathDisplay
     {
+        public static string Abbreviate(string path, string? contentRoot = null)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return path;
+            }
+
+            string fullPath;
+            try
+            {
+                fullPath = Path.GetFullPath(path);
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+            {
+                return path;
+            }
+
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            string appDataLabel = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? "%APPDATA%"
+                : "~/.config";
+            if (TryReplacePrefix(fullPath, appData, appDataLabel, out string abbreviated) ||
+                TryReplacePrefix(
+                    fullPath,
+                    contentRoot ?? FileUtils.SynthCustomContentDir,
+                    "<Content Root>",
+                    out abbreviated))
+            {
+                return abbreviated;
+            }
+
+            return path;
+        }
+
+        private static bool TryReplacePrefix(
+            string fullPath,
+            string? root,
+            string label,
+            out string abbreviated)
+        {
+            abbreviated = "";
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                return false;
+            }
+
+            try
+            {
+                string fullRoot = Path.GetFullPath(root);
+                string relative = Path.GetRelativePath(fullRoot, fullPath);
+                if (relative == ".." ||
+                    relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                abbreviated = relative == "."
+                    ? label
+                    : label + Path.DirectorySeparatorChar + relative;
+                return true;
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+            {
+                return false;
+            }
+        }
+
         public static string Relative(string path, string? root = null)
         {
             string? effectiveRoot = string.IsNullOrWhiteSpace(root)

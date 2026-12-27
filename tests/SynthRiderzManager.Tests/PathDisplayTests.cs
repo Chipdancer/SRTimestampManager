@@ -18,6 +18,17 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void Abbreviate_ReplacesTheContentRoot()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "synth-root");
+            string path = Path.Combine(root, "SynthRiderzManager", "library.sqlite");
+
+            Assert.Equal(
+                Path.Combine("<Content Root>", "SynthRiderzManager", "library.sqlite"),
+                PathDisplay.Abbreviate(path, root));
+        }
+
+        [Fact]
         public void Relative_KeepsAPathOutsideTheRootAbsolute()
         {
             string root = Path.Combine(Path.GetTempPath(), "synth-root");

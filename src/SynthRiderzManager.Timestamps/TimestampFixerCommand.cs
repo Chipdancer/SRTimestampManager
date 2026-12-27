@@ -90,7 +90,7 @@ namespace SynthRiderzManager.Timestamps
             if (args.Length > 0)
             {
                 var synthDir = ContentRootResolver.Normalize(args[0]);
-                Debug.Log($"Content root: '{synthDir}'");
+                Debug.Log($"Content Root: '{synthDir}'");
                 if (!Directory.Exists(synthDir))
                 {
                     Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");

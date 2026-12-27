@@ -19,7 +19,7 @@ namespace SynthRiderzManager.Tests
         [InlineData("Summary complete", ConsoleOutput.SuccessColor)]
         [InlineData("Loading database", ConsoleOutput.InfoColor)]
         [InlineData("Scanning installed maps", ConsoleOutput.InfoColor)]
-        [InlineData("Content root: C:\\SynthRidersUC", ConsoleOutput.InfoColor)]
+        [InlineData("Content Root: C:\\SynthRidersUC", ConsoleOutput.InfoColor)]
         [InlineData("Beatmaps no longer available on the site: 484 (CustomSongs\\)", ConsoleOutput.WarningColor)]
         [InlineData("No cached mapper history.", ConsoleOutput.WarningColor)]
         [InlineData("Recheck of map 5 failed", ConsoleOutput.ErrorColor)]

@@ -102,8 +102,10 @@ namespace SynthRiderzManager.Content
             CancellationToken cancellationToken)
         {
             var statuses = new Dictionary<int, CdnContentStatus>();
+            int? latestPublishedId =
+                await _downloadManager.GetLatestPublishedBeatmapId(cancellationToken);
             Dictionary<int, bool?> availability =
-                await _downloadManager.GetMapAvailability(ids, cancellationToken);
+                await _downloadManager.GetMapAvailability(ids, cancellationToken, latestPublishedId);
             foreach (int id in ids)
             {
                 if (!availability.TryGetValue(id, out bool? available))
