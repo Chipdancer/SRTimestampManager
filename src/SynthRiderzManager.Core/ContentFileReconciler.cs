@@ -24,11 +24,14 @@ namespace SynthRiderzManager.Core
         int Updated,
         int Unmanaged,
         int Duplicates,
-        IReadOnlyList<ContentFileRename> Renames);
+        IReadOnlyList<ContentFileRename> Renames,
+        int Removed = 0);
 
     /// <summary>
     /// Matches managed content files by hash so a user rename keeps the existing record.
-    /// Files that do not match a record stay unmanaged; this never deletes or renames them.
+    /// Files that do not match a record stay unmanaged; files are never renamed. Exact
+    /// byte-identical stage duplicates with the same ID and platform are removed unless
+    /// this is a dry run.
     /// </summary>
     public static class ContentFileReconciler
     {
@@ -37,7 +40,8 @@ namespace SynthRiderzManager.Core
             ContentType contentType,
             string directory,
             ILogHandler logger,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool dryRun = false)
         {
             if (!Directory.Exists(directory))
             {
@@ -258,8 +262,11 @@ namespace SynthRiderzManager.Core
 
                     if (contentType == ContentType.Stage)
                     {
+                        string fileName = Path.GetFileName(fullPath);
                         ContentMetadataSnapshot? stageMatch =
-                            FindStageMetadata(database, Path.GetFileName(fullPath), hashes.sha256);
+                            FindStageMetadata(database, fileName, hashes.sha256);
+                        bool fromApiCache = stageMatch != null;
+                        stageMatch ??= CreateStageMetadataFromFileName(fileName, seenAtUtc);
                         if (stageMatch != null)
                         {
                             RecordRecoveredContentFile(
@@ -274,7 +281,9 @@ namespace SynthRiderzManager.Core
                             matched++;
                             logger.DebugLog(
                                 $"Recognized stage file {fullPath} as stage {stageMatch.SiteId} " +
-                                "from the API cache.");
+                                (fromApiCache
+                                    ? "from the API cache."
+                                    : "from its embedded stage ID."));
                             continue;
                         }
                     }
@@ -339,6 +348,14 @@ namespace SynthRiderzManager.Core
                 progressLogger?.CompleteProgressLog();
             }
 
+            int removed = contentType == ContentType.Stage && !dryRun
+                ? RemoveIdenticalStageDuplicates(
+                    database,
+                    fullDirectory,
+                    logger,
+                    cancellationToken)
+                : 0;
+
             return new ContentFileReconcileResult(
                 scanned,
                 matched,
@@ -346,8 +363,137 @@ namespace SynthRiderzManager.Core
                 updated,
                 unmanaged,
                 duplicates,
-                renames);
+                renames,
+                removed);
         }
+
+        private static int RemoveIdenticalStageDuplicates(
+            LocalDatabase database,
+            string directory,
+            ILogHandler logger,
+            CancellationToken cancellationToken)
+        {
+            List<string> paths;
+            try
+            {
+                paths = Directory
+                    .EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                    .Where(path => ContentFileExtensions.IsAllowed(
+                        ContentType.Stage,
+                        Path.GetFileName(path)))
+                    .ToList();
+            }
+            catch (Exception e)
+            {
+                logger.ErrorLog($"Failed to scan {directory} for duplicate stages: {e.Message}");
+                return 0;
+            }
+
+            int removed = 0;
+            foreach (var group in paths
+                         .Select(path => new
+                         {
+                             Path = path,
+                             Identity = ParseStageIdentity(Path.GetFileName(path)),
+                         })
+                         .Where(entry => entry.Identity.HasValue)
+                         .GroupBy(entry => entry.Identity!.Value))
+            {
+                List<string> ordered = group
+                    .Select(entry => entry.Path)
+                    .OrderBy(path => database.GetContentFileByPath(path) == null ? 1 : 0)
+                    .ThenBy(path => IsCanonicalStageFileName(
+                        Path.GetFileName(path),
+                        group.Key.Id) ? 0 : 1)
+                    .ThenBy(path => database.GetContentFileByPath(path)?.IsPrimary == true ? 0 : 1)
+                    .ThenBy(path => Path.GetFileName(path).Length)
+                    .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                string keepPath = ordered[0];
+                for (int i = 1; i < ordered.Count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string duplicatePath = ordered[i];
+                    if (!File.Exists(duplicatePath))
+                    {
+                        continue;
+                    }
+
+                    bool identical;
+                    try
+                    {
+                        identical = FileUtils.FilesAreIdentical(keepPath, duplicatePath);
+                    }
+                    catch (Exception e)
+                    {
+                        logger.ErrorLog(
+                            $"Failed to compare duplicate stages " +
+                            $"{Path.GetFileName(keepPath)} and " +
+                            $"{Path.GetFileName(duplicatePath)}: {e.Message}");
+                        continue;
+                    }
+                    if (!identical)
+                    {
+                        continue;
+                    }
+
+                    ContentFileRecord? duplicateRecord =
+                        database.GetContentFileByPath(duplicatePath);
+                    if (duplicateRecord?.IsPrimary == true)
+                    {
+                        ContentFileRecord? keepRecord =
+                            database.GetContentFileByPath(keepPath);
+                        if (keepRecord != null)
+                        {
+                            keepRecord.IsPrimary = true;
+                            database.RecordContentFile(keepRecord);
+                        }
+                    }
+
+                    try
+                    {
+                        File.Delete(duplicatePath);
+                    }
+                    catch (Exception e)
+                    {
+                        logger.ErrorLog(
+                            $"Failed to remove identical duplicate stage " +
+                            $"{Path.GetFileName(duplicatePath)}: {e.Message}");
+                        continue;
+                    }
+
+                    database.RemoveContentFileByPath(duplicatePath);
+                    removed++;
+                    logger.DebugLog(
+                        $"Removed identical duplicate stage file " +
+                        $"{Path.GetFileName(duplicatePath)}; kept " +
+                        $"{Path.GetFileName(keepPath)}.");
+                }
+            }
+
+            return removed;
+        }
+
+        private static (int Id, string Platform)? ParseStageIdentity(string fileName)
+        {
+            Match idMatch = Regex.Match(fileName, @"\(#(?<id>\d+)\)");
+            if (!idMatch.Success)
+            {
+                idMatch = Regex.Match(fileName, @"^(?<id>\d+)-");
+            }
+            if (!idMatch.Success ||
+                !int.TryParse(idMatch.Groups["id"].Value, out int id) ||
+                id <= 0)
+            {
+                return null;
+            }
+
+            StageFileParts parts = StageFileIdentity.Parse(fileName, 0);
+            return (id, parts.Platform);
+        }
+
+        private static bool IsCanonicalStageFileName(string fileName, int stageId) =>
+            fileName.StartsWith($"{stageId}-", StringComparison.OrdinalIgnoreCase);
 
         private static ContentMetadataSnapshot? FindStageMetadata(
             LocalDatabase database,
@@ -374,6 +520,10 @@ namespace SynthRiderzManager.Core
             }
 
             Match idMatch = Regex.Match(fileName, @"\(#(?<id>\d+)\)");
+            if (!idMatch.Success)
+            {
+                idMatch = Regex.Match(fileName, @"^(?<id>\d+)-");
+            }
             if (idMatch.Success &&
                 int.TryParse(idMatch.Groups["id"].Value, out int stageId))
             {
@@ -403,6 +553,90 @@ namespace SynthRiderzManager.Core
             }
 
             return null;
+        }
+
+        private static ContentMetadataSnapshot? CreateStageMetadataFromFileName(
+            string fileName,
+            DateTime fetchedAtUtc)
+        {
+            if (!TryParseEmbeddedStageIdentity(fileName, out int stageId, out string? name, out string? creator))
+            {
+                return null;
+            }
+
+            StageFileParts parts = StageFileIdentity.Parse(fileName, 0);
+            StageTemplateVersion template = StageFileIdentity.InferFromFile(
+                fileName,
+                uploadedAtUtc: null,
+                out string templateSource);
+            return new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, stageId),
+                ContentType = ContentType.Stage,
+                SiteId = stageId,
+                Name = name,
+                Username = creator,
+                StageVersion = parts.Version > 0 ? parts.Version : null,
+                StagePlatform = parts.Platform,
+                StageVariant = parts.Variant,
+                StageTemplateVersion = template,
+                StageTemplateSource = templateSource,
+                FetchedAtUtc = fetchedAtUtc,
+            };
+        }
+
+        private static bool TryParseEmbeddedStageIdentity(
+            string fileName,
+            out int stageId,
+            out string? name,
+            out string? creator)
+        {
+            stageId = 0;
+            name = null;
+            creator = null;
+            Match match = Regex.Match(fileName, @"\(#(?<id>\d+)\)");
+            if (!match.Success)
+            {
+                Match canonical = Regex.Match(fileName, @"^(?<id>\d+)-");
+                return canonical.Success &&
+                    int.TryParse(canonical.Groups["id"].Value, out stageId) &&
+                    stageId > 0;
+            }
+            if (!int.TryParse(match.Groups["id"].Value, out stageId) ||
+                stageId <= 0)
+            {
+                return false;
+            }
+
+            string before = fileName[..match.Index].Trim();
+            string after = fileName[(match.Index + match.Length)..].Trim();
+            Match creatorBefore = Regex.Match(
+                before,
+                @"^(?<name>.+?)\s+by\s+(?<creator>[^()]+)$",
+                RegexOptions.IgnoreCase);
+            if (creatorBefore.Success)
+            {
+                name = creatorBefore.Groups["name"].Value.Trim();
+                creator = creatorBefore.Groups["creator"].Value.Trim();
+            }
+            else
+            {
+                name = before.Length > 0 ? before : null;
+                Match creatorAfter = Regex.Match(
+                    after,
+                    @"^by\s+(?<creator>[^()]+)",
+                    RegexOptions.IgnoreCase);
+                if (creatorAfter.Success)
+                {
+                    creator = creatorAfter.Groups["creator"].Value.Trim();
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                name = Regex.Replace(name, @"\s+", " ").Trim();
+            }
+            return true;
         }
 
         private static bool CachedStageFilesContainHash(string? metadataJson, string sha256)

@@ -265,6 +265,109 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task ReconcileAsync_RecognizesRemovedStageByEmbeddedIdWithoutApiMetadata()
+        {
+            string path = Path.Combine(
+                _stages,
+                "Land of Colour (Pride) by OmniDreamer (#206) (Remastered Edition) (PC – Full).stage");
+            await File.WriteAllTextAsync(path, "removed stage payload");
+            var database = new LocalDatabase(_logger);
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Matched);
+            Assert.Equal(0, result.Unmanaged);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 206));
+            Assert.Equal(Path.GetFileName(path), record.NormalizedFilename);
+            Assert.Equal("PC", record.StagePlatform);
+            Assert.Equal(path, record.FilePath);
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_RemovesIdenticalStageDuplicateWithDifferentName()
+        {
+            string canonicalPath = Path.Combine(
+                _stages,
+                "240-Above-Sunset-Base-Quest-v2.stagedroid");
+            string legacyNamePath = Path.Combine(
+                _stages,
+                "Above Sunset (Base) by OmniDreamer (#240) (Remastered Edition).stagedroid");
+            await File.WriteAllTextAsync(canonicalPath, "quest stage payload");
+            await File.WriteAllTextAsync(legacyNamePath, "quest stage payload");
+            var database = new LocalDatabase(_logger);
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(0, result.Unmanaged);
+            Assert.Equal(1, result.Removed);
+            Assert.True(File.Exists(canonicalPath));
+            Assert.False(File.Exists(legacyNamePath));
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 240));
+            Assert.Equal(canonicalPath, record.FilePath);
+            Assert.True(record.IsPrimary);
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_DryRunDoesNotRemoveIdenticalStageDuplicates()
+        {
+            string canonicalPath = Path.Combine(
+                _stages,
+                "240-Above-Sunset-Base-Quest-v2.stagedroid");
+            string legacyNamePath = Path.Combine(
+                _stages,
+                "Above Sunset (Base) by OmniDreamer (#240) (Remastered Edition).stagedroid");
+            await File.WriteAllTextAsync(canonicalPath, "quest stage payload");
+            await File.WriteAllTextAsync(legacyNamePath, "quest stage payload");
+            var database = new LocalDatabase(_logger);
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger,
+                dryRun: true);
+
+            Assert.Equal(0, result.Removed);
+            Assert.True(File.Exists(canonicalPath));
+            Assert.True(File.Exists(legacyNamePath));
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_KeepsDifferentStageVersionsWithTheSameIdAndPlatform()
+        {
+            string firstPath = Path.Combine(
+                _stages,
+                "The Void Remastered by Jaysterr (#201) (Remastered Edition).stagedroid");
+            string secondPath = Path.Combine(
+                _stages,
+                "Void (by Wonderful) by OmniDreamer (#201) (Remastered Edition).stagedroid");
+            await File.WriteAllTextAsync(firstPath, "older quest stage payload");
+            await File.WriteAllTextAsync(secondPath, "newer quest stage payload");
+            var database = new LocalDatabase(_logger);
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(0, result.Removed);
+            Assert.True(File.Exists(firstPath));
+            Assert.True(File.Exists(secondPath));
+            Assert.Equal(2, database.GetContentFilesCopy(ContentType.Stage, 201).Count);
+        }
+
+        [Fact]
         public async Task ReconcileAsync_LeavesUnmatchedFilesUnmanaged()
         {
             string path = Path.Combine(_stages, "unmanaged.stage");

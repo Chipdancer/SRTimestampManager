@@ -725,6 +725,22 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Unreleased
+
+- Fixed `--legacy-stages` for current stage records. A current stage can contain both
+  current and legacy files; `--legacy-stages pc|quest|both` now adds the legacy files
+  instead of applying only to API items marked `legacy`.
+- Stage downloads now separate current and legacy files inside one stage record by version
+  and extension. This lets one run download PC and Quest, current and legacy variants
+  without one variant replacing another.
+- Dry-run and verbose output name the stage ID, name, creator, platform, template, file
+  version, and source filename. The target directory is no longer repeated on every line.
+- Reconciliation recognizes a stage from an embedded `(#id)` or a canonical `<id>-` name
+  even when the stage is removed or unpublished and has no API cache entry.
+- After reconciliation, exact byte-identical stage copies with the same stage ID and
+  platform are removed. Files with the same ID but different contents, versions, or
+  platforms are kept.
+
 ## Version 1.24.0
 
 - Removed the `Launch Synth Riders` completion line. The refresh reminder now appears only

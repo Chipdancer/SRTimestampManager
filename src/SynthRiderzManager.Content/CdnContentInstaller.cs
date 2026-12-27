@@ -189,14 +189,18 @@ namespace SynthRiderzManager.Content
                     options.ContentType,
                     targetDirectory,
                     _logger,
-                    cancellationToken);
+                    cancellationToken,
+                    options.DryRun);
             if (reconciliation.Renamed > 0 ||
                 reconciliation.Unmanaged > 0 ||
-                reconciliation.Duplicates > 0)
+                reconciliation.Duplicates > 0 ||
+                reconciliation.Removed > 0)
             {
                 _logger.DebugLog(
                     $"Content reconciliation: {reconciliation.Renamed} renamed, " +
-                    $"{reconciliation.Unmanaged} unmanaged, {reconciliation.Duplicates} duplicate.");
+                    $"{reconciliation.Unmanaged} unmanaged, " +
+                    $"{reconciliation.Duplicates} duplicate, " +
+                    $"{reconciliation.Removed} removed.");
             }
 
             ContentInstallPlan plan = await BuildPlanAsync(

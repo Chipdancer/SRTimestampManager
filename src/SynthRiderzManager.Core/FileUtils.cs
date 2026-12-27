@@ -800,6 +800,23 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public static bool FilesAreIdentical(string firstPath, string secondPath)
+        {
+            var firstInfo = new FileInfo(firstPath);
+            var secondInfo = new FileInfo(secondPath);
+            if (firstInfo.Length != secondInfo.Length)
+            {
+                return false;
+            }
+
+            using var sha256 = SHA256.Create();
+            using var firstStream = File.OpenRead(firstPath);
+            byte[] firstHash = sha256.ComputeHash(firstStream);
+            using var secondStream = File.OpenRead(secondPath);
+            byte[] secondHash = sha256.ComputeHash(secondStream);
+            return firstHash.SequenceEqual(secondHash);
+        }
+
         public static bool DeleteFile(string filePath, ILogHandler logger)
         {
             try

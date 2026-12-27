@@ -136,11 +136,14 @@ namespace SynthRiderzManager.Content
                             cancellationToken);
                     if (reconciliation.Renamed > 0 ||
                         reconciliation.Unmanaged > 0 ||
-                        reconciliation.Duplicates > 0)
+                        reconciliation.Duplicates > 0 ||
+                        reconciliation.Removed > 0)
                     {
                         _logger.DebugLog(
                             $"Content reconciliation: {reconciliation.Renamed} renamed, " +
-                            $"{reconciliation.Unmanaged} unmanaged, {reconciliation.Duplicates} duplicate.");
+                            $"{reconciliation.Unmanaged} unmanaged, " +
+                            $"{reconciliation.Duplicates} duplicate, " +
+                            $"{reconciliation.Removed} removed.");
                     }
                 }
             }
@@ -266,7 +269,8 @@ namespace SynthRiderzManager.Content
                         if (dryRun)
                         {
                             _logger.DebugLog(
-                                $"Dry run: would download {type} {item.id} to {targetDirectory}");
+                                $"Dry run: would download {DescribeTarget(target)} " +
+                                $"as {target.SourceFileName ?? "server filename"}.");
                             planned++;
                             continue;
                         }
@@ -349,30 +353,50 @@ namespace SynthRiderzManager.Content
                     ? new List<ContentDownloadTarget>()
                     : new List<ContentDownloadTarget>
                     {
-                        new(item, itemUri, null, null, false, 0),
+                        new(item, itemUri, null, null, false, 0, 0, null),
                     };
             }
 
-            StagePlatformSelection selection = stage.legacy
-                ? legacyStagePlatforms
-                : stagePlatforms;
-            if (stage.legacy &&
-                selection == StagePlatformSelection.None &&
-                StageVariantPolicy.DetectLayout(targetDirectory) != StageContentLayout.Modern)
+            var targets = new List<ContentDownloadTarget>();
+            if (stage.legacy)
             {
-                selection = stagePlatforms;
+                StagePlatformSelection selection = legacyStagePlatforms;
+                if (selection == StagePlatformSelection.None &&
+                    StageVariantPolicy.DetectLayout(targetDirectory) != StageContentLayout.Modern)
+                {
+                    selection = stagePlatforms;
+                }
+                AddStageTargets(targets, stage, selection, legacy: true);
+            }
+            else
+            {
+                AddStageTargets(targets, stage, stagePlatforms, legacy: false);
+                AddStageTargets(targets, stage, legacyStagePlatforms, legacy: true);
             }
 
-            var targets = new List<ContentDownloadTarget>();
+            return targets
+                .GroupBy(
+                    target => target.DownloadUri?.AbsoluteUri ??
+                        $"{target.StagePlatform}|{target.SourceFileName}",
+                    StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.First())
+                .ToList();
+        }
+
+        private void AddStageTargets(
+            List<ContentDownloadTarget> targets,
+            StageItem stage,
+            StagePlatformSelection selection,
+            bool legacy)
+        {
             if (selection.IncludesPc())
             {
-                AddStageTarget(targets, stage, "PC", stage.legacy);
+                AddStageTarget(targets, stage, "PC", legacy);
             }
             if (selection.IncludesQuest())
             {
-                AddStageTarget(targets, stage, "Quest", stage.legacy);
+                AddStageTarget(targets, stage, "Quest", legacy);
             }
-            return targets;
         }
 
         private void AddStageTarget(
@@ -390,29 +414,33 @@ namespace SynthRiderzManager.Content
                     targets.Add(new ContentDownloadTarget(
                         stage,
                         fileUri,
-                        selected.file?.filename_original ?? selected.file?.filename ?? selected.filename,
+                        BuildTargetSourceName(selected),
                         platform,
                         legacy,
-                        selected.file?.filesize ?? 0));
+                        selected.file?.filesize ?? 0,
+                        selected.version,
+                        selected.mode));
                     return;
                 }
-                _logger.ErrorLog($"No download URL for stage {stage.id} {platform} file.");
+                _logger.ErrorLog(
+                    $"No download URL for {DescribeStage(stage)} {platform} file.");
                 return;
             }
 
-            if (platform == "PC")
+            if (!legacy && platform == "PC")
             {
                 Uri? itemUri = GetDownloadUri(ContentType.Stage, stage);
                 if (itemUri != null)
                 {
-                    targets.Add(new ContentDownloadTarget(stage, itemUri, null, platform, legacy, 0));
+                    targets.Add(new ContentDownloadTarget(
+                        stage, itemUri, null, platform, false, 0, 0, null));
                     return;
                 }
             }
 
             _logger.DebugLog(
-                $"No {platform} stage file for stage {stage.id} " +
-                $"({(legacy ? "legacy" : "current")}).");
+                $"No {platform} {(legacy ? "legacy" : "current")} stage file for " +
+                $"{DescribeStage(stage)}.");
         }
 
         private static StageFileReference? SelectStageFile(
@@ -420,10 +448,22 @@ namespace SynthRiderzManager.Content
             string platform,
             bool legacy)
         {
-            List<StageFileReference> candidates = (stage.files ?? new List<StageFileReference>())
+            List<StageFileReference> all = (stage.files ?? new List<StageFileReference>())
                 .Where(file => file.file != null)
                 .Where(file => string.Equals(file.platform, platform, StringComparison.OrdinalIgnoreCase))
                 .ToList();
+            if (all.Count == 0)
+            {
+                return null;
+            }
+
+            List<StageFileReference> candidates = all
+                .Where(file => IsLegacyStageFile(stage, file) == legacy)
+                .ToList();
+            if (candidates.Count == 0 && !legacy)
+            {
+                candidates = all;
+            }
             if (candidates.Count == 0)
             {
                 return null;
@@ -442,18 +482,53 @@ namespace SynthRiderzManager.Content
                     GetStageFileExtension(file),
                     StringComparer.OrdinalIgnoreCase))
                 .ToList();
-            if (preferred.Count > 0)
-            {
-                return preferred
-                    .OrderByDescending(file => file.version)
-                    .ThenByDescending(file => ParseTimestamp(file.created_at))
-                    .First();
-            }
-
-            return candidates
+            return (preferred.Count > 0 ? preferred : candidates)
                 .OrderByDescending(file => file.version)
                 .ThenByDescending(file => ParseTimestamp(file.created_at))
                 .First();
+        }
+
+        private static bool IsLegacyStageFile(StageItem stage, StageFileReference file)
+        {
+            if (stage.legacy)
+            {
+                return true;
+            }
+
+            string extension = GetStageFileExtension(file);
+            if (extension is ".stagequest" or ".spinstage" or ".spinstagequest")
+            {
+                return true;
+            }
+            if (extension == ".stagedroid")
+            {
+                return false;
+            }
+
+            return file.version <= 1;
+        }
+
+        private static string? BuildTargetSourceName(StageFileReference file)
+        {
+            string? source = file.file?.filename_original ?? file.file?.filename ?? file.filename;
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                return source;
+            }
+
+            string extension = Path.GetExtension(source);
+            string stem = Path.GetFileNameWithoutExtension(source);
+            if (file.version > 0 && !HasVersionSuffix(stem, file.version))
+            {
+                stem += $"-v{file.version}";
+            }
+            if (string.Equals(file.mode, "spin", StringComparison.OrdinalIgnoreCase) &&
+                extension is not (".spinstage" or ".spinstagequest"))
+            {
+                stem += "-Spin-Mode";
+            }
+
+            return stem + extension;
         }
 
         private static string GetStageFileExtension(StageFileReference file)
@@ -469,6 +544,30 @@ namespace SynthRiderzManager.Content
             DateTimeOffset.TryParse(value, out DateTimeOffset parsed)
                 ? parsed.UtcDateTime
                 : DateTime.MinValue;
+
+        private static bool HasVersionSuffix(string stem, int version) =>
+            MapVersionHelper.GetFileVersion(stem) == version ||
+            stem.EndsWith($"v{version}", StringComparison.OrdinalIgnoreCase);
+
+        private static string DescribeStage(StageItem stage) =>
+            $"stage {stage.id} \"{stage.name ?? "?"}\" by " +
+            $"{stage.user?.username ?? "unknown creator"}";
+
+        private static string DescribeTarget(ContentDownloadTarget target)
+        {
+            if (target.Item is StageItem stage && target.StagePlatform != null)
+            {
+                string extension = Path.GetExtension(target.SourceFileName ?? "");
+                return $"{DescribeStage(stage)} " +
+                    $"[{target.StagePlatform} " +
+                    $"{(target.IsLegacyStage ? "legacy" : "current")} " +
+                    $"v{target.FileVersion}{extension}]";
+            }
+
+            return $"{target.Item.GetType().Name} {target.Item.id} " +
+                $"\"{target.Item.name ?? "?"}\" by " +
+                $"{target.Item.user?.username ?? "unknown creator"}";
+        }
 
         private Uri? GetStageFileUri(StageItem stage, StageFileReference file)
         {
@@ -533,12 +632,13 @@ namespace SynthRiderzManager.Content
                     return TargetDownloadOutcome.Failed;
                 }
 
+                bool apiLegacy = target.Item is StageItem stageItem && stageItem.legacy;
                 if (type == ContentType.Stage &&
                     !StageVariantPolicy.IsAllowed(
                         targetDirectory,
                         fileName,
-                        target.IsLegacyStage,
-                        allowLegacy: target.IsLegacyStage))
+                        apiLegacy,
+                        allowLegacy: target.IsLegacyStage || apiLegacy))
                 {
                     _logger.DebugLog(
                         $"Skipping legacy stage {item.id} ({fileName}) for the target layout.");
@@ -559,6 +659,8 @@ namespace SynthRiderzManager.Content
                     return TargetDownloadOutcome.Failed;
                 }
 
+                _logger.DebugLog(
+                    $"Downloaded {DescribeTarget(target)} to {Path.GetFileName(finalPath)}.");
                 TimestampState timestampState = TimestampSelector.FromContentItem(item, DateTime.UtcNow);
                 DateTime? selectedTimestamp = TimestampResolver.Resolve(
                     _database,
@@ -954,7 +1056,9 @@ namespace SynthRiderzManager.Content
             string? SourceFileName,
             string? StagePlatform,
             bool IsLegacyStage,
-            long FileSize);
+            long FileSize,
+            int FileVersion,
+            string? Mode);
 
         public static string GetTargetDirectory(ContentType type) => type switch
         {

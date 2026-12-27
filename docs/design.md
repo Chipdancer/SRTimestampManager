@@ -92,6 +92,7 @@ live in `docs/testing.md`.
 | D78 | Cancellation is cooperative and exits without an unhandled exception | Fixed |
 | D79 | Reconciliation adopts a known hash or cached stage identity, and verbose stage warnings name the stage identity | Fixed |
 | D80 | Stage downloads select current or legacy PC/Quest files from API metadata and reuse existing platform files | Fixed |
+| D81 | Stage reconciliation recognizes embedded IDs without API metadata and removes only byte-identical same-platform duplicates | Fixed |
 
 ## Implementation status
 
@@ -1195,8 +1196,12 @@ managed extensions. A file with no record is hashed only when no record exists a
 or the recorded length and modification time no longer match. A hash match moves the
 existing record to the new path while preserving `ContentKey`, `ContentId`, `FirstSeenAtUtc`,
 `IsPrimary`, and `Timestamp`. If the hash matches a record whose path still exists, the new
-file is a duplicate and stays unmanaged. Files with no hash match also stay unmanaged. The
-reconciler never deletes, renames, or creates records for user files.
+file is a duplicate record. Files with no hash match stay unmanaged, except that a stage
+file with an embedded `(#id)` or canonical `<id>-` name can be recorded from that identity
+alone when the API cache has no row. After the scan, stage files with the same ID and
+platform are compared byte for byte; exact duplicates are deleted and their records removed.
+Different contents, versions, platforms, and unmanaged files are never deleted. The
+reconciler does not rename files or rewrite `StagesCache.file_name`.
 
 Before a download, `ContentDownloadManager` checks the current `VoteIdentityId` first and
 reuses a matching existing file. If only an older primary record exists for the content key,
@@ -1983,11 +1988,13 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.24.0 is the current release. It removes the `Launch Synth Riders` completion
+Version 1.24.0 is the current release. It removed the `Launch Synth Riders` completion
 line, so the refresh reminder appears only when the game is already running. It also
 recognizes stage files from cached API metadata, selects current or legacy PC/Quest stage
 files, reuses existing platform files with matching API sizes, refreshes timestamps on
-reuse, and drops the per-item `Reusing existing` verbose line. Version 1.23.0
+reuse, and drops the per-item `Reusing existing` verbose line. Unreleased fixes cover
+legacy variants inside current stage records, stage and variant names in output, removed
+stages with embedded IDs, and exact same-platform duplicate removal. Version 1.23.0
 follows the modern or legacy stage layout, normalizes avatar and playlist filenames with
 first-download provenance, records the stage template version for v1 and v2 files, reports
 progress during content downloads, handles Ctrl+C with exit code 130, and prefers cached

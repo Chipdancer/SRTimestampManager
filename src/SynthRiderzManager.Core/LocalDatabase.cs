@@ -153,6 +153,29 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public bool RemoveContentFileByPath(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return false;
+            }
+
+            lock (_sync)
+            {
+                ContentFileRecord? existing = contentFiles.FirstOrDefault(file =>
+                    string.Equals(file.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    return false;
+                }
+
+                RemoveContentFileFromIndex(existing);
+                contentFiles.Remove(existing);
+                MarkDirty();
+                return true;
+            }
+        }
+
         public ContentFileRecord? GetPrimaryContentFile(ContentType type, int contentId)
         {
             string contentKey = DownloadPolicy.FormatContentKey(type, contentId);

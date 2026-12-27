@@ -624,6 +624,75 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_CurrentStageWithLegacyFilesDownloadsAllRequestedVariants()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"name":"Stage Nine","published":true,"user":{"id":1,"username":"Mapper"},
+                  "download_url":"/api/models/stages/9/download","files":[
+                  {"id":10,"platform":"pc","version":2,"file":{"id":100,"filename":"current.stage","extension":".stage"}},
+                  {"id":11,"platform":"quest","version":2,"file":{"id":101,"filename":"current.stagedroid","extension":".stagedroid"}},
+                  {"id":12,"platform":"pc","version":1,"file":{"id":102,"filename":"legacy.stage","extension":".stage"}},
+                  {"id":13,"platform":"quest","version":1,"file":{"id":103,"filename":"legacy.stagequest","extension":".stagequest"}}
+                ]}]
+                """);
+            server.Enqueue(200, "current pc payload");
+            server.Enqueue(200, "current quest payload");
+            server.Enqueue(200, "legacy pc payload");
+            server.Enqueue(200, "legacy quest payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                stagePlatforms: StagePlatformSelection.Both,
+                legacyStagePlatforms: StagePlatformSelection.Both);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            string[] files = Directory.GetFiles(FileUtils.CustomStagesPath);
+            Assert.True(
+                result.Downloaded == 4,
+                $"Downloaded={result.Downloaded}; files={string.Join(",", files)}; " +
+                string.Join(" | ", _logger.DebugMessages));
+            Assert.Equal(4, files.Length);
+            Assert.Contains(files, file => file.EndsWith("-PC-v2.stage", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(files, file => file.EndsWith("-Quest-v2.stagedroid", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(files, file => file.EndsWith("-PC-v1.stage", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(files, file => file.EndsWith("-Quest-v1.stagequest", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_DryRunReportsStageNameCreatorAndVariant()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"name":"Stage Nine","published":true,"user":{"id":1,"username":"Mapper"},
+                  "download_url":"/api/models/stages/9/download","files":[
+                  {"id":10,"platform":"pc","version":2,"file":{"id":100,"filename":"current.stage","extension":".stage"}}
+                ]}]
+                """);
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: true,
+                CancellationToken.None,
+                stagePlatforms: StagePlatformSelection.Pc);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Planned);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("stage 9", StringComparison.Ordinal) &&
+                    message.Contains("Stage Nine", StringComparison.Ordinal) &&
+                    message.Contains("Mapper", StringComparison.Ordinal) &&
+                    message.Contains("[PC current v2.stage]", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public async Task DownloadAsync_LegacyStagesDownloadsPcAndStagequest()
         {
             using var server = new TestHttpServer();
