@@ -84,6 +84,11 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public void SuppressCompletion()
+        {
+            _completed = true;
+        }
+
         public void Dispose()
         {
             Complete();

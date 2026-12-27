@@ -77,6 +77,26 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressLog_SegmentsPreserveLabelsAndSpacing()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog(
+                new[]
+                {
+                    new ProgressSegment("Installed: ", ConsoleOutput.InfoColor),
+                    new ProgressSegment("2 ", ConsoleOutput.BodyColor),
+                    new ProgressSegment("Filtered: ", ConsoleOutput.InfoColor),
+                    new ProgressSegment("1", ConsoleOutput.BodyColor),
+                },
+                1);
+            logger.CompleteProgressLog();
+
+            Assert.Contains(console.Rows, row => row.Contains("Installed: 2 Filtered: 1"));
+        }
+
+        [Fact]
         public void ProgressLog_SupportsThreeRows()
         {
             var console = new FakeConsole { WindowWidth = 120 };

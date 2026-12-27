@@ -44,6 +44,17 @@ namespace SynthRiderzManager.Core
     }
 
     /// <summary>
+    /// A progress row split into labelled and plain runs so headers can be coloured
+    /// without colouring their values.
+    /// </summary>
+    public readonly record struct ProgressSegment(string Text, ConsoleColor Color);
+
+    public interface IProgressSegmentLogHandler
+    {
+        public void ProgressLog(IReadOnlyList<ProgressSegment> segments, int line);
+    }
+
+    /// <summary>
     /// Writes one-line-per-item rows with alternating console shades. Implemented by the
     /// console logger so rows keep their alternation even while a progress block is active.
     /// </summary>
@@ -80,7 +91,7 @@ namespace SynthRiderzManager.Core
 #endif
 
     public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IInfoLogHandler,
-        IInfoRowLogHandler, IProgressLogHandler, IRowLogHandler
+        IInfoRowLogHandler, IProgressLogHandler, IProgressSegmentLogHandler, IRowLogHandler
     {
         private static readonly object ConsoleLock = new();
 
@@ -253,14 +264,7 @@ namespace SynthRiderzManager.Core
                     return;
                 }
 
-                if (_progressStartRow < 0)
-                {
-                    for (int i = 0; i < _progressLines.Length; i++)
-                    {
-                        _console.WriteLine();
-                    }
-                    _progressStartRow = Math.Max(0, _console.CursorTop - _progressLines.Length);
-                }
+                EnsureProgressBlockStarted();
 
                 int lineWidth = GetProgressLineWidth();
                 string displayMessage = FitProgressLine(message, lineWidth);
@@ -268,6 +272,51 @@ namespace SynthRiderzManager.Core
                 _console.SetCursorPosition(0, _progressStartRow + line);
                 _console.Write(PadProgressLine(displayMessage, lineWidth), color);
                 _progressLines[line] = displayMessage;
+                _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
+            }
+#endif
+        }
+
+        public void ProgressLog(IReadOnlyList<ProgressSegment> segments, int line)
+        {
+#if UNITY_2021_3_OR_NEWER
+            Debug.Log(string.Concat(segments.Select(segment => segment.Text)));
+#else
+            if (line < 0 || line >= _progressLines.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(line));
+            }
+
+            string plain = string.Concat(segments.Select(segment => segment.Text));
+            lock (ConsoleLock)
+            {
+                if (_console.IsOutputRedirected)
+                {
+                    _progressLines[line] = plain;
+                    return;
+                }
+
+                EnsureProgressBlockStarted();
+                int lineWidth = GetProgressLineWidth();
+                _console.SetCursorPosition(0, _progressStartRow + line);
+                int remaining = lineWidth;
+                foreach (ProgressSegment segment in segments)
+                {
+                    if (remaining <= 0)
+                    {
+                        break;
+                    }
+
+                    string text = TakeStart(segment.Text, remaining);
+                    _console.Write(text, segment.Color);
+                    remaining -= GetDisplayWidth(text);
+                }
+                if (remaining > 0)
+                {
+                    _console.Write(new string(' ', remaining), ConsoleOutput.ProgressDetailColor);
+                }
+
+                _progressLines[line] = FitProgressLine(plain, lineWidth);
                 _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
             }
 #endif
@@ -531,6 +580,20 @@ namespace SynthRiderzManager.Core
                 text.StartsWith("Removed:", StringComparison.OrdinalIgnoreCase)
                 ? ConsoleOutput.InfoColor
                 : ConsoleOutput.ProgressDetailColor;
+        }
+
+        private void EnsureProgressBlockStarted()
+        {
+            if (_progressStartRow >= 0)
+            {
+                return;
+            }
+
+            for (int i = 0; i < _progressLines.Length; i++)
+            {
+                _console.WriteLine();
+            }
+            _progressStartRow = Math.Max(0, _console.CursorTop - _progressLines.Length);
         }
 
         private int GetProgressHeight()

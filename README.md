@@ -733,6 +733,22 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.8
+
+- Walk-summary headers are coloured while their values stay in the normal body colour,
+  and every label has a space after the colon:
+  `Installed: 2252 Filtered: 137 Published: 0 Unpublished: 0 new / 709 existing Draft: 0 Other: 0`
+  and `Removed: 0 new / 96 existing Missing: 2856 total (0 new / 2856 cached) Errors: 0`.
+- `Installed` is shown first, followed by `Filtered`.
+- Database cleanup reports its outcome in the operation line:
+  `Removing database entries that aren't on the local file system... None removed (0.0s)`
+  or `... 3 removed (0.0s)`. A suppressed post-walk cleanup no longer emits
+  `... done (0.0s)`.
+- The beatmap walk reports its counters once at completion. Verbose output names each
+  newly confirmed missing beatmap ID, and availability checks skip IDs already cached
+  as confirmed missing. Cached and newly checked IDs are counted separately, and
+  verbose output lists the confirmed-missing IDs.
+
 ## Version 1.25.7
 
 - The installed beatmap scan now reports one summary line:

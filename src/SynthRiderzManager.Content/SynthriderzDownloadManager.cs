@@ -99,15 +99,52 @@ namespace SynthRiderzManager.Content
         {
             int[] ids = mapIds.Where(id => id > 0).Distinct().ToArray();
             var availability = new Dictionary<int, bool?>();
-            int completed = 0;
             if (ids.Length == 0)
             {
                 return availability;
             }
 
+            int[] cachedMissingIds = ids
+                .Where(customFileManager.db.IsApiMapConfirmedMissing)
+                .ToArray();
+            int[] idsToCheck = ids
+                .Where(id => !customFileManager.db.IsApiMapConfirmedMissing(id))
+                .ToArray();
+            foreach (int cachedId in cachedMissingIds)
+            {
+                availability[cachedId] = false;
+            }
+
+            void ReportMissingIds()
+            {
+                int[] missing = availability
+                    .Where(entry => entry.Value == false)
+                    .Select(entry => entry.Key)
+                    .OrderBy(id => id)
+                    .ToArray();
+                if (missing.Length > 0)
+                {
+                    logger.DebugLog(
+                        $"Confirmed missing map IDs: {string.Join(", ", missing)}");
+                }
+            }
+
+            if (idsToCheck.Length == 0)
+            {
+                logger.DebugLog(
+                    $"Availability cache: all {Pluralize.Count(ids.Length, "map ID")} " +
+                    "already confirmed missing; skipped network check.");
+                ReportMissingIds();
+                return availability;
+            }
+
+            int completed = 0;
             void ReportAvailabilityProgress()
             {
-                LogProgress($"Checking SynthRiderz availability: {completed}/{ids.Length} {Pluralize.Word(ids.Length, "map ID", "map IDs")}", 0);
+                LogProgress(
+                    $"Checking SynthRiderz availability: {completed}/{idsToCheck.Length} " +
+                    $"{Pluralize.Word(idsToCheck.Length, "map ID", "map IDs")}",
+                    0);
                 LogProgress(
                     $"Confirmed missing: {availability.Count(entry => entry.Value == false)}",
                     1);
@@ -116,9 +153,9 @@ namespace SynthRiderzManager.Content
             ReportAvailabilityProgress();
             try
             {
-                for (int offset = 0; offset < ids.Length; offset += PARALLEL_DOWNLOAD_LIMIT)
+                for (int offset = 0; offset < idsToCheck.Length; offset += PARALLEL_DOWNLOAD_LIMIT)
                 {
-                    var batch = ids.Skip(offset).Take(PARALLEL_DOWNLOAD_LIMIT);
+                    var batch = idsToCheck.Skip(offset).Take(PARALLEL_DOWNLOAD_LIMIT);
                     var results = await Task.WhenAll(batch.Select(async id =>
                         (Id: id, Lookup: await LookupMapAvailability(id, cancellationToken))));
                     foreach (var result in results)
@@ -132,13 +169,19 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
+                int newlyMissing = idsToCheck.Count(id =>
+                    availability.TryGetValue(id, out bool? available) && available == false);
+                string cachedSuffix = cachedMissingIds.Length > 0
+                    ? $"; {Pluralize.Count(cachedMissingIds.Length, "cached missing ID")}"
+                    : "";
                 LogProgress(
-                    $"Checked SynthRiderz availability for {ids.Length} " +
-                    $"{Pluralize.Word(ids.Length, "map ID", "map IDs")}; " +
-                    $"{availability.Count(entry => entry.Value == false)} confirmed missing.",
+                    $"Checked SynthRiderz availability for {idsToCheck.Length} " +
+                    $"{Pluralize.Word(idsToCheck.Length, "map ID", "map IDs")}; " +
+                    $"{newlyMissing} confirmed missing{cachedSuffix}.",
                     0);
                 LogProgress("", 1);
                 CompleteProgressLog();
+                ReportMissingIds();
             }
 
             return availability;
@@ -256,14 +299,15 @@ namespace SynthRiderzManager.Content
             int id,
             CancellationToken cancellationToken)
         {
+            if (_unavailableBeatmapIds.ContainsKey(id) ||
+                customFileManager.db.IsApiMapConfirmedMissing(id))
+            {
+                return (null, false);
+            }
+
             if (_mapsByIdCache.TryGetValue(id, out var cachedMap))
             {
                 return (cachedMap, true);
-            }
-
-            if (_unavailableBeatmapIds.ContainsKey(id))
-            {
-                return (null, false);
             }
 
             ContentItemResult<MapItem> result = await ContentApiSource.GetItemAsync<MapItem>(
@@ -991,7 +1035,7 @@ namespace SynthRiderzManager.Content
                     failedCount++;
                 }
             }
-            ReportWalkStatus(lastId);
+            ReportWalkStatus(lastId, includeSummary: true);
             CompleteProgressLog();
             return new DownloadResult(
                 failedCount == 0,
@@ -1002,28 +1046,63 @@ namespace SynthRiderzManager.Content
             bool ShouldReportWalkStatus(int id) =>
                 id == firstId || id == lastId || (id - firstId + 1) % 25 == 0;
 
-            void ReportWalkStatus(int id)
+            void ReportWalkStatus(int id, bool includeSummary = false)
             {
                 LogProgress($"Probing beatmap ID {id} of {lastId}", 0);
-                ReportWalkSummary();
+                if (includeSummary)
+                {
+                    ReportWalkSummary();
+                }
             }
 
             void ReportWalkSummary()
             {
                 LogProgress(
-                    $"Published:{publishedCount} Unpublished:{unpublishedCount} new / {existingUnpublishedCount} existing " +
-                    $"Draft:{draftCount} Other:{unclassifiedCount} Installed:{skippedCount} Filtered:{filteredCount}",
+                    new[]
+                    {
+                        Header("Installed: "),
+                        Value($"{skippedCount} "),
+                        Header("Filtered: "),
+                        Value($"{filteredCount} "),
+                        Header("Published: "),
+                        Value($"{publishedCount} "),
+                        Header("Unpublished: "),
+                        Value($"{unpublishedCount} new / {existingUnpublishedCount} existing "),
+                        Header("Draft: "),
+                        Value($"{draftCount} "),
+                        Header("Other: "),
+                        Value($"{unclassifiedCount}"),
+                    },
                     1);
                 LogProgress(
-                    $"Removed:{newlyRemovedCount} new / {removedCount} existing " +
-                    $"Missing:{missingCount} total ({newlyConfirmedMissingCount} new / {cachedMissingCount} cached) " +
-                    $"{(customFileManager.DryRun ? "Planned:" + plannedCount + " " : "")}Errors:{failedCount}",
+                    new[]
+                    {
+                        Header("Removed: "),
+                        Value($"{newlyRemovedCount} new / {removedCount} existing "),
+                        Header("Missing: "),
+                        Value($"{missingCount} total " +
+                              $"({newlyConfirmedMissingCount} new / {cachedMissingCount} cached) "),
+                        customFileManager.DryRun
+                            ? Header("Planned: ")
+                            : Value(""),
+                        customFileManager.DryRun
+                            ? Value($"{plannedCount} ")
+                            : Value(""),
+                        Header("Errors: "),
+                        Value($"{failedCount}"),
+                    },
                     2);
             }
 
             async Task MarkMissingAsync(int id, IReadOnlyCollection<MapMetadata> installedMaps)
             {
                 missingCount++;
+                bool alreadyCached = missingIds.Contains(id);
+                if (alreadyCached)
+                {
+                    cachedMissingCount++;
+                }
+                logger.DebugLog($"Confirmed missing beatmap ID {id}.");
                 if (!customFileManager.DryRun)
                 {
                     customFileManager.db.SetApiMapAvailability(id, isAvailable: false);
@@ -1063,7 +1142,7 @@ namespace SynthRiderzManager.Content
                         DateTime.UtcNow);
                     newlyRemovedCount++;
                 }
-                if (id <= latestPublishedId && missingIds.Add(id))
+                if (id <= latestPublishedId && !alreadyCached && missingIds.Add(id))
                 {
                     missingCacheDirty = true;
                     newlyConfirmedMissingCount++;
@@ -1125,11 +1204,15 @@ namespace SynthRiderzManager.Content
                         unclassifiedCount++;
                     }
 
-                    ReportWalkSummary();
                 }
                 else if (result.Status == IdDownloadStatus.Missing)
                 {
                     missingCount++;
+                    bool alreadyCached = missingIds.Contains(result.Id);
+                    if (alreadyCached)
+                    {
+                        cachedMissingCount++;
+                    }
                     if (!customFileManager.DryRun &&
                         result.Id > 0 &&
                         (existingMapsById.ContainsKey(result.Id) ||
@@ -1144,8 +1227,10 @@ namespace SynthRiderzManager.Content
                     if (!customFileManager.DryRun &&
                         result.Id > 0 &&
                         result.Id <= latestPublishedId &&
+                        !alreadyCached &&
                         missingIds.Add(result.Id))
                     {
+                        logger.DebugLog($"Confirmed missing beatmap ID {result.Id}.");
                         missingCacheDirty = true;
                         newlyConfirmedMissingCount++;
                         if (newlyConfirmedMissingCount % 100 == 0)
@@ -3266,6 +3351,24 @@ namespace SynthRiderzManager.Content
                 logger.DebugLog(message);
             }
         }
+
+        private void LogProgress(IReadOnlyList<ProgressSegment> segments, int line)
+        {
+            if (logger is IProgressSegmentLogHandler segmentLogger)
+            {
+                segmentLogger.ProgressLog(segments, line);
+            }
+            else
+            {
+                LogProgress(string.Concat(segments.Select(segment => segment.Text)), line);
+            }
+        }
+
+        private static ProgressSegment Header(string text) =>
+            new(text, ConsoleOutput.InfoColor);
+
+        private static ProgressSegment Value(string text) =>
+            new(text, ConsoleOutput.BodyColor);
 
         private void CompleteProgressLog()
         {

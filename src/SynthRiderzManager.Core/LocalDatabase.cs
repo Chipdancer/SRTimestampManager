@@ -1172,9 +1172,9 @@ namespace SynthRiderzManager.Core
         /// Remove maps that aren't in the list of hashes
         public int RemoveMissingHashes(HashSet<string> savedHashes, bool reportEmpty = true)
         {
-            using var operation = new OperationReporter(
-                logger,
-                "Removing database entries that aren't on the local file system");
+            const string title =
+                "Removing database entries that aren't on the local file system";
+            using var operation = new OperationReporter(logger, title);
             int removed = 0;
             lock (_sync)
             {
@@ -1197,14 +1197,14 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            if (removed > 0 || reportEmpty)
+            if (removed == 0 && !reportEmpty)
             {
-                string elapsed = NumberFormatter.FormatDuration(operation.Elapsed);
-                operation.Complete(
-                    $"Removed {Pluralize.Count(removed, "database entry", "database entries")} " +
-                    $"in {elapsed}s.",
-                    includeElapsed: false);
+                operation.SuppressCompletion();
+                return removed;
             }
+
+            string outcome = removed == 0 ? "None removed" : $"{removed} removed";
+            operation.Complete($"{title}... {outcome}", includeElapsed: false);
             return removed;
         }
 

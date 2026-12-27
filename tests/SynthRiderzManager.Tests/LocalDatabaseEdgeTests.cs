@@ -79,7 +79,8 @@ namespace SynthRiderzManager.Tests
                 message => message.Contains("Removing database entry for missing file:"));
             Assert.Contains(
                 _logger.DebugMessages,
-                message => message.Contains("Removed 1 database entry in"));
+                message => message.Contains(
+                    "Removing database entries that aren't on the local file system... 1 removed"));
             Assert.NotNull(database.GetFromHash("keep"));
             Assert.Null(database.GetFromHash("drop"));
             Assert.Equal(1, database.GetNumberOfMaps());
@@ -98,7 +99,7 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, removed);
             Assert.DoesNotContain(
                 _logger.DebugMessages,
-                message => message.Contains("Removed 0 database entries"));
+                message => message.Contains("Removing database entries"));
         }
 
         [Fact]

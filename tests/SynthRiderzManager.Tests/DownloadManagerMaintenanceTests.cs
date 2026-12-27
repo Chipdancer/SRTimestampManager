@@ -851,6 +851,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task GetMapAvailability_SkipsCachedMissingIds()
+        {
+            var manager = CreateManager();
+            manager.customFileManager.db.SetApiMapAvailability(42, false);
+
+            var availability = await manager.GetMapAvailability(new[] { 42 });
+
+            Assert.False(availability[42]);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Confirmed missing map IDs: 42"));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("already confirmed missing"));
+        }
+
+        [Fact]
         public async Task DownloadBeatmapsByIdWalk_TombstonesAConfirmedRemoval()
         {
             using var server = new TestHttpServer();
@@ -876,7 +893,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.True(second.Success);
             Assert.Equal(1, server.RequestCount);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("Removed:1"));
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("Removed: 1"));
         }
 
         private SynthriderzDownloadManager CreateManager(
