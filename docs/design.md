@@ -1988,13 +1988,13 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.24.0 is the current release. It removed the `Launch Synth Riders` completion
-line, so the refresh reminder appears only when the game is already running. It also
-recognizes stage files from cached API metadata, selects current or legacy PC/Quest stage
-files, reuses existing platform files with matching API sizes, refreshes timestamps on
-reuse, and drops the per-item `Reusing existing` verbose line. Unreleased fixes cover
-legacy variants inside current stage records, stage and variant names in output, removed
-stages with embedded IDs, and exact same-platform duplicate removal. Version 1.23.0
+Version 1.24.1 is the current release. It fixes legacy variants inside current stage
+records, names the stage and file variant in dry-run and verbose output, recognizes removed
+stages from embedded IDs, and removes exact same-platform duplicate stage files. Version
+1.24.0 removed the `Launch Synth Riders` completion line, recognized stage files from
+cached API metadata, selected current or legacy PC/Quest stage files, reused existing
+platform files with matching API sizes, refreshed timestamps on reuse, and dropped the
+per-item `Reusing existing` verbose line. Version 1.23.0
 follows the modern or legacy stage layout, normalizes avatar and playlist filenames with
 first-download provenance, records the stage template version for v1 and v2 files, reports
 progress during content downloads, handles Ctrl+C with exit code 130, and prefers cached

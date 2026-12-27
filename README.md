@@ -725,7 +725,7 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
-## Unreleased
+## Version 1.24.1
 
 - Fixed `--legacy-stages` for current stage records. A current stage can contain both
   current and legacy files; `--legacy-stages pc|quest|both` now adds the legacy files
