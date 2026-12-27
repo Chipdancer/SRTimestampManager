@@ -733,6 +733,15 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.5
+
+- Metadata prefetch now reuses cached API map metadata. A later run preloads known
+  installed maps and fetches only IDs missing from the cache. Confirmed-missing IDs are
+  persisted and skipped on later runs. Verbose output lists preloaded cache IDs and
+  splits no-metadata results into confirmed missing and lookup errors.
+- `srm download --help` explains the `Cached map metadata` row and why confirmed-missing
+  IDs are not fetched again.
+
 ## Version 1.25.4
 
 - Stage filenames now put the release version in parentheses:
@@ -743,8 +752,6 @@ srm fix --archive-drafts
   `OperationReporter` defers the start row until the operation reports progress or a
   detail row, so `Removing database entries...` is not left above
   `Removed 0 database entries in 0.0s.`
-- Verbose metadata prefetch output now lists preloaded cache IDs when the cache already
-  had entries before the scan. This identifies the value shown as `1 preloaded`.
 
 ## Version 1.25.3
 

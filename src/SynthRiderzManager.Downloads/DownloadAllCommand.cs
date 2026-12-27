@@ -822,6 +822,9 @@ public class DownloadAllCommand
         WriteHelpLine("  Missing: IDs the API no longer serves. The total includes new and cached IDs.");
         WriteHelpLine("           'new' were first seen this run; 'cached' came from the missing-ID cache.");
         WriteHelpLine("  Errors: failed requests or downloads.");
+        WriteHelpLine("  Cached map metadata: entries available after prefetch. 'preloaded' came from");
+        WriteHelpLine("           the API cache; 'new' were fetched this run. Confirmed-missing IDs");
+        WriteHelpLine("           are cached and skipped on later runs.");
         Console.WriteLine();
 
         ConsoleOutput.WriteHelpSection("Policy");

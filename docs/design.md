@@ -1991,8 +1991,9 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.4 is the current release. Stage filenames put the release version in
-parentheses after the title, and quick operations report only their completion line.
+Version 1.25.5 is the current release. Metadata prefetch reuses cached API map metadata
+and persists confirmed-missing IDs. Version 1.25.4 puts stage release versions in
+parentheses after the title and reports only the completion line for quick operations.
 Version 1.25.3 buffers redirected progress output and writes it once at completion, uses
 consistent walk summary labels, ends availability and prefetch with one status line, and
 keeps expected backup copies quiet. Version 1.25.2 uses the progress reporter for database

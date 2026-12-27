@@ -118,6 +118,53 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task DownloadBeatmapsByIdWalk_ReusesCachedMapMetadata()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            string songsDirectory = Path.Combine(synthRoot, "CustomSongs");
+            Directory.CreateDirectory(songsDirectory);
+            string mapPath = Path.Combine(songsDirectory, "42-cached.synth");
+            File.WriteAllBytes(mapPath, CreatePayload(42, "hash-42"));
+            var map = new MapItem
+            {
+                id = 42,
+                hash = "hash-42",
+                filename = "42-cached.synth",
+                title = "Cached",
+                published = true,
+            };
+
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                using var server = new TestHttpServer();
+                var manager = new CustomFileManager(_logger);
+                manager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath), _logger);
+                manager.db.RecordContentMetadata(
+                    ContentMetadataSnapshot.FromContentItem(map, ContentType.Map, DateTime.UtcNow));
+                var downloadManager = new TestDownloadManager(
+                    _logger,
+                    manager,
+                    server.BaseUrl + "download",
+                    server.BaseUrl + "beatmaps");
+
+                DownloadResult result = await downloadManager.DownloadBeatmapsByIdWalk(
+                    42,
+                    42,
+                    42,
+                    CancellationToken.None);
+
+                Assert.True(result.Success);
+                Assert.Equal(0, server.RequestCount);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
         public async Task DownloadSongsSinceTime_ReportsFailedDownloads()
         {
             string synthRoot = Path.Combine(_directory, "SynthRidersUC");

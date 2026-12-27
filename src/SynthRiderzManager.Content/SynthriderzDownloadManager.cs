@@ -158,11 +158,23 @@ namespace SynthRiderzManager.Content
 
         private async Task PrefetchMapMetadataAsync(IEnumerable<int> ids, CancellationToken cancellationToken)
         {
-            int cacheCountBefore = _mapsByIdCache.Count;
             List<int> requestedIds = ids
                 .Where(id => id > 0)
                 .Distinct()
                 .ToList();
+            var requested = requestedIds.ToHashSet();
+            foreach (MapItem cached in customFileManager.GetCachedApiMapMetadataFromCache()
+                         .Where(map => requested.Contains(map.id)))
+            {
+                _mapsByIdCache.TryAdd(cached.id, cached);
+            }
+            foreach (int missingId in customFileManager.db.GetConfirmedMissingApiMapIdsCopy())
+            {
+                _unavailableBeatmapIds.TryAdd(missingId, 0);
+            }
+
+            int cacheCountBefore = _mapsByIdCache.Count;
+            int unavailableBefore = _unavailableBeatmapIds.Count;
             var pending = requestedIds
                 .Where(id => !_mapsByIdCache.ContainsKey(id) && !_unavailableBeatmapIds.ContainsKey(id))
                 .ToList();
@@ -216,10 +228,13 @@ namespace SynthRiderzManager.Content
                 CompleteProgressLog();
                 int newlyCached = NewlyCached();
                 int withoutMetadata = Math.Max(0, completed - newlyCached);
+                int newlyUnavailable = Math.Max(0, _unavailableBeatmapIds.Count - unavailableBefore);
+                int lookupErrors = Math.Max(0, withoutMetadata - newlyUnavailable);
                 logger.DebugLog(
                     $"Metadata cache: {cacheCountBefore} preloaded + {newlyCached} newly cached " +
                     $"= {_mapsByIdCache.Count} total; {completed}/{pending.Count} IDs attempted, " +
-                    $"{withoutMetadata} returned no map metadata.");
+                    $"{withoutMetadata} returned no map metadata " +
+                    $"({newlyUnavailable} confirmed missing, {lookupErrors} lookup errors).");
                 if (cacheCountBefore > 0)
                 {
                     int[] preloadedIds = requestedIds
@@ -260,6 +275,7 @@ namespace SynthRiderzManager.Content
             if (result.NotFound)
             {
                 _unavailableBeatmapIds.TryAdd(id, 0);
+                customFileManager.db.SetApiMapAvailability(id, false);
                 return (null, false);
             }
             if (!result.Success || result.Item == null || result.Item.id != id)
