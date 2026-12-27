@@ -861,7 +861,8 @@ namespace SynthRiderzManager.Tests
             Assert.False(availability[42]);
             Assert.Contains(
                 _logger.DebugMessages,
-                message => message.Contains("Confirmed missing map IDs: 42"));
+                message => message.Contains("Confirmed missing beatmap ID 42") &&
+                           message.Contains("local=none"));
             Assert.Contains(
                 _logger.DebugMessages,
                 message => message.Contains("already confirmed missing"));

@@ -526,6 +526,8 @@ namespace SynthRiderzManager.Core
             int skippedCount = 0;
             int totalFiles = 0;
             int scannedCount = 0;
+            int indexedCount = 0;
+            int duplicateHashCount = 0;
             bool scanCancelled = false;
 
             // Make sure local db state is up to date
@@ -562,7 +564,7 @@ namespace SynthRiderzManager.Core
                     }
 
                     operation.Progress(
-                        $"Scanning installed beatmaps... {scannedCount}/{totalFiles} | Indexed {count}",
+                        $"Scanning installed beatmaps... {scannedCount}/{totalFiles} | Indexed {indexedCount}",
                         1);
                     progressTimer.Restart();
                 }
@@ -590,6 +592,7 @@ namespace SynthRiderzManager.Core
                         }
                         localHashes.Add(dbMetadata.hash);
                         existingCount++;
+                        indexedCount++;
                     }
                     else
                     {
@@ -609,11 +612,34 @@ namespace SynthRiderzManager.Core
                         localHashes.Add(metadata.hash);
                         if (db.TryAddMap(metadata, logger))
                         {
-                            addedCount++;
+                            if (db.GetFromPath(filePath) != null)
+                            {
+                                addedCount++;
+                                indexedCount++;
+                                if (_logVerbose)
+                                {
+                                    logger.DebugLog(
+                                        $"Added local map {Path.GetFileName(filePath)} " +
+                                        $"(ID {metadata.id}, hash '{metadata.hash}').");
+                                }
+                            }
+                            else
+                            {
+                                MapMetadata? existing = db.GetFromHash(metadata.hash);
+                                duplicateHashCount++;
+                                if (_logVerbose)
+                                {
+                                    logger.DebugLog(
+                                        $"Skipping duplicate hash for beatmap ID {metadata.id}: " +
+                                        $"'{Path.GetFileName(filePath)}' shares hash '{metadata.hash}' " +
+                                        $"with '{Path.GetFileName(existing?.FilePath ?? "unknown")}'.");
+                                }
+                            }
                         }
                         else
                         {
                             existingCount++;
+                            indexedCount++;
                         }
                     }
 
@@ -637,12 +663,16 @@ namespace SynthRiderzManager.Core
                         await db.Save();
                     }
                 }
+                string duplicateSummary = duplicateHashCount > 0
+                    ? $"{Pluralize.Count(duplicateHashCount, "shared-hash version")}, "
+                    : "";
                 operation.Complete(
                     $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | " +
                     $"{NumberFormatter.FormatCount(existingCount)} already indexed, " +
                     $"{NumberFormatter.FormatCount(addedCount)} added, " +
+                    duplicateSummary +
                     $"{NumberFormatter.FormatCount(skippedCount)} skipped | " +
-                    $"Indexed {count}");
+                    $"Indexed {indexedCount}");
             }
             catch (System.Exception e)
             {
@@ -655,7 +685,7 @@ namespace SynthRiderzManager.Core
                 if (scanCancelled)
                 {
                     logger.DebugLog(
-                        $"Installed beatmap scan cancelled: {scannedCount}/{totalFiles} files | Indexed {count}");
+                        $"Installed beatmap scan cancelled: {scannedCount}/{totalFiles} files | Indexed {indexedCount}");
                 }
 
                 int replacements = db.ArchivedToActiveReplacements - replacementsBefore;

@@ -25,6 +25,16 @@ namespace SynthRiderzManager.Tests
             FileUtils.OverrideSynthCustomContentDir = _contentRoot;
         }
 
+        private static void CreateMap(string path, int id, string hash)
+        {
+            using var archive = System.IO.Compression.ZipFile.Open(
+                path,
+                System.IO.Compression.ZipArchiveMode.Create);
+            var metadata = archive.CreateEntry("synthriderz.meta.json");
+            using var writer = new StreamWriter(metadata.Open());
+            writer.Write($"{{\"id\":{id},\"hash\":\"{hash}\"}}");
+        }
+
         public void Dispose()
         {
             FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
@@ -51,6 +61,26 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(2, files.Length);
             Assert.All(files, file => Assert.EndsWith(".synth", file));
             Assert.Contains(_logger.DebugMessages, message => message.Contains("Getting map files"));
+        }
+
+        [Fact]
+        public async Task RefreshLocalDatabase_CountsSharedHashVersionsAsExisting()
+        {
+            string songs = Path.Combine(_contentRoot, "CustomSongs");
+            CreateMap(Path.Combine(songs, "42-v1.synth"), 42, "shared-hash");
+            CreateMap(Path.Combine(songs, "42-v2.synth"), 42, "shared-hash");
+            var manager = new CustomFileManager(_logger);
+
+            await manager.RefreshLocalDatabase();
+            await manager.RefreshLocalDatabase();
+
+            string summary = Assert.Single(
+                _logger.DebugMessages,
+                message => message.Contains("Installed beatmap scan complete") &&
+                           message.Contains("1 already indexed"));
+            Assert.Contains("0 added", summary);
+            Assert.Contains("1 shared-hash version", summary);
+            Assert.Contains("Indexed 1", summary);
         }
 
         [Fact]

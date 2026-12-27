@@ -1991,11 +1991,11 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.8 is the current release. Walk-summary labels are coloured separately
-from their values, `Installed` and `Filtered` lead the row, and the summary is emitted
-once at completion. Database cleanup reports `None removed` or `N removed` in its
-operation line. Verbose output names newly confirmed missing beatmap IDs, and
-availability checks reuse confirmed-missing cache entries instead of rechecking them. Version 1.25.7 reports the installed
+Version 1.25.9 is the current release. Missing beatmap diagnostics include the known
+API and local metadata, and installed-map scans separate shared-hash version files from
+newly added maps. Version 1.25.8 introduced coloured walk-summary labels, emitted the
+summary once at completion, reported cleanup as `None removed` or `N removed`, named
+newly confirmed missing beatmap IDs, and reused confirmed-missing cache entries. Version 1.25.7 reports the installed
 beatmap scan in one summary line with indexed, added, and skipped counts. Version 1.25.6 reports database cleanup
 once per run; the scan debug line is gone, and empty post-walk cleanup is silent. Version
 1.25.5 reuses cached

@@ -117,15 +117,12 @@ namespace SynthRiderzManager.Content
 
             void ReportMissingIds()
             {
-                int[] missing = availability
-                    .Where(entry => entry.Value == false)
-                    .Select(entry => entry.Key)
-                    .OrderBy(id => id)
-                    .ToArray();
-                if (missing.Length > 0)
+                foreach (int missingId in availability
+                             .Where(entry => entry.Value == false)
+                             .Select(entry => entry.Key)
+                             .OrderBy(id => id))
                 {
-                    logger.DebugLog(
-                        $"Confirmed missing map IDs: {string.Join(", ", missing)}");
+                    logger.DebugLog(DescribeMissingBeatmap(missingId));
                 }
             }
 
@@ -1102,7 +1099,7 @@ namespace SynthRiderzManager.Content
                 {
                     cachedMissingCount++;
                 }
-                logger.DebugLog($"Confirmed missing beatmap ID {id}.");
+                logger.DebugLog(DescribeMissingBeatmap(id, installedMaps));
                 if (!customFileManager.DryRun)
                 {
                     customFileManager.db.SetApiMapAvailability(id, isAvailable: false);
@@ -1213,6 +1210,11 @@ namespace SynthRiderzManager.Content
                     {
                         cachedMissingCount++;
                     }
+                    logger.DebugLog(DescribeMissingBeatmap(
+                        result.Id,
+                        existingMapsById.TryGetValue(result.Id, out var localMaps)
+                            ? localMaps
+                            : null));
                     if (!customFileManager.DryRun &&
                         result.Id > 0 &&
                         (existingMapsById.ContainsKey(result.Id) ||
@@ -1230,7 +1232,6 @@ namespace SynthRiderzManager.Content
                         !alreadyCached &&
                         missingIds.Add(result.Id))
                     {
-                        logger.DebugLog($"Confirmed missing beatmap ID {result.Id}.");
                         missingCacheDirty = true;
                         newlyConfirmedMissingCount++;
                         if (newlyConfirmedMissingCount % 100 == 0)
@@ -3063,11 +3064,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 logger.DebugLog("Waiting for last downloads... Done waiting.");
-                if (await customFileManager.db.Save(true))
-                {
-                    logger.DebugLog("Trying to save database... Done.");
-                }
-                else
+                if (!await customFileManager.db.Save(true))
                 {
                     logger.ErrorLog("Failed to save database after downloads.");
                 }
@@ -3338,6 +3335,58 @@ namespace SynthRiderzManager.Content
 
             CompleteProgressLog();
             return maps;
+        }
+
+        private string DescribeMissingBeatmap(
+            int id,
+            IReadOnlyCollection<MapMetadata>? localMaps = null)
+        {
+            var details = new List<string> { $"ID {id}" };
+            if (_mapsByIdCache.TryGetValue(id, out MapItem? apiMap))
+            {
+                details.Add($"title='{apiMap.title ?? apiMap.name ?? "unknown"}'");
+                details.Add($"artist='{apiMap.artist ?? "unknown"}'");
+                details.Add($"mapper='{apiMap.mapper ?? apiMap.user?.username ?? "unknown"}'");
+                details.Add($"API status={apiMap.Status}");
+                details.Add($"API filename='{apiMap.filename ?? "unknown"}'");
+                details.Add($"API hash='{apiMap.hash ?? "unknown"}'");
+                if (apiMap.GetBestAvailableTimestampUtc() is DateTime timestamp)
+                {
+                    details.Add($"API timestamp={timestamp:u}");
+                }
+                if (apiMap.download_count > 0)
+                {
+                    details.Add($"downloads={apiMap.download_count}");
+                }
+            }
+            else
+            {
+                details.Add("API metadata=none");
+            }
+
+            localMaps ??= customFileManager.db.GetLocalMapsByIdCopy(id);
+            if (localMaps.Count == 0)
+            {
+                details.Add("local=none");
+            }
+            else
+            {
+                foreach (MapMetadata map in localMaps)
+                {
+                    string state = map.IsArchived
+                        ? $"archived:{map.ArchiveFolder ?? "unknown"}"
+                        : map.IsDraft
+                            ? "draft"
+                            : map.Published
+                                ? "published"
+                                : "unpublished";
+                    details.Add(
+                        $"local path='{map.FilePath}' hash='{map.hash}' " +
+                        $"version={map.VersionNumber} state={state}");
+                }
+            }
+
+            return $"Confirmed missing beatmap {string.Join(" | ", details)}.";
         }
 
         private void LogProgress(string message, int line)

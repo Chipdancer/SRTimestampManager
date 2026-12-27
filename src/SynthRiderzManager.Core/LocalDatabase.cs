@@ -1204,7 +1204,7 @@ namespace SynthRiderzManager.Core
             }
 
             string outcome = removed == 0 ? "None removed" : $"{removed} removed";
-            operation.Complete($"{title}... {outcome}", includeElapsed: false);
+            operation.Complete($"{title}... {outcome}");
             return removed;
         }
 

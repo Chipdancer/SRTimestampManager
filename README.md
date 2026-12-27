@@ -733,6 +733,16 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.9
+
+- Missing beatmap diagnostics now include all known API and local metadata:
+  `Confirmed missing beatmap ID 12345 | title='...' | artist='...' | mapper='...' | API status=... | API filename='...' | API hash='...' | local path='...' hash='...' version=2 state=...`.
+- Installed-map scans now distinguish shared-hash version files from newly added maps.
+  They are reported as `N shared-hash version(s)`, listed by filename in verbose output,
+  and are no longer counted as `added` on every scan.
+- Cleanup completion includes its elapsed time again, and download paths no longer add a
+  redundant `Trying to save database... Done.` line after the normal save message.
+
 ## Version 1.25.8
 
 - Walk-summary headers are coloured while their values stay in the normal body colour,
