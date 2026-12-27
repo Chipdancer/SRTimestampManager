@@ -53,7 +53,7 @@ namespace SynthRiderzManager.Tests
             const string pc = "pc stage";
             const string quest = "quest stage";
             string pcKey = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
-            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagequest";
+            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagedroid";
             using var server = new TestHttpServer();
             server.Enqueue(200, ListingXml(
                 (pcKey, Encoding.UTF8.GetByteCount(pc)),
@@ -106,7 +106,7 @@ namespace SynthRiderzManager.Tests
             const string pc = "pc stage";
             const string quest = "quest stage";
             string pcKey = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
-            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagequest";
+            string questKey = "models/stages/174/174-Rainbow-Road-Quest-v1.stagedroid";
             string renamedPc = Path.Combine(_customStages, "my-pc-stage.stage");
             await File.WriteAllTextAsync(renamedPc, pc);
             (string? sha256, string? md5) =
@@ -219,6 +219,53 @@ namespace SynthRiderzManager.Tests
             CdnInstallPlanItem change = Assert.Single(result.Changes!);
             Assert.Equal("download", change.Action);
             Assert.Equal("Same-v1.stage", Path.GetFileName(change.Path));
+        }
+
+        [Fact]
+        public async Task InstallAsync_SkipsLegacyStageVariantsOnModernRoot()
+        {
+            const string stage = "stage payload";
+            string pcNormal = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
+            string pcSpin = "models/stages/174/174-Rainbow-Road-PC-v1.spinstage";
+            string questLegacy = "models/stages/174/174-Rainbow-Road-Quest-v1.stagequest";
+            string questLegacySpin = "models/stages/174/174-Rainbow-Road-Quest-v1.spinstagequest";
+            string questCurrent = "models/stages/174/174-Rainbow-Road-Quest-v2.stagedroid";
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXml(
+                (pcNormal, Encoding.UTF8.GetByteCount(stage)),
+                (pcSpin, Encoding.UTF8.GetByteCount(stage)),
+                (questLegacy, Encoding.UTF8.GetByteCount(stage)),
+                (questLegacySpin, Encoding.UTF8.GetByteCount(stage)),
+                (questCurrent, Encoding.UTF8.GetByteCount(stage))));
+            var installer = new CdnContentInstaller(
+                new CdnCatalog(server.BaseUrl),
+                new FakeStatusProvider(new Dictionary<int, CdnContentStatus>
+                {
+                    [174] = new CdnContentStatus(174, CdnPublication.Published, new StageItem
+                    {
+                        id = 174,
+                        name = "Rainbow Road",
+                        published = true,
+                    }),
+                }),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnContentInstallResult result = await installer.InstallAsync(
+                new CdnContentInstallOptions(
+                    ContentType.Stage,
+                    _customStages,
+                    DryRun: true,
+                    LatestVersionOnly: false,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.Equal(1, result.FilesSelected);
+            Assert.Equal(4, result.StageLayoutSkipped);
+            CdnInstallPlanItem change = Assert.Single(result.Changes!);
+            Assert.Equal("174-Rainbow-Road-Quest-v2.stagedroid", Path.GetFileName(change.Path));
+            Assert.Contains(
+                _logger.WarningMessages,
+                message => message.Contains("does not match the target layout", StringComparison.Ordinal));
         }
 
         private static string ListingXml(params (string Key, long Size)[] files)

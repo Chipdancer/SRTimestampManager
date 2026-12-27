@@ -50,30 +50,38 @@ internal static class Program
 
         string command = args[0].ToLowerInvariant();
         string[] commandArgs = args.Skip(1).ToArray();
-        switch (command)
+        try
         {
-            case "download":
-                if (ContentCommand.IsContentRequest(commandArgs))
-                {
+            switch (command)
+            {
+                case "download":
+                    if (ContentCommand.IsContentRequest(commandArgs))
+                    {
+                        return await ContentCommand.RunAsync(commandArgs);
+                    }
+                    return await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(commandArgs);
+                case "fix":
+                    return await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(commandArgs);
+                case "policy":
+                    return await PolicyCommand.RunAsync(commandArgs);
+                case "content":
                     return await ContentCommand.RunAsync(commandArgs);
-                }
-                return await SynthRiderzManager.Downloads.DownloadAllCommand.RunAsync(commandArgs);
-            case "fix":
-                return await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(commandArgs);
-            case "policy":
-                return await PolicyCommand.RunAsync(commandArgs);
-            case "content":
-                return await ContentCommand.RunAsync(commandArgs);
-            case "cdn":
-                return await CdnCommand.RunAsync(commandArgs);
-            case "report":
-                return await ReportCommand.RunAsync(commandArgs);
-            case "override":
-                return await OverrideCommand.RunAsync(commandArgs);
-            default:
-                ConsoleOutput.WriteErrorLine($"Unknown command: {args[0]}");
-                ConsoleOutput.WriteErrorLine("Run 'srm --help' for the command list.");
-                return 2;
+                case "cdn":
+                    return await CdnCommand.RunAsync(commandArgs);
+                case "report":
+                    return await ReportCommand.RunAsync(commandArgs);
+                case "override":
+                    return await OverrideCommand.RunAsync(commandArgs);
+                default:
+                    ConsoleOutput.WriteErrorLine($"Unknown command: {args[0]}");
+                    ConsoleOutput.WriteErrorLine("Run 'srm --help' for the command list.");
+                    return 2;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ConsoleOutput.WriteWarning("Cancelled.");
+            return 130;
         }
     }
 

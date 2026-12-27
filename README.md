@@ -146,10 +146,17 @@ Content downloads use the bare-array Synthriderz collections (`/api/models/stage
 `--all` is given. Files go to `CustomStages`, `CustomAvatars` (or the classic `Avatars`
 folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved
 into place only after the download completes. A response filename is reduced to a safe
-basename, and unsupported extensions are rejected. Stage timestamps are written to
-`StagesCache.date_created` when the row exists; avatars and playlists stay tracked in the
-local content-file record. Use `--refresh-timestamps` to refresh installed content without
-downloading it again.
+basename, and unsupported extensions are rejected. New avatar and playlist downloads use
+Z-style names such as `<id>-<Name>-<Owner>.vrm` and `<id>-<Name>-<Owner>.playlist`; the
+original filename and first-download SHA-256 are recorded in the API cache. Stage
+timestamps are written to `StagesCache.date_created` when the row exists; avatars and
+playlists stay tracked in the local content-file record. Use `--refresh-timestamps` to
+refresh installed content without downloading it again.
+
+Modern PC installs with a `SynthRidersUC` root accept `.stage` and `.stagedroid` stage
+files. Legacy installs accept `.spinstage`, `.stagequest`, and `.spinstagequest`; the
+installer skips API stages marked legacy, or whose filename is a legacy variant, when the
+target root uses the modern layout and reports the skipped count.
 
 ### Download policy
 
@@ -691,6 +698,33 @@ srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
+
+## Version 1.23.0
+
+- Stage install and API downloads now follow the target library's layout. Modern
+  `SynthRidersUC` roots keep `.stage` and `.stagedroid`; legacy roots keep
+  `.spinstage`, `.stagequest`, and `.spinstagequest`. Legacy-only API stages are skipped
+  on modern roots and counted in the run summary.
+- Avatar and playlist downloads use Z-style filenames built from the site ID, display
+  name, and owner while keeping the original field order and file type. The rename is
+  recorded in `library.sqlite`, and the API cache keeps the original filename, the
+  SHA-256 at first download, and the download origin.
+- Stage records now keep the stage template version used for legacy v1 and current v2
+  files. The API flag wins for the current file; files no longer on Z fall back to their
+  extension, then to the documented 2023-04-02 and 2023-10-31 upload-date boundaries.
+- Content downloads report live progress after reconciliation, including the current item
+  and the completed item count, instead of appearing stalled.
+- Ctrl+C now ends the current command with a `Cancelled.` message and exit code 130
+  instead of printing an unhandled `OperationCanceledException` stack trace.
+- `srm download` and `srm cdn install` prefer the API cache and call the API directly
+  only when an ID is absent from it. API downloads cover files missing from the local
+  store and the CDN.
+- Content reconciliation registers a file whose SHA-256 already belongs to a library
+  record, and recovers a file from the API cache's first-download hash, so a repeated run
+  no longer reports those files as unmanaged.
+- Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
+  final refresh reminder says `Launch Synth Riders` when the game is not running and
+  `Return to Synth Riders` only when it is.
 
 ## Version 1.22.2
 

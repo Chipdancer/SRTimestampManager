@@ -230,44 +230,43 @@ namespace SynthRiderzManager.Content
                     .OrderBy(file => file.VersionNumber)
                     .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
                     .ToList();
-                CdnContentFile current = SelectCurrentFile(status.Map, files);
-                CdnContentFile? latestDraft = files
-                    .Where(file => IsDraftFile(status.MapId, file.FileName))
-                    .OrderByDescending(file => file.LastModifiedUtc)
-                    .ThenByDescending(file => file.VersionNumber)
-                    .FirstOrDefault();
-                bool keepDraftActive =
-                    status.Publication == CdnPublication.Published &&
-                    latestDraft != null &&
-                    latestDraft.LastModifiedUtc > current.LastModifiedUtc;
+                CdnContentStatus effectiveStatus = WithCachedMap(status);
+                CdnContentFile current = SelectCurrentFile(effectiveStatus.Map, files);
                 if (options.LatestVersionOnly)
                 {
                     files = new List<CdnContentFile> { current };
-                    if (keepDraftActive &&
-                        latestDraft != null &&
-                        !string.Equals(latestDraft.Key, current.Key, StringComparison.Ordinal))
+                }
+                else
+                {
+                    int incompatible = effectiveStatus.Map != null
+                        ? files.RemoveAll(file =>
+                            !CdnMapIdentity.IsSameMap(effectiveStatus.Map, file.FileName))
+                        : RemoveDifferentSongFiles(files, current);
+                    if (incompatible > 0)
                     {
-                        files.Add(latestDraft);
+                        _logger.DebugLog(
+                            $"Ignored {Pluralize.Count(incompatible, "map file")} under ID " +
+                            $"{group.Key} whose filename belongs to a different map.");
                     }
                 }
 
                 filesFound += files.Count;
                 foreach (CdnContentFile file in files)
                 {
-                    string folder = GetTargetFolder(status, file, current, latestDraft, keepDraftActive);
+                    string folder = GetTargetFolder(effectiveStatus, file, current);
                     string targetPath = GetTargetPath(root, folder, file.FileName);
                     bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
-                    bool isApiCurrent = IsApiCurrentFile(status.Map, file);
+                    bool isApiCurrent = IsApiCurrentFile(effectiveStatus.Map, file);
                     string? existingPath = await FindExistingCopyAsync(
                         root,
                         file,
                         targetPath,
                         options,
-                        status,
+                        effectiveStatus,
                         isCurrent,
                         cancellationToken);
                     bool needsUnpublishedCopy =
-                        status.Publication == CdnPublication.Unpublished &&
+                        effectiveStatus.Publication == CdnPublication.Unpublished &&
                         string.Equals(folder, ArchiveFolders.Active, StringComparison.OrdinalIgnoreCase) &&
                         isCurrent;
                     actions.Add(new InstallAction(
@@ -600,6 +599,33 @@ namespace SynthRiderzManager.Content
             _files.db.ClearContentTombstone(ContentType.Map, mapId);
         }
 
+        private static int RemoveDifferentSongFiles(
+            List<CdnContentFile> files,
+            CdnContentFile current)
+        {
+            string currentSong = CdnMapIdentity.Parse(current.FileName).SongKey;
+            return files.RemoveAll(file =>
+                !string.Equals(
+                    CdnMapIdentity.Parse(file.FileName).SongKey,
+                    currentSong,
+                    StringComparison.Ordinal));
+        }
+
+        private CdnContentStatus WithCachedMap(CdnContentStatus status)
+        {
+            if (status.Map != null)
+            {
+                return status;
+            }
+
+            ContentMetadataSnapshot? cached = _files.db.GetContentMetadata(
+                DownloadPolicy.FormatContentKey(ContentType.Map, status.MapId));
+            return cached is not { Published: true, IsDraft: false } ||
+                   string.IsNullOrWhiteSpace(cached.Filename)
+                ? status
+                : status with { Item = cached.ToMapItem() };
+        }
+
         private static CdnContentFile SelectCurrentFile(
             MapItem? map,
             IReadOnlyList<CdnContentFile> files)
@@ -611,19 +637,36 @@ namespace SynthRiderzManager.Content
                 ? null
                 : files.FirstOrDefault(file =>
                     string.Equals(file.FileName, apiFileName, StringComparison.OrdinalIgnoreCase));
-            return match ?? files
+            if (match != null)
+            {
+                return match;
+            }
+
+            List<CdnContentFile> family = files
+                .GroupBy(
+                    file => CdnMapIdentity.Parse(file.FileName).SongKey,
+                    StringComparer.Ordinal)
+                .OrderByDescending(group => group.Count())
+                .ThenByDescending(group => group.Max(file => file.LastModifiedUtc))
+                .First()
+                .ToList();
+            List<CdnContentFile> published = family
+                .Where(file => !IsDraftFileName(file.FileName))
+                .ToList();
+            return (published.Count > 0 ? published : family)
                 .OrderByDescending(file => file.VersionNumber)
                 .ThenByDescending(file => file.LastModifiedUtc)
                 .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
                 .First();
         }
 
+        private static bool IsDraftFileName(string fileName) =>
+            Path.GetFileName(fileName).StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase);
+
         private string GetTargetFolder(
             CdnContentStatus status,
             CdnContentFile file,
-            CdnContentFile current,
-            CdnContentFile? latestDraft,
-            bool keepDraftActive)
+            CdnContentFile current)
         {
             bool isCurrent = string.Equals(file.Key, current.Key, StringComparison.Ordinal);
             switch (status.Publication)
@@ -638,11 +681,7 @@ namespace SynthRiderzManager.Content
                 case CdnPublication.Published:
                     if (IsDraftFile(status.MapId, file.FileName))
                     {
-                        return keepDraftActive &&
-                               latestDraft != null &&
-                               string.Equals(file.Key, latestDraft.Key, StringComparison.Ordinal)
-                            ? ArchiveFolders.Active
-                            : ArchiveFolders.OldDrafts;
+                        return ArchiveFolders.OldDrafts;
                     }
                     return isCurrent ? ArchiveFolders.Active : ArchiveFolders.OldVersions;
                 case CdnPublication.Removed:
@@ -657,7 +696,12 @@ namespace SynthRiderzManager.Content
 
         private bool IsDraftFile(int mapId, string fileName) =>
             fileName.StartsWith("DRAFT-", StringComparison.OrdinalIgnoreCase) ||
-            _files.db.GetLocalMapsByIdCopy(mapId).Any(map => map.IsDraft);
+            _files.db.GetLocalMapsByIdCopy(mapId).Any(map =>
+                map.IsDraft &&
+                string.Equals(
+                    Path.GetFileName(map.FilePath),
+                    fileName,
+                    StringComparison.OrdinalIgnoreCase));
 
         private static bool IsApiCurrentFile(MapItem? map, CdnContentFile file) =>
             !string.IsNullOrWhiteSpace(map?.filename) &&

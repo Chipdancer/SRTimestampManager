@@ -54,7 +54,7 @@ namespace SynthRiderzManager.Tests
             List<MapItem> result = manager.FilterOutExistingMaps(new List<MapItem> { CreateMap() });
 
             Assert.Empty(result);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("Skipped by policy"));
+            Assert.Contains(_logger.WarningMessages, message => message.Contains("Skipped by policy"));
         }
 
         [Fact]
@@ -71,7 +71,7 @@ namespace SynthRiderzManager.Tests
             List<MapItem> result = manager.FilterOutExistingMaps(new List<MapItem> { CreateMap() });
 
             Assert.Single(result);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("Would have failed policy"));
+            Assert.Contains(_logger.WarningMessages, message => message.Contains("Would have failed policy"));
         }
 
         [Fact]
@@ -93,7 +93,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.Empty(manager.FilterOutExistingMaps(new List<MapItem> { CreateMap() }));
             Assert.Contains(
-                _logger.DebugMessages,
+                _logger.WarningMessages,
                 message => message.Contains("not a star mapper"));
 
             manager.db.RecordMapperObservation(

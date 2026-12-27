@@ -331,7 +331,7 @@ namespace SynthRiderzManager.Tests
                 "models",
                 "avatars",
                 "789",
-                "canonical.vrm")));
+                "789-canonical.vrm")));
         }
 
         [Fact]

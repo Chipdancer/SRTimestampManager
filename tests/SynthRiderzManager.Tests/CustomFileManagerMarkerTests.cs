@@ -951,6 +951,58 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void UpdateSynthDbContentTimestamps_MissingRowReportsStageDetails()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE StagesCache (id INTEGER PRIMARY KEY, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO StagesCache (id, file_name, date_created) VALUES (1, ?, NULL)",
+                    "CustomStages/Other.stage");
+            }
+
+            var database = new LocalDatabase(_logger);
+            database.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                SiteId = 5,
+                Username = "Jaysterr",
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+            var manager = new CustomFileManager(_logger)
+            {
+                db = database,
+            };
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                StageTemplateVersion = StageTemplateVersion.V2,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                },
+            };
+
+            int updated = manager.UpdateSynthDbContentTimestamps(new[] { record });
+
+            Assert.Equal(0, updated);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("stage 5") &&
+                    message.Contains("creator Jaysterr") &&
+                    message.Contains("template v2"));
+        }
+
+        [Fact]
         public void UpdateSynthDbContentTimestamps_RollsBackAndLeavesProvenanceUnchangedOnFailure()
         {
             string stageDirectory = Path.Combine(_synthRoot, "CustomStages");

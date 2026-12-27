@@ -453,6 +453,35 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task CdnMetadata_KeepsTheNewestFileDetailsWhenListedOutOfOrder()
+        {
+            var logger = new TestLogger();
+            string libraryPath = Path.Combine(_directory, "library.sqlite");
+            string cachePath = Path.Combine(_directory, "api-cache.sqlite");
+            var database = new LocalDatabase(logger, libraryPath, cachePath);
+            DateTimeOffset newest = new(2025, 3, 19, 22, 34, 33, TimeSpan.Zero);
+            DateTimeOffset oldest = new(2025, 3, 18, 18, 42, 26, TimeSpan.Zero);
+            DateTimeOffset draft = new(2025, 3, 19, 22, 32, 59, TimeSpan.Zero);
+
+            database.RecordCdnMetadata(
+                ContentType.Map, 9675, newest, "etag-published", 8033889,
+                "9675-Jinlinji-ZaxasawaQa.synth");
+            database.RecordCdnMetadata(
+                ContentType.Map, 9675, oldest, "etag-stray", 6134427,
+                "9675-v2-The-Baseballs-Umbrella-Single-Edit-Picoiva.synth");
+            database.RecordCdnMetadata(
+                ContentType.Map, 9675, draft, "etag-draft", 8034207,
+                "DRAFT-9675-v1-Jinlinji-ZaxasawaQa.synth");
+
+            ContentMetadataSnapshot metadata = Assert.Single(database.GetContentMetadataCopy());
+            Assert.Equal(oldest.UtcDateTime, metadata.CdnLastModifiedUtc);
+            Assert.Equal(newest.UtcDateTime, metadata.CdnNewestLastModifiedUtc);
+            Assert.Equal("etag-published", metadata.CdnETag);
+            Assert.Equal(8033889, metadata.CdnSize);
+            Assert.Equal("9675-Jinlinji-ZaxasawaQa.synth", metadata.CdnFileName);
+        }
+
+        [Fact]
         public void SynthArchiveReader_ParsesBeatmapBinAndUtf16Json()
         {
             string path = Path.Combine(_directory, "beatmap-bin.synth");

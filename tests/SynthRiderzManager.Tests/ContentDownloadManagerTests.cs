@@ -68,7 +68,49 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.Downloaded);
             Assert.Equal(1, result.Skipped);
             Assert.Equal("stage payload", await File.ReadAllTextAsync(
-                Path.Combine(FileUtils.CustomStagesPath, "stage-one.stage")));
+                Path.Combine(FileUtils.CustomStagesPath, "1-stage-one-PC.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_SkipsLegacyQuestStageOnModernRoot()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":1,"published":true,"filename_original":"legacy.stagequest","download_url":"/api/models/stages/1/download"}]
+                """);
+            server.Enqueue(200, "legacy stage payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, result.LegacySkipped);
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "legacy.stagequest")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_SkipsStagesMarkedLegacyByTheApi()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":2,"published":true,"legacy":true,"filename_original":"stage-two.stage","download_url":"/api/models/stages/2/download"}]
+                """);
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, result.LegacySkipped);
         }
 
         [Fact]
@@ -119,7 +161,7 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, result.Found);
             Assert.Equal(1, result.Downloaded);
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "stage-three.stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "3-stage-three-PC.stage")));
         }
 
         [Fact]
@@ -140,7 +182,7 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
-            Assert.True(File.Exists(Path.Combine(_contentRoot, "Avatars", "avatar.vrm")));
+            Assert.True(File.Exists(Path.Combine(_contentRoot, "Avatars", "4-avatar.vrm")));
             Assert.False(Directory.Exists(Path.Combine(_contentRoot, "CustomAvatars")));
         }
 
@@ -161,7 +203,7 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomPlaylistsPath, "mix.playlist")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomPlaylistsPath, "5-mix.playlist")));
         }
 
 
@@ -182,7 +224,59 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "epic twilight.stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "8-epic-twilight-PC.stage")));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_ReportsProgressForEachItem()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [
+                  {"id":41,"published":true,"filename_original":"first.stage","download_url":"/api/models/stages/41/download"},
+                  {"id":42,"published":true,"filename_original":"second.stage","download_url":"/api/models/stages/42/download"}
+                ]
+                """);
+            server.Enqueue(200, "first");
+            server.Enqueue(200, "second");
+            var logger = new ProgressRecordingLogger();
+            var manager = new ContentDownloadManager(
+                logger,
+                new ContentApiSource(server.BaseUrl));
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Contains(logger.ProgressMessages, message => message.Contains("Processing stage 41"));
+            Assert.Contains(logger.ProgressMessages, message => message.Contains("Processing stage 42"));
+            Assert.Contains(logger.ProgressMessages, message => message.Contains("2/2"));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_NormalizesPlaylistNameEvenWhenResponseNameHasInvalidCharacters()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":3134,"name":"HOLY S***!","published":true,"download_url":"/api/playlists/3134/download"}]
+                """);
+            server.EnqueueWithFileName(200, "{}", "HOLY%20S***!.playlist");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Playlist,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Downloaded);
+            Assert.True(File.Exists(Path.Combine(
+                FileUtils.CustomPlaylistsPath,
+                "3134-HOLY-S.playlist")));
         }
 
         [Fact]
@@ -272,7 +366,7 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.PolicySkipped);
             Assert.Equal(0, result.Downloaded);
             Assert.Equal(1, server.RequestCount);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("Skipped by policy"));
+            Assert.Contains(_logger.WarningMessages, message => message.Contains("Skipped by policy"));
         }
 
         [Fact]
@@ -299,7 +393,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, result.Downloaded);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("Would have failed policy"));
+            Assert.Contains(_logger.WarningMessages, message => message.Contains("Would have failed policy"));
         }
 
 
@@ -326,8 +420,8 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.Found);
             Assert.Equal(1, result.Downloaded);
             Assert.Equal(1, result.Skipped);
-            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "draft.stage")));
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "published.stage")));
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "20-draft-PC.stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "21-published-PC.stage")));
         }
 
         [Fact]
@@ -430,7 +524,7 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             ContentFileRecord record = Assert.Single(database.GetContentFilesCopy(ContentType.Stage, 30));
             Assert.Equal(ContentType.Stage, record.ContentType);
-            Assert.Equal("stage-thirty.stage", Path.GetFileName(record.FilePath));
+            Assert.Equal("30-stage-thirty-PC.stage", Path.GetFileName(record.FilePath));
             Assert.Equal("stage thirty payload".Length, record.Length);
             Assert.Equal(64, record.Sha256.Length);
             Assert.True(record.IsPrimary);
@@ -636,6 +730,27 @@ namespace SynthRiderzManager.Tests
             string expected)
         {
             Assert.Equal(expected, ContentDownloadManager.GetSafePlaylistFileName(displayName, 9));
+        }
+
+        private sealed class ProgressRecordingLogger : ILogHandler, IProgressLogHandler
+        {
+            public List<string> ProgressMessages { get; } = new();
+
+            public void DebugLog(string message)
+            {
+            }
+
+            public void ErrorLog(string message)
+            {
+            }
+
+            public void ProgressLog(string message, int line) => ProgressMessages.Add(message);
+
+            public void RecordProgressLog(string message) => ProgressMessages.Add(message);
+
+            public void CompleteProgressLog()
+            {
+            }
         }
 
         private ContentDownloadManager CreateManager(TestHttpServer server) =>

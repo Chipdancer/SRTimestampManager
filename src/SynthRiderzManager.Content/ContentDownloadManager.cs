@@ -21,7 +21,8 @@ namespace SynthRiderzManager.Content
         int Planned,
         int PolicySkipped,
         int Refreshed = 0,
-        int Reused = 0);
+        int Reused = 0,
+        int LegacySkipped = 0);
 
     /// <summary>
     /// Downloads stages, avatars, and playlists from their bare-array API collections.
@@ -146,213 +147,274 @@ namespace SynthRiderzManager.Content
             int planned = 0;
             int policySkipped = 0;
             int reused = 0;
+            int legacySkipped = 0;
             var contentRecords = new List<ContentFileRecord>();
-            foreach (ContentItem item in eligible)
+            var progressLogger = _logger as IProgressLogHandler;
+            int processed = 0;
+            string typeLabel = type.ToString().ToLowerInvariant();
+            if (progressLogger != null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                _database?.RecordVoteObservation(item, type, DateTime.UtcNow);
-                if (_downloadPolicy != null)
+                progressLogger.ProgressLog($"Processing {typeLabel} content...", 0);
+                progressLogger.ProgressLog(
+                    $"0/{NumberFormatter.FormatCount(eligible.Count)} {typeLabel} items",
+                    1);
+            }
+            try
+            {
+                foreach (ContentItem item in eligible)
                 {
-                    PolicyDecision decision = _downloadPolicy.Evaluate(item, type, _policyOptions);
-                    if (bypassPolicy)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    processed++;
+                    if (progressLogger != null)
                     {
-                        if (decision.Reasons.Count > 0)
+                        progressLogger.ProgressLog(
+                            $"Processing {typeLabel} {item.id}...",
+                            0);
+                        progressLogger.ProgressLog(
+                            $"{NumberFormatter.FormatCount(processed)}/" +
+                            $"{NumberFormatter.FormatCount(eligible.Count)}: " +
+                            $"{typeLabel} {item.id}",
+                            1);
+                    }
+                    _database?.RecordVoteObservation(item, type, DateTime.UtcNow);
+                    if (_downloadPolicy != null)
+                    {
+                        PolicyDecision decision = _downloadPolicy.Evaluate(item, type, _policyOptions);
+                        if (bypassPolicy)
+                        {
+                            if (decision.Reasons.Count > 0)
+                            {
+                                DownloadPolicy.LogReasons(
+                                    _logger,
+                                    type,
+                                    item.id,
+                                    decision.Reasons,
+                                    "Would have failed policy");
+                            }
+                        }
+                        else if (decision.Bypassed)
+                        {
+                            if (decision.Reasons.Count > 0)
+                            {
+                                DownloadPolicy.LogReasons(
+                                    _logger,
+                                    type,
+                                    item.id,
+                                    decision.Reasons,
+                                    "Policy overridden");
+                            }
+                        }
+                        else if (!decision.Allowed)
                         {
                             DownloadPolicy.LogReasons(
                                 _logger,
                                 type,
                                 item.id,
                                 decision.Reasons,
-                                "Would have failed policy");
+                                "Skipped by policy");
+                            policySkipped++;
+                            continue;
                         }
                     }
-                    else if (decision.Bypassed)
+
+                    if (type == ContentType.Stage &&
+                        item is StageItem { legacy: true } &&
+                        StageVariantPolicy.DetectLayout(targetDirectory) == StageContentLayout.Modern)
                     {
-                        if (decision.Reasons.Count > 0)
-                        {
-                            DownloadPolicy.LogReasons(
-                                _logger,
-                                type,
-                                item.id,
-                                decision.Reasons,
-                                "Policy overridden");
-                        }
+                        legacySkipped++;
+                        continue;
                     }
-                    else if (!decision.Allowed)
+
+                    Uri? downloadUri = GetDownloadUri(type, item);
+                    if (downloadUri == null)
                     {
-                        DownloadPolicy.LogReasons(
+                        _logger.ErrorLog($"No download URL for {type} {item.id}");
+                        failed++;
+                        continue;
+                    }
+
+                    InstalledContentResolution installed = ResolveInstalledContent(
+                        type,
+                        item,
+                        targetDirectory);
+                    if (installed.ReusePath != null)
+                    {
+                        _logger.DebugLog(
+                            $"Reusing existing {type} {item.id} at {installed.ReusePath}");
+                        reused++;
+                        continue;
+                    }
+
+                    if (dryRun)
+                    {
+                        _logger.DebugLog($"Dry run: would download {type} {item.id} to {targetDirectory}");
+                        planned++;
+                        continue;
+                    }
+
+                    string tempPath = Path.Combine(
+                        targetDirectory,
+                        $".{type.ToString().ToLowerInvariant()}-{item.id}-{Guid.NewGuid():N}.partial");
+                    try
+                    {
+                        var result = await HttpUtils.Instance.DownloadToFileAsync(
+                            downloadUri,
+                            tempPath,
+                            timeoutSec,
                             _logger,
+                            cancellationToken);
+                        if (!result.Success || !File.Exists(tempPath))
+                        {
+                            _logger.ErrorLog($"Failed to download {type} {item.id} from {downloadUri}");
+                            failed++;
+                            continue;
+                        }
+
+                        string? fileName = GetCanonicalFileName(
+                            type,
+                            item,
+                            result.FileName ?? item.filename_original ?? item.filename);
+                        if (fileName == null)
+                        {
+                            _logger.ErrorLog($"Refusing unsafe or unsupported {type} filename for {item.id}");
+                            failed++;
+                            continue;
+                        }
+
+                        if (type == ContentType.Stage &&
+                            !StageVariantPolicy.IsAllowed(
+                                targetDirectory,
+                                fileName,
+                                item is StageItem { legacy: true }))
+                        {
+                            _logger.DebugLog(
+                                $"Skipping legacy stage {item.id} ({fileName}) for the target layout.");
+                            legacySkipped++;
+                            continue;
+                        }
+
+                        string finalPath = installed.ReplacementPath ??
+                            Path.GetFullPath(Path.Combine(targetDirectory, fileName));
+                        if (!FileUtils.IsPathInside(targetDirectory, finalPath))
+                        {
+                            _logger.ErrorLog($"Refusing {type} download outside {targetDirectory}: {fileName}");
+                            failed++;
+                            continue;
+                        }
+
+                        if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
+                        {
+                            _logger.ErrorLog($"Failed to move {type} {item.id} into {finalPath}");
+                            failed++;
+                            continue;
+                        }
+
+                        TimestampState timestampState = TimestampSelector.FromContentItem(item, DateTime.UtcNow);
+                        DateTime? selectedTimestamp = TimestampResolver.Resolve(
+                            _database,
                             type,
                             item.id,
-                            decision.Reasons,
-                            "Skipped by policy");
-                        policySkipped++;
-                        continue;
-                    }
-                }
-
-                Uri? downloadUri = GetDownloadUri(type, item);
-                if (downloadUri == null)
-                {
-                    _logger.ErrorLog($"No download URL for {type} {item.id}");
-                    failed++;
-                    continue;
-                }
-
-                InstalledContentResolution installed = ResolveInstalledContent(
-                    type,
-                    item,
-                    targetDirectory);
-                if (installed.ReusePath != null)
-                {
-                    _logger.DebugLog(
-                        $"Reusing existing {type} {item.id} at {installed.ReusePath}");
-                    reused++;
-                    continue;
-                }
-
-                if (dryRun)
-                {
-                    _logger.DebugLog($"Dry run: would download {type} {item.id} to {targetDirectory}");
-                    planned++;
-                    continue;
-                }
-
-                string tempPath = Path.Combine(
-                    targetDirectory,
-                    $".{type.ToString().ToLowerInvariant()}-{item.id}-{Guid.NewGuid():N}.partial");
-                try
-                {
-                    var result = await HttpUtils.Instance.DownloadToFileAsync(
-                        downloadUri,
-                        tempPath,
-                        timeoutSec,
-                        _logger,
-                        cancellationToken);
-                    if (!result.Success || !File.Exists(tempPath))
-                    {
-                        _logger.ErrorLog($"Failed to download {type} {item.id} from {downloadUri}");
-                        failed++;
-                        continue;
-                    }
-
-                    string? fileName = GetSafeContentFileName(
-                        type,
-                        result.FileName ?? item.filename_original ?? item.filename,
-                        item.id);
-                    if (fileName == null)
-                    {
-                        _logger.ErrorLog($"Refusing unsafe or unsupported {type} filename for {item.id}");
-                        failed++;
-                        continue;
-                    }
-
-                    string finalPath = installed.ReplacementPath ??
-                        Path.GetFullPath(Path.Combine(targetDirectory, fileName));
-                    if (!FileUtils.IsPathInside(targetDirectory, finalPath))
-                    {
-                        _logger.ErrorLog($"Refusing {type} download outside {targetDirectory}: {fileName}");
-                        failed++;
-                        continue;
-                    }
-
-                    if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
-                    {
-                        _logger.ErrorLog($"Failed to move {type} {item.id} into {finalPath}");
-                        failed++;
-                        continue;
-                    }
-
-                    TimestampState timestampState = TimestampSelector.FromContentItem(item, DateTime.UtcNow);
-                    DateTime? selectedTimestamp = TimestampResolver.Resolve(
-                        _database,
-                        type,
-                        item.id,
-                        item.hash,
-                        finalPath,
-                        timestampState);
-                    if (selectedTimestamp.HasValue &&
-                        FileUtils.TrySetDateModifiedUtcIfDifferent(
-                            finalPath,
-                            selectedTimestamp.Value,
-                            _logger,
-                            out _))
-                    {
-                        timestampState.FilesystemTimestampUtc = selectedTimestamp;
-                        timestampState.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
-                        timestampState.State = TimestampStates.Applied;
-                    }
-                    else
-                    {
-                        timestampState.State = selectedTimestamp.HasValue
-                            ? TimestampStates.Failed
-                            : TimestampStates.Tracked;
-                    }
-
-                    (string? sha256, string? md5) =
-                        await FileUtils.ComputeFileHashesAsync(finalPath, cancellationToken);
-                    long length = File.Exists(finalPath) ? new FileInfo(finalPath).Length : 0;
-                    long lastWriteTimeUtcTicks = File.Exists(finalPath)
-                        ? File.GetLastWriteTimeUtc(finalPath).Ticks
-                        : 0;
-                    var existingFiles = _database?.GetContentFilesCopy(type, item.id)
-                        ?? new List<ContentFileRecord>();
-                    bool isPrimary = !existingFiles.Any(file =>
-                        file.IsPrimary &&
-                        !string.Equals(file.FilePath, finalPath, StringComparison.OrdinalIgnoreCase));
-                    var contentRecord = new ContentFileRecord
-                    {
-                        ContentKey = DownloadPolicy.FormatContentKey(type, item.id),
-                        VoteIdentityId = VoteIdentityKey.Create(
-                            DownloadPolicy.FormatContentKey(type, item.id),
-                            item.version,
                             item.hash,
-                            item.updated_at),
-                        FileRole = type.ToString().ToLowerInvariant(),
-                        ContentType = type,
-                        ContentId = item.id,
-                        FilePath = finalPath,
-                        Sha256 = sha256 ?? "",
-                        Md5 = md5 ?? "",
-                        Length = length,
-                        LastWriteTimeUtcTicks = lastWriteTimeUtcTicks,
-                        Status = "installed",
-                        IsPrimary = isPrimary,
-                        FirstSeenAtUtc = DateTime.UtcNow,
-                        LastSeenAtUtc = DateTime.UtcNow,
-                        Timestamp = timestampState,
-                    };
-                    _database?.RecordContentFile(contentRecord);
-                    contentRecords.Add(contentRecord);
-                    _database?.ClearContentTombstone(type, item.id);
-                    downloaded++;
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception e)
-                {
-                    _logger.ErrorLog($"Failed to save {type} {item.id}: {e.Message}");
-                    failed++;
-                }
-                finally
-                {
-                    if (File.Exists(tempPath))
+                            finalPath,
+                            timestampState);
+                        if (selectedTimestamp.HasValue &&
+                            FileUtils.TrySetDateModifiedUtcIfDifferent(
+                                finalPath,
+                                selectedTimestamp.Value,
+                                _logger,
+                                out _))
+                        {
+                            timestampState.FilesystemTimestampUtc = selectedTimestamp;
+                            timestampState.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                            timestampState.State = TimestampStates.Applied;
+                        }
+                        else
+                        {
+                            timestampState.State = selectedTimestamp.HasValue
+                                ? TimestampStates.Failed
+                                : TimestampStates.Tracked;
+                        }
+
+                        (string? sha256, string? md5) =
+                            await FileUtils.ComputeFileHashesAsync(finalPath, cancellationToken);
+                        long length = File.Exists(finalPath) ? new FileInfo(finalPath).Length : 0;
+                        long lastWriteTimeUtcTicks = File.Exists(finalPath)
+                            ? File.GetLastWriteTimeUtc(finalPath).Ticks
+                            : 0;
+                        var existingFiles = _database?.GetContentFilesCopy(type, item.id)
+                            ?? new List<ContentFileRecord>();
+                        bool isPrimary = !existingFiles.Any(file =>
+                            file.IsPrimary &&
+                            !string.Equals(file.FilePath, finalPath, StringComparison.OrdinalIgnoreCase));
+                        var contentRecord = new ContentFileRecord
+                        {
+                            ContentKey = DownloadPolicy.FormatContentKey(type, item.id),
+                            VoteIdentityId = VoteIdentityKey.Create(
+                                DownloadPolicy.FormatContentKey(type, item.id),
+                                item.version,
+                                item.hash,
+                                item.updated_at),
+                            FileRole = type.ToString().ToLowerInvariant(),
+                            ContentType = type,
+                            ContentId = item.id,
+                            FilePath = finalPath,
+                            Sha256 = sha256 ?? "",
+                            Md5 = md5 ?? "",
+                            Length = length,
+                            LastWriteTimeUtcTicks = lastWriteTimeUtcTicks,
+                            Status = "installed",
+                            IsPrimary = isPrimary,
+                            FirstSeenAtUtc = DateTime.UtcNow,
+                            LastSeenAtUtc = DateTime.UtcNow,
+                            NormalizedFilename = fileName,
+                            FirstSha256 = sha256,
+                            FirstDownloadedAtUtc = DateTime.UtcNow,
+                            Timestamp = timestampState,
+                        };
+                        ApplyStageIdentity(contentRecord, type, item, fileName);
+                        _database?.RecordContentFile(contentRecord);
+                        RecordFirstDownload(type, item, fileName, sha256);
+                        contentRecords.Add(contentRecord);
+                        _database?.ClearContentTombstone(type, item.id);
+                        downloaded++;
+                    }
+                    catch (OperationCanceledException)
                     {
-                        FileUtils.DeleteFile(tempPath, _logger);
+                        throw;
+                    }
+                    catch (Exception e)
+                    {
+                        _logger.ErrorLog($"Failed to save {type} {item.id}: {e.Message}");
+                        failed++;
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            FileUtils.DeleteFile(tempPath, _logger);
+                        }
                     }
                 }
+            }
+            finally
+            {
+                progressLogger?.CompleteProgressLog();
             }
 
             int refreshed = 0;
             if (updateExistingTimestamps && !dryRun)
             {
+                if (progressLogger != null)
+                {
+                    progressLogger.ProgressLog("Refreshing installed content timestamps...", 0);
+                    progressLogger.ProgressLog("", 1);
+                }
                 refreshed = RefreshInstalledContentTimestamps(
                     items,
                     type,
                     contentRecords,
                     cancellationToken);
+                progressLogger?.CompleteProgressLog();
             }
 
             if (!dryRun && _customFileManager != null && contentRecords.Count > 0)
@@ -371,7 +433,104 @@ namespace SynthRiderzManager.Content
                 planned,
                 policySkipped,
                 refreshed,
-                reused);
+                reused,
+                legacySkipped);
+        }
+
+        private static string? GetCanonicalFileName(
+            ContentType type,
+            ContentItem item,
+            string? sourceFileName)
+        {
+            string normalizedSource = ContentFileNameBuilder.NormalizeSourceFileName(sourceFileName);
+            string extension = Path.GetExtension(normalizedSource);
+            if (extension.Length > 0 &&
+                !ContentFileExtensions.IsAllowed(type, "file" + extension))
+            {
+                if (type == ContentType.Stage)
+                {
+                    return null;
+                }
+                normalizedSource = "";
+            }
+
+            string built;
+            try
+            {
+                built = ContentFileNameBuilder.Build(type, item, normalizedSource);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+
+            return GetSafeContentFileName(type, built, item.id);
+        }
+
+        private static void ApplyStageIdentity(
+            ContentFileRecord record,
+            ContentType type,
+            ContentItem item,
+            string fileName)
+        {
+            if (type != ContentType.Stage)
+            {
+                return;
+            }
+
+            StageFileParts parts = StageFileIdentity.Parse(fileName, item.version);
+            record.StageVersion = parts.Version;
+            record.StagePlatform = parts.Platform;
+            record.StageVariant = parts.Variant;
+            bool? legacy = item is StageItem stage ? stage.legacy : null;
+            record.StageTemplateVersion = StageFileIdentity.ResolveTemplate(
+                legacy,
+                fileName,
+                item.GetBestAvailableTimestampUtc(),
+                isCurrentApiFile: true,
+                out string source);
+            record.StageTemplateSource = source;
+        }
+
+        private void RecordFirstDownload(
+            ContentType type,
+            ContentItem item,
+            string fileName,
+            string? sha256)
+        {
+            if (_database == null)
+            {
+                return;
+            }
+
+            ContentMetadataSnapshot? metadata = _database.GetContentMetadata(
+                DownloadPolicy.FormatContentKey(type, item.id));
+            if (metadata == null)
+            {
+                return;
+            }
+
+            ContentMetadataSnapshot update = metadata.Clone();
+            update.NormalizedFilename = fileName;
+            update.DownloadOrigin ??= "api";
+            update.FirstDownloadSha256 ??= sha256;
+            update.FirstDownloadedAtUtc ??= DateTime.UtcNow;
+            if (type == ContentType.Stage)
+            {
+                StageFileParts parts = StageFileIdentity.Parse(fileName, item.version);
+                update.StageVersion = parts.Version;
+                update.StagePlatform = parts.Platform;
+                update.StageVariant = parts.Variant;
+                bool? legacy = item is StageItem stage ? stage.legacy : null;
+                update.StageTemplateVersion = StageFileIdentity.ResolveTemplate(
+                    legacy,
+                    fileName,
+                    item.GetBestAvailableTimestampUtc(),
+                    isCurrentApiFile: true,
+                    out string source);
+                update.StageTemplateSource = source;
+            }
+            _database.RecordContentMetadata(update);
         }
 
         private int RefreshInstalledContentTimestamps(
@@ -447,11 +606,14 @@ namespace SynthRiderzManager.Content
                 item.version,
                 item.hash,
                 item.updated_at);
+            bool apiLegacy = item is StageItem { legacy: true };
             List<ContentFileRecord> identityFiles = _database
                 .GetContentFilesForVoteIdentity(identity)
                 .Where(file => file.ContentType == type && file.ContentId == item.id)
                 .Where(file => File.Exists(file.FilePath) &&
                     FileUtils.IsPathInside(targetDirectory, file.FilePath))
+                .Where(file => type != ContentType.Stage ||
+                    StageVariantPolicy.IsAllowed(targetDirectory, file.FilePath, apiLegacy))
                 .OrderByDescending(file => file.IsPrimary)
                 .ThenBy(file => file.FirstSeenAtUtc)
                 .ToList();
@@ -463,7 +625,9 @@ namespace SynthRiderzManager.Content
             ContentFileRecord? primary = _database.GetPrimaryContentFile(type, item.id);
             if (primary != null &&
                 File.Exists(primary.FilePath) &&
-                FileUtils.IsPathInside(targetDirectory, primary.FilePath))
+                FileUtils.IsPathInside(targetDirectory, primary.FilePath) &&
+                (type != ContentType.Stage ||
+                    StageVariantPolicy.IsAllowed(targetDirectory, primary.FilePath, apiLegacy)))
             {
                 return new InstalledContentResolution(null, primary.FilePath);
             }
@@ -471,6 +635,8 @@ namespace SynthRiderzManager.Content
             ContentFileRecord? existing = _database.GetContentFilesCopy(type, item.id)
                 .Where(file => File.Exists(file.FilePath) &&
                     FileUtils.IsPathInside(targetDirectory, file.FilePath))
+                .Where(file => type != ContentType.Stage ||
+                    StageVariantPolicy.IsAllowed(targetDirectory, file.FilePath, apiLegacy))
                 .OrderByDescending(file => file.IsPrimary)
                 .ThenBy(file => file.FirstSeenAtUtc)
                 .FirstOrDefault();

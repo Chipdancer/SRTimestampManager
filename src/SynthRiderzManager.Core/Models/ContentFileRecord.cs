@@ -22,6 +22,14 @@ namespace SynthRiderzManager.Core.Models
         public bool IsPrimary { get; set; }
         public DateTime FirstSeenAtUtc { get; set; }
         public DateTime LastSeenAtUtc { get; set; }
+        public string? NormalizedFilename { get; set; }
+        public string? FirstSha256 { get; set; }
+        public DateTime? FirstDownloadedAtUtc { get; set; }
+        public StageTemplateVersion StageTemplateVersion { get; set; }
+        public string? StageTemplateSource { get; set; }
+        public int? StageVersion { get; set; }
+        public string? StagePlatform { get; set; }
+        public string? StageVariant { get; set; }
         public TimestampState? Timestamp { get; set; }
     }
 }

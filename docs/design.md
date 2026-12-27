@@ -86,6 +86,11 @@ live in `docs/testing.md`.
 | D72 | Non-map content identity is hash-first, so renames keep their record and avoid duplicate downloads | Fixed |
 | D73 | A local library can backfill missing archive files into an existing CDN mirror | Fixed |
 | D74 | A local CDN mirror can install content without the network | Fixed |
+| D75 | Stage installs follow the target layout and never mix legacy and current variants | Fixed |
+| D76 | Downloaded content gets a stable Z-style filename, with first-download provenance in the API cache | Fixed |
+| D77 | Content downloads prefer cached API metadata and call the API only for missing IDs or files | Fixed |
+| D78 | Cancellation is cooperative and exits without an unhandled exception | Fixed |
+| D79 | Reconciliation adopts a known hash and verbose stage warnings name the stage identity | Fixed |
 
 ## Implementation status
 
@@ -976,8 +981,8 @@ hash already match the API, even if its size differs from the CDN listing. If a 
 has the right Z ID and size but an unknown filename, install renames it to the CDN filename
 instead of downloading a duplicate. Draft files with a published, unpublished, or removed
 version are archived under `OLD_DRAFTS`; non-draft superseded versions use `OLD_VERSIONS`.
-The latest draft remains active when it is newer than the latest published version, so both
-the published map and the newer draft stay in `CustomSongs`.
+A draft is never promoted over a published, unpublished, or removed map, even when the
+draft has a newer `LastModified` value.
 If a CDN archive has no `synthriderz.meta.json`, install creates one before registration.
 The current version uses the API hash; an archived version uses the file SHA-256 because its
 site hash is not available. `--overwrite` forces a new copy. API
@@ -1006,13 +1011,18 @@ remain eligible so stale library entries can be cleaned up.
 
 | API state | Current version | Older versions with `--all-versions` |
 | --- | --- | --- |
-| Published | `CustomSongs`; a newer draft also stays in `CustomSongs` | `OLD_VERSIONS`, or `OLD_DRAFTS` for drafts |
+| Published | `CustomSongs` | `OLD_VERSIONS`, or `OLD_DRAFTS` for drafts |
 | Draft | `CustomSongs` | `OLD_DRAFTS` |
 | Unpublished | `CustomSongs` plus `UNPUBLISHED` copy | `OLD_VERSIONS` |
 | Removed | `REMOVED` copy; the active file stays in `CustomSongs` | `REMOVED` copies or `OLD_DRAFTS` for a known draft |
 
-The current version is the API `filename` when it matches a CDN object; otherwise the
-highest `vN` version, with `LastModified` and filename as tie-breakers. With the default
+The current version is the API `filename` when it matches a CDN object. A local mirror
+install uses the cached API snapshot for that ID, including its mapper, title, artist, and
+filename, when the status provider has no API item. Without a matching filename,
+srm groups the CDN files by map filename (stripping `DRAFT-`, the Z ID, `vN`, and any
+SHA-256 suffix), chooses the largest group, prefers a non-draft file, then uses the highest
+`vN` version with `LastModified` and filename as tie-breakers. Files whose filename belongs
+to a different map are ignored even when they are stored under the same Z ID. With the default
 latest-version selection, only that current file is considered for each included map.
 
 `download --scan-all` uses the same publication defaults. `--include-drafts` and
@@ -1041,7 +1051,8 @@ entry. The fallback is recorded on `TimestampState.ArchiveMetadataRejected`.
 ### D66 — CDN metadata and timestamp comparison
 
 Every CDN listing writes its `LastModified`, ETag, size, and filename into the matching
-`ContentMetadataSnapshot`. `CdnRepositoryInstaller` records every listed file before
+`ContentMetadataSnapshot`. The ETag, size, and filename come from the newest listed file;
+older files do not overwrite them. `CdnRepositoryInstaller` records every listed file before
 filtering, so a later `srm fix` can correct a known beatmap without another API request.
 `CdnLastModifiedUtc` is the oldest `LastModified` seen for the content key and
 `CdnNewestLastModifiedUtc` is the newest.
@@ -1971,12 +1982,16 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.22.2 is the current release. It keeps existing maps without `--overwrite`
-even when timestamp repair changed their archive size, summarizes kept paths unless
-`--verbose` is used, removes duplicate map actions, and keeps one content file per target
-filename. Version 1.22.1 added progress rows for local mirror scans, install planning,
-content reconciliation, and map or content processing, and limited ordinary local-map
-reuse hashing to `--overwrite` and `--verify-etag`. Version 1.22.0 aligned
+Version 1.23.0 is the current release. It follows the modern or legacy stage layout,
+normalizes avatar and playlist filenames with first-download provenance, records the stage
+template version for v1 and v2 files, reports progress during content downloads, handles
+Ctrl+C with exit code 130, and prefers cached API metadata. Version 1.22.2 kept existing
+maps without `--overwrite` even when timestamp repair changed their archive size,
+summarized kept paths unless `--verbose` was used, removed duplicate map actions, and kept
+one content file per target filename. Version 1.22.1 added progress rows for local mirror
+scans, install planning, content reconciliation, and map or content processing, and
+limited ordinary local-map reuse hashing to `--overwrite` and `--verify-etag`. Version
+1.22.0 aligned
 `srm cdn install` and `srm cdn backfill` around
 `--source <mirror>`, comma-separated or repeated `--type` values, and matching help
 sections. `install --dry-run` lists concrete file changes and writes no database or files.

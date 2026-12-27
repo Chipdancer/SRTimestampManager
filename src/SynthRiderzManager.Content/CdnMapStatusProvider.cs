@@ -142,11 +142,7 @@ namespace SynthRiderzManager.Content
             {
                 int[] batch = idArray.Skip(offset).Take(ParallelLookupLimit).ToArray();
                 var results = await Task.WhenAll(batch.Select(async id =>
-                    (Id: id, Result: await _contentApiSource.GetItemAsync<ContentItem>(
-                        contentType,
-                        id,
-                        _logger,
-                        cancellationToken))));
+                    (Id: id, Result: await GetContentItemAsync(contentType, id, cancellationToken))));
                 foreach (var (id, result) in results)
                 {
                     if (result.NotFound)
@@ -168,6 +164,29 @@ namespace SynthRiderzManager.Content
             }
 
             return statuses;
+        }
+
+        private async Task<(bool NotFound, bool Success, ContentItem? Item)> GetContentItemAsync(
+            ContentType contentType,
+            int id,
+            CancellationToken cancellationToken)
+        {
+            if (contentType == ContentType.Stage)
+            {
+                var stage = await _contentApiSource.GetItemAsync<StageItem>(
+                    contentType,
+                    id,
+                    _logger,
+                    cancellationToken);
+                return (stage.NotFound, stage.Success, stage.Item);
+            }
+
+            var item = await _contentApiSource.GetItemAsync<ContentItem>(
+                contentType,
+                id,
+                _logger,
+                cancellationToken);
+            return (item.NotFound, item.Success, item.Item);
         }
 
         private static CdnPublication ToPublication(ContentItem item) =>

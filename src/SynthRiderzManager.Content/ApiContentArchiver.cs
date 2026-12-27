@@ -20,13 +20,16 @@ namespace SynthRiderzManager.Content
     {
         private readonly ContentApiSource _contentApiSource;
         private readonly ILogHandler _logger;
+        private readonly LocalDatabase? _database;
 
         public ApiContentArchiver(
             ContentApiSource? contentApiSource,
-            ILogHandler logger)
+            ILogHandler logger,
+            LocalDatabase? database = null)
         {
             _contentApiSource = contentApiSource ?? new ContentApiSource();
             _logger = logger;
+            _database = database;
         }
 
         public async Task<CdnDownloadResult> ArchiveAsync(
@@ -63,6 +66,13 @@ namespace SynthRiderzManager.Content
                 .OrderBy(item => item.id)
                 .ToList();
 
+            DateTime fetchedAtUtc = DateTime.UtcNow;
+            foreach (ContentItem item in found.Where(item => item.id > 0))
+            {
+                _database?.RecordContentMetadata(
+                    ContentMetadataSnapshot.FromContentItem(item, contentType, fetchedAtUtc));
+            }
+
             if (options.DryRun)
             {
                 return new CdnDownloadResult(
@@ -96,27 +106,17 @@ namespace SynthRiderzManager.Content
                 }
 
                 string? sourceName = item.filename_original ?? item.filename;
-                string? fileName;
-                if (string.IsNullOrWhiteSpace(sourceName) &&
-                    contentType == ContentType.Playlist &&
-                    !string.IsNullOrWhiteSpace(item.name))
+                string normalizedSource = ContentFileNameBuilder.NormalizeSourceFileName(sourceName);
+                string extension = Path.GetExtension(normalizedSource);
+                if (extension.Length > 0 &&
+                    !ContentFileExtensions.IsAllowed(contentType, "file" + extension))
                 {
-                    fileName = ContentDownloadManager.GetSafePlaylistFileName(item.name, item.id);
+                    normalizedSource = "";
                 }
-                else
-                {
-                    fileName = ContentDownloadManager.GetSafeContentFileName(
-                        contentType,
-                        sourceName,
-                        item.id);
-                }
-
-                if (fileName == null &&
-                    contentType == ContentType.Playlist &&
-                    !string.IsNullOrWhiteSpace(item.name))
-                {
-                    fileName = ContentDownloadManager.GetSafePlaylistFileName(item.name, item.id);
-                }
+                string? fileName = ContentDownloadManager.GetSafeContentFileName(
+                    contentType,
+                    ContentFileNameBuilder.Build(contentType, item, normalizedSource),
+                    item.id);
 
                 if (fileName == null)
                 {
@@ -180,6 +180,9 @@ namespace SynthRiderzManager.Content
                             _logger);
                     }
 
+                    (string? sha256, _) =
+                        await FileUtils.ComputeFileHashesAsync(finalPath, cancellationToken);
+                    RecordFirstDownload(contentType, item, fileName, sha256);
                     downloaded++;
                     bytesDownloaded += new FileInfo(finalPath).Length;
                 }
@@ -212,6 +215,32 @@ namespace SynthRiderzManager.Content
                 skipped,
                 failed,
                 bytesDownloaded);
+        }
+
+        private void RecordFirstDownload(
+            ContentType contentType,
+            ContentItem item,
+            string fileName,
+            string? sha256)
+        {
+            if (_database == null)
+            {
+                return;
+            }
+
+            ContentMetadataSnapshot? metadata = _database.GetContentMetadata(
+                DownloadPolicy.FormatContentKey(contentType, item.id));
+            if (metadata == null)
+            {
+                return;
+            }
+
+            ContentMetadataSnapshot update = metadata.Clone();
+            update.NormalizedFilename = fileName;
+            update.DownloadOrigin ??= "api";
+            update.FirstDownloadSha256 ??= sha256;
+            update.FirstDownloadedAtUtc ??= DateTime.UtcNow;
+            _database.RecordContentMetadata(update);
         }
 
         private Uri? GetDownloadUri(ContentType contentType, ContentItem item)

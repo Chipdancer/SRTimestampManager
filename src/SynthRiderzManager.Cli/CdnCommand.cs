@@ -166,7 +166,12 @@ internal static class CdnCommand
         CdnDownloadResult result;
         if (contentType is ContentType.Avatar or ContentType.Playlist)
         {
-            var archiver = new ApiContentArchiver(new ContentApiSource(), logger);
+            var apiCache = new LocalDatabase(logger);
+            await apiCache.LoadApiCacheExisting(logMessages: false);
+            var archiver = new ApiContentArchiver(
+                new ContentApiSource(),
+                logger,
+                apiCache);
             try
             {
                 ConsoleOutput.WriteInfo($"Listing {contentType.ToString().ToLowerInvariant()} content from the Synthriderz API...");
@@ -186,6 +191,7 @@ internal static class CdnCommand
                         VerifyEtag: false,
                         ContentType: contentType),
                     cancellation.Token);
+                await apiCache.SaveApiCache();
             }
             catch (OperationCanceledException)
             {
@@ -549,7 +555,10 @@ internal static class CdnCommand
                 ConsoleOutput.WriteWarning(
                     $"Dry run: {Pluralize.Count(result.ItemsSelected, typeLabel)}, " +
                     $"{Pluralize.Count(result.FilesSelected, "file")}, " +
-                    $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written.");
+                    $"{CdnBulkDownloader.FormatBytes(result.BytesPlanned)}; no files written." +
+                    (result.StageLayoutSkipped > 0
+                        ? $" {NumberFormatter.FormatCount(result.StageLayoutSkipped)} legacy stage skipped."
+                        : ""));
                 PrintInstallPlan(
                     $"Planned {typeLabel} changes",
                     result.Changes,
@@ -685,14 +694,20 @@ internal static class CdnCommand
             if (dryRun)
             {
                 ConsoleOutput.WriteWarning($"Dry run: {Pluralize.Count(result.Found, "item")}, {NumberFormatter.FormatCount(result.Planned)} would be downloaded; " +
-                    "no files written.");
+                    "no files written." +
+                    (result.LegacySkipped > 0
+                        ? $" {NumberFormatter.FormatCount(result.LegacySkipped)} legacy stage skipped."
+                        : ""));
             }
             else if (result.Success)
             {
                 ConsoleOutput.WriteSuccess($"CDN {contentType.ToString().ToLowerInvariant()} install complete: " +
                     $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
                     $"{NumberFormatter.FormatCount(result.Reused)} reused, " +
-                    $"{NumberFormatter.FormatCount(result.Skipped)} skipped.");
+                    $"{NumberFormatter.FormatCount(result.Skipped)} skipped" +
+                    (result.LegacySkipped > 0
+                        ? $", {NumberFormatter.FormatCount(result.LegacySkipped)} legacy stage skipped"
+                        : "") + ".");
             }
             else
             {
@@ -701,7 +716,10 @@ internal static class CdnCommand
                     $"{NumberFormatter.FormatCount(result.Downloaded)} downloaded, " +
                     $"{NumberFormatter.FormatCount(result.Reused)} reused, " +
                     $"{NumberFormatter.FormatCount(result.Skipped)} skipped, " +
-                    $"{NumberFormatter.FormatCount(result.Failed)} failed. Review the errors above.");
+                    $"{NumberFormatter.FormatCount(result.Failed)} failed" +
+                    (result.LegacySkipped > 0
+                        ? $", {NumberFormatter.FormatCount(result.LegacySkipped)} legacy stage skipped"
+                        : "") + ". Review the errors above.");
             }
 
             return result.Success ? 0 : 1;

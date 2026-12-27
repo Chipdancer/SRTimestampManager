@@ -43,7 +43,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ProgressLog_SingleLineBlockLeavesNoBlankRows()
+        public static void ProgressLog_SingleLineBlockLeavesNoBlankRows()
         {
             var console = new FakeConsole { WindowWidth = 80 };
             var logger = new ConsoleLogHandler(console);
@@ -60,7 +60,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ProgressLog_CompletedLineOneLeavesNoBlankRows()
+        public static void ProgressLog_CompletedLineOneLeavesNoBlankRows()
         {
             var console = new FakeConsole { WindowWidth = 80 };
             var logger = new ConsoleLogHandler(console);

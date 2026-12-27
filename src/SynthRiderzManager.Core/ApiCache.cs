@@ -305,6 +305,35 @@ namespace SynthRiderzManager.Core
                      !string.Equals(existing.CdnETag, snapshot.CdnETag, StringComparison.OrdinalIgnoreCase)) ||
                     (!string.IsNullOrEmpty(snapshot.CdnFileName) &&
                      !string.Equals(existing.CdnFileName, snapshot.CdnFileName, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(snapshot.NormalizedFilename) &&
+                     !string.Equals(
+                         existing.NormalizedFilename,
+                         snapshot.NormalizedFilename,
+                         StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(snapshot.DownloadOrigin) &&
+                     !string.Equals(
+                         existing.DownloadOrigin,
+                         snapshot.DownloadOrigin,
+                         StringComparison.OrdinalIgnoreCase)) ||
+                    snapshot.StageTemplateVersion != StageTemplateVersion.Unknown &&
+                        existing.StageTemplateVersion != snapshot.StageTemplateVersion ||
+                    (!string.IsNullOrEmpty(snapshot.StageTemplateSource) &&
+                     !string.Equals(
+                         existing.StageTemplateSource,
+                         snapshot.StageTemplateSource,
+                         StringComparison.OrdinalIgnoreCase)) ||
+                    (snapshot.StageVersion.HasValue &&
+                     existing.StageVersion != snapshot.StageVersion) ||
+                    (!string.IsNullOrEmpty(snapshot.StagePlatform) &&
+                     !string.Equals(
+                         existing.StagePlatform,
+                         snapshot.StagePlatform,
+                         StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(snapshot.StageVariant) &&
+                     !string.Equals(
+                         existing.StageVariant,
+                         snapshot.StageVariant,
+                         StringComparison.OrdinalIgnoreCase)) ||
                     existing.FetchedAtUtc != snapshot.FetchedAtUtc ||
                     !string.Equals(existing.MetadataJson, snapshot.MetadataJson, StringComparison.Ordinal);
                 existing.ContentType = snapshot.ContentType;
@@ -344,6 +373,28 @@ namespace SynthRiderzManager.Core
                 existing.CdnETag = snapshot.CdnETag ?? existing.CdnETag;
                 existing.CdnSize = snapshot.CdnSize ?? existing.CdnSize;
                 existing.CdnFileName = snapshot.CdnFileName ?? existing.CdnFileName;
+                existing.NormalizedFilename =
+                    snapshot.NormalizedFilename ?? existing.NormalizedFilename;
+                existing.DownloadOrigin = snapshot.DownloadOrigin ?? existing.DownloadOrigin;
+                existing.FirstDownloadSha256 =
+                    existing.FirstDownloadSha256 ?? snapshot.FirstDownloadSha256;
+                existing.FirstDownloadedAtUtc =
+                    existing.FirstDownloadedAtUtc ?? snapshot.FirstDownloadedAtUtc;
+                if (existing.FirstDownloadedAtUtc.HasValue &&
+                    snapshot.FirstDownloadedAtUtc.HasValue &&
+                    snapshot.FirstDownloadedAtUtc.Value < existing.FirstDownloadedAtUtc.Value)
+                {
+                    existing.FirstDownloadedAtUtc = snapshot.FirstDownloadedAtUtc;
+                }
+                if (snapshot.StageTemplateVersion != StageTemplateVersion.Unknown)
+                {
+                    existing.StageTemplateVersion = snapshot.StageTemplateVersion;
+                }
+                existing.StageTemplateSource =
+                    snapshot.StageTemplateSource ?? existing.StageTemplateSource;
+                existing.StageVersion = snapshot.StageVersion ?? existing.StageVersion;
+                existing.StagePlatform = snapshot.StagePlatform ?? existing.StagePlatform;
+                existing.StageVariant = snapshot.StageVariant ?? existing.StageVariant;
                 existing.FetchedAtUtc = snapshot.FetchedAtUtc;
                 existing.MetadataJson = snapshot.MetadataJson;
                 if (changed)
@@ -513,26 +564,30 @@ namespace SynthRiderzManager.Core
                     existing.CdnLastModifiedUtc = timestampUtc;
                     changed = true;
                 }
-                if (!existing.CdnNewestLastModifiedUtc.HasValue ||
-                    timestampUtc > existing.CdnNewestLastModifiedUtc.Value)
+
+                bool isNewest = !existing.CdnNewestLastModifiedUtc.HasValue ||
+                    timestampUtc >= existing.CdnNewestLastModifiedUtc.Value;
+                if (isNewest)
                 {
                     existing.CdnNewestLastModifiedUtc = timestampUtc;
-                    changed = true;
-                }
-                if (!string.Equals(existing.CdnETag, etag, StringComparison.OrdinalIgnoreCase))
-                {
-                    existing.CdnETag = etag;
-                    changed = true;
-                }
-                if (existing.CdnSize != size)
-                {
-                    existing.CdnSize = size;
-                    changed = true;
-                }
-                if (!string.Equals(existing.CdnFileName, fileName, StringComparison.OrdinalIgnoreCase))
-                {
-                    existing.CdnFileName = fileName;
-                    changed = true;
+                    if (!string.Equals(existing.CdnETag, etag, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing.CdnETag = etag;
+                        changed = true;
+                    }
+                    if (existing.CdnSize != size)
+                    {
+                        existing.CdnSize = size;
+                        changed = true;
+                    }
+                    if (!string.Equals(
+                            existing.CdnFileName,
+                            fileName,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing.CdnFileName = fileName;
+                        changed = true;
+                    }
                 }
 
                 if (changed)

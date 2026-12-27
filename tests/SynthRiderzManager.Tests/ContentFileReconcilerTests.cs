@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using SynthRiderzManager.Core;
@@ -90,7 +91,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public async Task ReconcileAsync_ReportsDuplicateHashAndKeepsTheExistingRecord()
+        public async Task ReconcileAsync_RegistersDuplicateHashUnderTheExistingContentId()
         {
             string primaryPath = Path.Combine(_stages, "primary.stage");
             string duplicatePath = Path.Combine(_stages, "duplicate.stage");
@@ -121,11 +122,48 @@ namespace SynthRiderzManager.Tests
                 _logger);
 
             Assert.Equal(0, result.Renamed);
+            Assert.Equal(0, result.Unmanaged);
+            Assert.Equal(2, result.Matched);
             Assert.Equal(1, result.Duplicates);
+            List<ContentFileRecord> records =
+                database.GetContentFilesCopy(ContentType.Stage, 12);
+            Assert.Equal(2, records.Count);
+            Assert.Contains(records, record => record.FilePath == primaryPath && record.IsPrimary);
+            Assert.Contains(records, record => record.FilePath == duplicatePath && !record.IsPrimary);
+            Assert.True(File.Exists(duplicatePath));
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_RecoversAFileFromTheApiCacheFirstDownloadHash()
+        {
+            string path = Path.Combine(_stages, "from-api-cache.stage");
+            await File.WriteAllTextAsync(path, "stage payload");
+            (string sha256, string md5) = await HashAsync(path);
+            var database = new LocalDatabase(_logger);
+            database.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 12),
+                ContentType = ContentType.Stage,
+                SiteId = 12,
+                NormalizedFilename = "12-Recovered-PC.stage",
+                FirstDownloadSha256 = sha256,
+                FirstDownloadedAtUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Matched);
+            Assert.Equal(0, result.Unmanaged);
             ContentFileRecord record = Assert.Single(
                 database.GetContentFilesCopy(ContentType.Stage, 12));
-            Assert.Equal(primaryPath, record.FilePath);
-            Assert.True(File.Exists(duplicatePath));
+            Assert.Equal(sha256, record.Sha256);
+            Assert.Equal(md5, record.Md5);
+            Assert.True(record.IsPrimary);
         }
 
         [Fact]

@@ -561,16 +561,14 @@ namespace SynthRiderzManager.Content
                 ContentType.Stage => FirstNonEmpty(
                     metadata?.CdnFileName,
                     metadata?.Filename),
-                ContentType.Avatar => FirstNonEmpty(
-                    metadata?.FilenameOriginal,
-                    metadata?.Filename),
-                ContentType.Playlist => FirstNonEmpty(
-                    metadata?.FilenameOriginal,
-                    metadata?.Filename,
-                    string.IsNullOrWhiteSpace(metadata?.Name)
-                        ? null
-                        : metadata!.Name + ".playlist"),
-                _ => null,
+                _ => metadata == null
+                    ? null
+                    : ContentFileNameBuilder.Build(
+                        contentType,
+                        metadata,
+                        metadata.FilenameOriginal ??
+                            metadata.Filename ??
+                            localName),
             };
 
             string chosen = localName;
@@ -584,10 +582,15 @@ namespace SynthRiderzManager.Content
             }
             else if (contentType == ContentType.Stage)
             {
-                if (!string.IsNullOrWhiteSpace(metadataName) &&
+                if (metadata != null &&
                     (onlyLocalFileForId || ContainsWhitespace(localName)))
                 {
-                    chosen = metadataName!;
+                    chosen = ContentFileNameBuilder.Build(
+                        contentType,
+                        metadata,
+                        metadata.FilenameOriginal ??
+                            metadata.Filename ??
+                            localName);
                 }
             }
             else if (!string.IsNullOrWhiteSpace(metadataName))

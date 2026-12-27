@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using Newtonsoft.Json;
+using SynthRiderzManager.Core;
 
 namespace SynthRiderzManager.Core.Models
 {
@@ -47,6 +48,15 @@ namespace SynthRiderzManager.Core.Models
         public string? CdnETag { get; set; }
         public long? CdnSize { get; set; }
         public string? CdnFileName { get; set; }
+        public string? NormalizedFilename { get; set; }
+        public string? DownloadOrigin { get; set; }
+        public string? FirstDownloadSha256 { get; set; }
+        public DateTime? FirstDownloadedAtUtc { get; set; }
+        public StageTemplateVersion StageTemplateVersion { get; set; }
+        public string? StageTemplateSource { get; set; }
+        public int? StageVersion { get; set; }
+        public string? StagePlatform { get; set; }
+        public string? StageVariant { get; set; }
         public DateTime FetchedAtUtc { get; set; }
         public string? MetadataJson { get; set; }
 
@@ -101,6 +111,22 @@ namespace SynthRiderzManager.Core.Models
                 throw new ArgumentNullException(nameof(item));
             }
 
+            string sourceName = item.filename_original ?? item.filename ?? "";
+            StageFileParts stageParts = StageFileIdentity.Parse(sourceName, item.version);
+            StageTemplateVersion stageTemplate = StageTemplateVersion.Unknown;
+            string? stageTemplateSource = null;
+            if (item is StageItem stage)
+            {
+                stageTemplate = StageFileIdentity.ResolveTemplate(
+                    stage.legacy,
+                    sourceName,
+                    ParseTimestamp(stage.published_at) ??
+                        ParseTimestamp(stage.created_at),
+                    isCurrentApiFile: true,
+                    out string source);
+                stageTemplateSource = source;
+            }
+
             return new ContentMetadataSnapshot
             {
                 ContentKey = DownloadPolicy.FormatContentKey(type, item.id),
@@ -122,6 +148,10 @@ namespace SynthRiderzManager.Core.Models
                     : null,
                 Filename = item.filename,
                 FilenameOriginal = item.filename_original,
+                NormalizedFilename = type == ContentType.Map
+                    ? item.filename
+                    : ContentFileNameBuilder.Build(type, item, sourceName),
+                DownloadOrigin = "api",
                 Description = item.description,
                 YoutubeUrl = item.youtube_url,
                 CoverUrl = item.cover_url,
@@ -138,6 +168,11 @@ namespace SynthRiderzManager.Core.Models
                 UpdatedAtUtc = ParseTimestamp(item.updated_at),
                 CreatedAtUtc = ParseTimestamp(item.created_at),
                 UploadedAtUtc = ParseTimestamp(item.uploaded_at),
+                StageVersion = item is StageItem ? item.version : null,
+                StagePlatform = item is StageItem ? stageParts.Platform : null,
+                StageVariant = item is StageItem ? stageParts.Variant : null,
+                StageTemplateVersion = stageTemplate,
+                StageTemplateSource = stageTemplateSource,
                 FetchedAtUtc = fetchedAtUtc,
                 MetadataJson = JsonConvert.SerializeObject(item, Formatting.None),
             };

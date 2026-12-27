@@ -4,6 +4,7 @@ namespace SynthRiderzManager.Core.Models
 {
     public sealed class StageItem : ContentItem
     {
+        public bool legacy { get; set; }
         public string? quest_filename_original { get; set; }
         public List<StageFileReference>? latest_files { get; set; }
     }

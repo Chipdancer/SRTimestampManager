@@ -209,16 +209,96 @@ namespace SynthRiderzManager.Core
                         continue;
                     }
 
-                    if (database.GetContentFilesByHashCopy(
-                            contentType,
-                            hashes.sha256,
-                            hashes.md5,
-                            info.Length).Count > 0)
+                    List<ContentFileRecord> duplicateMatches = database.GetContentFilesByHashCopy(
+                        contentType,
+                        hashes.sha256,
+                        hashes.md5,
+                        info.Length);
+                    if (duplicateMatches.Count > 0)
                     {
+                        ContentFileRecord source = duplicateMatches
+                            .OrderByDescending(file => file.IsPrimary)
+                            .ThenBy(file => file.FirstSeenAtUtc)
+                            .First();
+                        database.RecordContentFile(new ContentFileRecord
+                        {
+                            ContentKey = source.ContentKey,
+                            VoteIdentityId = source.VoteIdentityId,
+                            FileRole = source.FileRole,
+                            ContentType = contentType,
+                            ContentId = source.ContentId,
+                            FilePath = fullPath,
+                            Sha256 = hashes.sha256,
+                            Md5 = hashes.md5,
+                            Length = info.Length,
+                            LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
+                            Status = source.Status,
+                            IsPrimary = false,
+                            FirstSeenAtUtc = seenAtUtc,
+                            LastSeenAtUtc = seenAtUtc,
+                            NormalizedFilename = Path.GetFileName(fullPath),
+                            FirstSha256 = source.FirstSha256 ?? hashes.sha256,
+                            FirstDownloadedAtUtc = source.FirstDownloadedAtUtc,
+                            StageVersion = source.StageVersion,
+                            StagePlatform = source.StagePlatform,
+                            StageVariant = source.StageVariant,
+                            StageTemplateVersion = source.StageTemplateVersion,
+                            StageTemplateSource = source.StageTemplateSource,
+                        });
+                        matched++;
                         duplicates++;
                         logger.DebugLog(
                             $"Duplicate {contentType.ToString().ToLowerInvariant()} file {fullPath} " +
-                            "matches an existing record; leaving it unmanaged.");
+                            $"registered under content ID {source.ContentId}.");
+                        continue;
+                    }
+
+                    ContentMetadataSnapshot? apiHashMatch = database
+                        .GetContentMetadataCopy()
+                        .FirstOrDefault(snapshot =>
+                            snapshot.ContentType == contentType &&
+                            snapshot.SiteId > 0 &&
+                            !string.IsNullOrWhiteSpace(snapshot.FirstDownloadSha256) &&
+                            string.Equals(
+                                snapshot.FirstDownloadSha256,
+                                hashes.sha256,
+                                StringComparison.OrdinalIgnoreCase));
+                    if (apiHashMatch != null)
+                    {
+                        bool isPrimary = database
+                            .GetContentFilesCopy(contentType, apiHashMatch.SiteId)
+                            .Count == 0;
+                        StageFileParts stageParts = StageFileIdentity.Parse(
+                            Path.GetFileName(fullPath),
+                            apiHashMatch.StageVersion ?? 0);
+                        database.RecordContentFile(new ContentFileRecord
+                        {
+                            ContentKey = apiHashMatch.ContentKey,
+                            FileRole = contentType.ToString().ToLowerInvariant(),
+                            ContentType = contentType,
+                            ContentId = apiHashMatch.SiteId,
+                            FilePath = fullPath,
+                            Sha256 = hashes.sha256,
+                            Md5 = hashes.md5,
+                            Length = info.Length,
+                            LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
+                            Status = "installed",
+                            IsPrimary = isPrimary,
+                            FirstSeenAtUtc = seenAtUtc,
+                            LastSeenAtUtc = seenAtUtc,
+                            NormalizedFilename = Path.GetFileName(fullPath),
+                            FirstSha256 = hashes.sha256,
+                            FirstDownloadedAtUtc = apiHashMatch.FirstDownloadedAtUtc,
+                            StageVersion = stageParts.Version,
+                            StagePlatform = stageParts.Platform,
+                            StageVariant = stageParts.Variant,
+                            StageTemplateVersion = apiHashMatch.StageTemplateVersion,
+                            StageTemplateSource = apiHashMatch.StageTemplateSource,
+                        });
+                        matched++;
+                        logger.DebugLog(
+                            $"Recovered {contentType.ToString().ToLowerInvariant()} file {fullPath} " +
+                            $"from the API cache hash for content ID {apiHashMatch.SiteId}.");
                         continue;
                     }
 

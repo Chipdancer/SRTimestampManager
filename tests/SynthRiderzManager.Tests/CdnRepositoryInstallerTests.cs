@@ -203,6 +203,47 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task InstallAsync_PublishedMapKeepsNewerDraftInOldDrafts()
+        {
+            string publishedKey = "beatmaps/9675/9675-Jinlinji-ZaxasawaQa.synth";
+            string draftKey = "beatmaps/9675/DRAFT-9675-v1-Jinlinji-ZaxasawaQa.synth";
+            byte[] published = CreateArchive(9675, "hash-9675-v5");
+            byte[] draft = CreateArchive(9675, "hash-9675-v1");
+            string publishedPath = Path.Combine(_customSongs, Path.GetFileName(publishedKey));
+            string draftPath = Path.Combine(
+                _customSongs,
+                ArchiveFolders.OldDrafts,
+                Path.GetFileName(draftKey));
+            Directory.CreateDirectory(Path.GetDirectoryName(draftPath)!);
+            await File.WriteAllBytesAsync(publishedPath, published);
+            await File.WriteAllBytesAsync(draftPath, draft);
+            MapItem map = CreateMap(9675, publishedKey, published: true, isDraft: false);
+            using var server = new TestHttpServer();
+            server.Enqueue(200, ListingXmlWithTimes(
+                (publishedKey, published, "2024-01-01T00:00:00Z"),
+                (draftKey, draft, "2026-01-01T00:00:00Z")));
+
+            CdnRepositoryResult result = await InstallAsync(
+                server,
+                new Dictionary<int, CdnContentStatus>
+                {
+                    [9675] = new CdnContentStatus(9675, CdnPublication.Published, map),
+                });
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.FilesFound);
+            Assert.True(File.Exists(draftPath));
+            Assert.False(File.Exists(Path.Combine(_customSongs, Path.GetFileName(draftKey))));
+            Assert.DoesNotContain(
+                result.Changes!,
+                change => change.Action == "move" &&
+                    string.Equals(
+                        Path.GetFileName(change.Path),
+                        Path.GetFileName(draftKey),
+                        StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
         public async Task InstallAsync_DraftRoutesCurrentToCustomSongsAndOldToOldDrafts()
         {
             string v1Key = "beatmaps/77/DRAFT-77-v1-song.synth";
@@ -465,7 +506,101 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public async Task InstallAsync_KeepsNewerDraftAlongsidePublishedVersion()
+        public async Task InstallAsync_LocalMirrorUsesCachedPublishedFilenameForCurrent()
+        {
+            string mirrorRoot = Path.Combine(_directory, "mirror");
+            string mirrorMapDirectory = Path.Combine(mirrorRoot, "beatmaps", "9675");
+            Directory.CreateDirectory(mirrorMapDirectory);
+            string publishedKey = "9675-Jinlinji-ZaxasawaQa.synth";
+            string strayKey = "9675-v2-The-Baseballs-Umbrella-Single-Edit-Picoiva.synth";
+            string publishedPath = Path.Combine(mirrorMapDirectory, publishedKey);
+            string strayPath = Path.Combine(mirrorMapDirectory, strayKey);
+            await File.WriteAllBytesAsync(
+                publishedPath,
+                CreateArchive(9675, "hash-9675-v5"));
+            await File.WriteAllBytesAsync(
+                strayPath,
+                CreateArchive(9675, "hash-9675-stray"));
+            File.SetLastWriteTimeUtc(publishedPath, new DateTime(2025, 3, 19, 22, 34, 33, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(strayPath, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var seed = new LocalDatabase(_logger);
+            seed.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = "map:9675",
+                ContentType = ContentType.Map,
+                SiteId = 9675,
+                SiteVersion = 5,
+                SiteHash = "hash-9675-v5",
+                Published = true,
+                IsDraft = false,
+                Title = "Jīnlínjiǎ(金鳞甲)",
+                Artist = "洛天依",
+                Mapper = "ZaxasawaQa",
+                Filename = publishedKey,
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+            Assert.True(await seed.Save(force: true), string.Join(" | ", _logger.ErrorMessages));
+            var installer = new CdnRepositoryInstaller(
+                CdnCatalog.ForLocalMirror(mirrorRoot),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnRepositoryResult result = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    _customSongs,
+                    DryRun: true,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.FilesFound);
+            CdnInstallPlanItem change = Assert.Single(result.Changes!);
+            Assert.Equal(Path.Combine(_customSongs, publishedKey), change.Path);
+        }
+
+        [Fact]
+        public async Task InstallAsync_LocalMirrorIgnoresAStrayFileFromAnotherMap()
+        {
+            string mirrorRoot = Path.Combine(_directory, "mirror");
+            string mirrorMapDirectory = Path.Combine(mirrorRoot, "beatmaps", "9675");
+            Directory.CreateDirectory(mirrorMapDirectory);
+            string publishedKey = "9675-Jinlinji-ZaxasawaQa.synth";
+            string strayKey = "9675-v2-The-Baseballs-Umbrella-Single-Edit-Picoiva.synth";
+            string draftKey = "DRAFT-9675-v1-Jinlinji-ZaxasawaQa.synth";
+            await File.WriteAllBytesAsync(
+                Path.Combine(mirrorMapDirectory, publishedKey),
+                CreateArchive(9675, "hash-9675-v5"));
+            await File.WriteAllBytesAsync(
+                Path.Combine(mirrorMapDirectory, strayKey),
+                CreateArchive(9675, "hash-9675-stray"));
+            await File.WriteAllBytesAsync(
+                Path.Combine(mirrorMapDirectory, draftKey),
+                CreateArchive(9675, "hash-9675-v1"));
+            var installer = new CdnRepositoryInstaller(
+                CdnCatalog.ForLocalMirror(mirrorRoot),
+                new LocalCdnStatusProvider(),
+                new CustomFileManager(_logger),
+                _logger);
+
+            CdnRepositoryResult result = await installer.InstallAsync(
+                new CdnRepositoryOptions(
+                    _customSongs,
+                    DryRun: true,
+                    LatestVersionOnly: false,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(2, result.FilesFound);
+            Assert.DoesNotContain(
+                result.Changes!,
+                change => change.Path.Contains("The-Baseballs", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("different map", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task InstallAsync_KeepsNewerDraftArchivedForPublishedMap()
         {
             string draftKey = "beatmaps/42/DRAFT-42-v11-song.synth";
             string publishedKey = "beatmaps/42/42-v2-song.synth";
@@ -475,7 +610,6 @@ namespace SynthRiderzManager.Tests
             server.Enqueue(200, ListingXmlWithTimes(
                 (publishedKey, payload, "2023-01-01T00:00:00Z"),
                 (draftKey, payload, "2024-01-01T00:00:00Z")));
-            server.Enqueue(200, payload);
             server.Enqueue(200, payload);
 
             CdnRepositoryResult result = await InstallAsync(
@@ -487,8 +621,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(publishedKey))));
-            Assert.True(File.Exists(Path.Combine(_customSongs, Path.GetFileName(draftKey))));
-            Assert.False(Directory.Exists(Path.Combine(_customSongs, ArchiveFolders.OldDrafts)));
+            Assert.False(File.Exists(Path.Combine(_customSongs, Path.GetFileName(draftKey))));
         }
 
         [Fact]

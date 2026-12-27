@@ -577,9 +577,9 @@ namespace SynthRiderzManager.Tests
             Assert.True(avatar.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.True(playlist.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.True(File.Exists(Path.Combine(
-                output, "models", "avatars", "113", "MichuPup.vrm")));
+                output, "models", "avatars", "113", "113-MICHUPUP.vrm")));
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "3209", "Video Game & 8 Bit.playlist")));
+                output, "playlists", "3209", "3209-Video-Game-and-8-Bit.playlist")));
         }
 
         [Fact]
@@ -613,17 +613,17 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(6, result.Downloaded);
             Assert.Equal(0, result.Failed);
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "413", "Reynoldszahl _2300.playlist")));
+                output, "playlists", "413", "413-Reynoldszahl-2300.playlist")));
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "1006", "EDM Playlist - _3.playlist")));
+                output, "playlists", "1006", "1006-EDM-Playlist-3.playlist")));
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "1672", "lost _ sreicht mir.playlist")));
+                output, "playlists", "1672", "1672-lost-sreicht-mir.playlist")));
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "1815", "{(_Happy_)#B-Day}.playlist")));
+                output, "playlists", "1815", "1815-Happy-B-Day.playlist")));
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "3134", "HOLY S___!.playlist")));
+                output, "playlists", "3134", "3134-HOLY-S.playlist")));
             Assert.True(File.Exists(Path.Combine(
-                output, "playlists", "3461", "Maps by ._YaMimikyu_.playlist")));
+                output, "playlists", "3461", "3461-Maps-by-YaMimikyu.playlist")));
         }
 
         private static string ListingXml(

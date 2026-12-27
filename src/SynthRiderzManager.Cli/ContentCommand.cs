@@ -209,7 +209,8 @@ internal static class ContentCommand
                 ConsoleOutput.WriteLogLine(
                     $"Dry run: {Pluralize.Count(result.Found, $"{ContentTypeName(contentType)} item")}; " +
                     $"{result.Planned} would be downloaded; {result.Reused} reused; " +
-                    $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped.");
+                    $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped" +
+                    LegacySuffix(result) + ".");
             }
             else
             {
@@ -217,7 +218,8 @@ internal static class ContentCommand
                     $"Downloaded {result.Downloaded} of {result.Found} " +
                     $"{Pluralize.Word(result.Found, $"{ContentTypeName(contentType)} item")}; " +
                     $"{result.Reused} reused; {result.Failed} failed; " +
-                    $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped; " +
+                    $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped" +
+                    LegacySuffix(result) + "; " +
                     $"{Pluralize.Count(result.Refreshed, "timestamp")} refreshed.");
             }
             if (!result.Success)
@@ -232,7 +234,10 @@ internal static class ContentCommand
         if (exitCode == 0 && !dryRun && nonMapTypes.Count > 0)
         {
             ConsoleOutput.WriteLogLine("Downloads complete.");
-            ConsoleOutput.WriteLogLine("Return to Synth Riders and refresh custom content.");
+            ConsoleOutput.WriteLogLine(
+                SynthRidersProcessGuard.Check(out _) == SynthRidersProcessGuard.CheckResult.Running
+                    ? "Return to Synth Riders and refresh custom content."
+                    : "Launch Synth Riders and refresh custom content.");
         }
         return exitCode;
     }
@@ -444,6 +449,11 @@ internal static class ContentCommand
         contentType = default;
         return false;
     }
+
+    private static string LegacySuffix(ContentDownloadResult result) =>
+        result.LegacySkipped > 0
+            ? $"; {result.LegacySkipped} legacy stage skipped"
+            : "";
 
     private static string ContentTypeName(ContentType contentType) =>
         contentType.ToString().ToLowerInvariant();

@@ -360,7 +360,25 @@ namespace SynthRiderzManager.Core
                     existing.Status != record.Status ||
                     existing.IsPrimary != record.IsPrimary ||
                     existing.VoteIdentityId != record.VoteIdentityId ||
-                    existing.FileRole != record.FileRole;
+                    existing.FileRole != record.FileRole ||
+                    !string.Equals(
+                        existing.NormalizedFilename,
+                        record.NormalizedFilename,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    existing.StageTemplateVersion != record.StageTemplateVersion ||
+                    !string.Equals(
+                        existing.StageTemplateSource,
+                        record.StageTemplateSource,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    existing.StageVersion != record.StageVersion ||
+                    !string.Equals(
+                        existing.StagePlatform,
+                        record.StagePlatform,
+                        StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(
+                        existing.StageVariant,
+                        record.StageVariant,
+                        StringComparison.OrdinalIgnoreCase);
                 RemoveContentFileFromIndex(existing);
                 existing.Sha256 = record.Sha256;
                 existing.Md5 = record.Md5;
@@ -370,6 +388,20 @@ namespace SynthRiderzManager.Core
                 existing.IsPrimary = record.IsPrimary;
                 existing.VoteIdentityId = record.VoteIdentityId;
                 existing.FileRole = record.FileRole;
+                existing.NormalizedFilename =
+                    record.NormalizedFilename ?? existing.NormalizedFilename;
+                existing.FirstSha256 = existing.FirstSha256 ?? record.FirstSha256;
+                existing.FirstDownloadedAtUtc =
+                    existing.FirstDownloadedAtUtc ?? record.FirstDownloadedAtUtc;
+                if (record.StageTemplateVersion != StageTemplateVersion.Unknown)
+                {
+                    existing.StageTemplateVersion = record.StageTemplateVersion;
+                }
+                existing.StageTemplateSource =
+                    record.StageTemplateSource ?? existing.StageTemplateSource;
+                existing.StageVersion = record.StageVersion ?? existing.StageVersion;
+                existing.StagePlatform = record.StagePlatform ?? existing.StagePlatform;
+                existing.StageVariant = record.StageVariant ?? existing.StageVariant;
                 existing.LastSeenAtUtc = record.LastSeenAtUtc;
                 existing.Timestamp = record.Timestamp;
                 AddContentFileToIndex(existing);

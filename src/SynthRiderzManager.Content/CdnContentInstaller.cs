@@ -40,7 +40,8 @@ namespace SynthRiderzManager.Content
         long BytesPlanned,
         long BytesDownloaded,
         IReadOnlyList<CdnInstallPlanItem>? Changes = null,
-        IReadOnlyList<CdnInstallSkip>? Ignored = null);
+        IReadOnlyList<CdnInstallSkip>? Ignored = null,
+        int StageLayoutSkipped = 0);
 
     /// <summary>
     /// Installs non-map CDN content into the live content folders. Stage archives keep
@@ -121,6 +122,42 @@ namespace SynthRiderzManager.Content
                 filtered,
                 options.LatestVersionOnly,
                 options.ContentType);
+            int stageLayoutSkipped = 0;
+            if (options.ContentType == ContentType.Stage)
+            {
+                Dictionary<int, string[]> stageFilesById = filtered
+                    .GroupBy(file => file.ContentId)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => group.Select(file => file.FileName).ToArray());
+                selected = selected
+                    .Where(file =>
+                    {
+                        bool apiLegacy =
+                            statuses.TryGetValue(file.ContentId, out CdnContentStatus? status) &&
+                            status.Item is StageItem { legacy: true };
+                        if (StageVariantPolicy.IsAllowed(
+                                targetDirectory,
+                                file.FileName,
+                                stageFilesById[file.ContentId],
+                                apiLegacy))
+                        {
+                            return true;
+                        }
+
+                        stageLayoutSkipped++;
+                        return false;
+                    })
+                    .ToList();
+                if (stageLayoutSkipped > 0 && _logger is IWarningLogHandler layoutWarnings)
+                {
+                    layoutWarnings.WarningLog(
+                        $"Skipped {Pluralize.Count(stageLayoutSkipped, "stage file")} that does not " +
+                        "match the target layout. SynthRidersUC uses .stage for PC and .stagedroid " +
+                        "for Quest; .spinstage, .stagequest, and .spinstagequest are legacy.");
+                }
+            }
+
             int selectedBeforeNameDeduplication = selected.Count;
             selected = selected
                 .GroupBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
@@ -183,7 +220,8 @@ namespace SynthRiderzManager.Content
                     unknown,
                     plan.Bytes,
                     0,
-                    Changes: plan.Changes);
+                    Changes: plan.Changes,
+                    StageLayoutSkipped: stageLayoutSkipped);
             }
 
             var changedPaths = new HashSet<string>(
@@ -344,7 +382,8 @@ namespace SynthRiderzManager.Content
                 unknown,
                 plan.Bytes,
                 bytesDownloaded,
-                Changes: plan.Changes);
+                Changes: plan.Changes,
+                StageLayoutSkipped: stageLayoutSkipped);
         }
 
         private async Task<ContentInstallPlan> BuildPlanAsync(
@@ -446,7 +485,14 @@ namespace SynthRiderzManager.Content
             CdnContentInstallOptions options,
             CancellationToken cancellationToken)
         {
-            string remotePath = Path.GetFullPath(Path.Combine(targetDirectory, file.FileName));
+            string targetName = status?.Item != null &&
+                file.ContentType != ContentType.Stage
+                ? ContentFileNameBuilder.Build(
+                    file.ContentType,
+                    status.Item,
+                    file.FileName)
+                : file.FileName;
+            string remotePath = Path.GetFullPath(Path.Combine(targetDirectory, targetName));
             List<ContentFileRecord> sameContent = _files.db
                 .GetContentFilesCopy(file.ContentType, file.ContentId)
                 .Where(record => File.Exists(record.FilePath) &&
@@ -729,9 +775,43 @@ namespace SynthRiderzManager.Content
                 IsPrimary = isPrimary,
                 FirstSeenAtUtc = DateTime.UtcNow,
                 LastSeenAtUtc = DateTime.UtcNow,
+                NormalizedFilename = Path.GetFileName(path),
+                FirstSha256 = sha256,
+                FirstDownloadedAtUtc = DateTime.UtcNow,
                 Timestamp = timestampState,
             };
+            if (file.ContentType == ContentType.Stage)
+            {
+                StageFileParts parts = StageFileIdentity.Parse(
+                    file.FileName,
+                    item?.version ?? file.VersionNumber);
+                record.StageVersion = parts.Version;
+                record.StagePlatform = parts.Platform;
+                record.StageVariant = parts.Variant;
+                bool? apiLegacy = item is StageItem stage ? stage.legacy : null;
+                record.StageTemplateVersion = StageFileIdentity.ResolveTemplate(
+                    apiLegacy,
+                    file.FileName,
+                    file.LastModifiedUtc.UtcDateTime,
+                    isCurrentApiFile: false,
+                    out string source);
+                record.StageTemplateSource = source;
+            }
             _files.db.RecordContentFile(record);
+            if (item != null)
+            {
+                ContentMetadataSnapshot? metadata = _files.db.GetContentMetadata(
+                    DownloadPolicy.FormatContentKey(file.ContentType, file.ContentId));
+                if (metadata != null)
+                {
+                    ContentMetadataSnapshot update = metadata.Clone();
+                    update.NormalizedFilename = Path.GetFileName(path);
+                    update.DownloadOrigin ??= "cdn";
+                    update.FirstDownloadSha256 ??= sha256;
+                    update.FirstDownloadedAtUtc ??= DateTime.UtcNow;
+                    _files.db.RecordContentMetadata(update);
+                }
+            }
             _files.db.ClearContentTombstone(file.ContentType, file.ContentId);
             return record;
         }

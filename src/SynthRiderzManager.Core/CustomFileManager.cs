@@ -1677,8 +1677,21 @@ namespace SynthRiderzManager.Core
                         if (!rowsByName.TryGetValue(relativeName, out var row) &&
                             !rowsByName.TryGetValue(fullName, out row))
                         {
+                            ContentMetadataSnapshot? metadata =
+                                db?.GetContentMetadata(file.ContentKey);
+                            string creator = metadata?.Username ??
+                                metadata?.Mapper ??
+                                "unknown creator";
+                            string template = file.StageTemplateVersion switch
+                            {
+                                StageTemplateVersion.V1 => "template v1 (legacy)",
+                                StageTemplateVersion.V2 => "template v2",
+                                _ => "template unknown",
+                            };
                             logger.DebugLog(
-                                $"No StagesCache row for {fullName}; stage timestamp stays tracked only.");
+                                $"No StagesCache row for {fullName} " +
+                                $"(stage {file.ContentId}, creator {creator}, {template}); " +
+                                "stage timestamp stays tracked only.");
                             continue;
                         }
 

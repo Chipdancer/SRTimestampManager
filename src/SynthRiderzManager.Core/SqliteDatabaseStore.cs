@@ -473,6 +473,18 @@ namespace SynthRiderzManager.Core
                 "content_files",
                 "last_write_time_utc_ticks",
                 "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "content_files", "normalized_filename", "TEXT");
+            EnsureColumn(connection, "content_files", "first_sha256", "TEXT");
+            EnsureColumn(connection, "content_files", "first_downloaded_at_utc", "TEXT");
+            EnsureColumn(
+                connection,
+                "content_files",
+                "stage_template_version",
+                "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "content_files", "stage_template_source", "TEXT");
+            EnsureColumn(connection, "content_files", "stage_version", "INTEGER");
+            EnsureColumn(connection, "content_files", "stage_platform", "TEXT");
+            EnsureColumn(connection, "content_files", "stage_variant", "TEXT");
 
             connection.Execute(
                 "CREATE TABLE IF NOT EXISTS map_versions (" +
@@ -637,6 +649,15 @@ namespace SynthRiderzManager.Core
                 "cdn_etag TEXT, " +
                 "cdn_size INTEGER, " +
                 "cdn_file_name TEXT, " +
+                "normalized_filename TEXT, " +
+                "download_origin TEXT, " +
+                "first_download_sha256 TEXT, " +
+                "first_downloaded_at_utc TEXT, " +
+                "stage_template_version INTEGER NOT NULL DEFAULT 0, " +
+                "stage_template_source TEXT, " +
+                "stage_version INTEGER, " +
+                "stage_platform TEXT, " +
+                "stage_variant TEXT, " +
                 "fetched_at_utc TEXT NOT NULL, " +
                 "metadata_json TEXT)");
             EnsureColumn(connection, "content_metadata", "metadata_json", "TEXT");
@@ -645,6 +666,19 @@ namespace SynthRiderzManager.Core
             EnsureColumn(connection, "content_metadata", "cdn_etag", "TEXT");
             EnsureColumn(connection, "content_metadata", "cdn_size", "INTEGER");
             EnsureColumn(connection, "content_metadata", "cdn_file_name", "TEXT");
+            EnsureColumn(connection, "content_metadata", "normalized_filename", "TEXT");
+            EnsureColumn(connection, "content_metadata", "download_origin", "TEXT");
+            EnsureColumn(connection, "content_metadata", "first_download_sha256", "TEXT");
+            EnsureColumn(connection, "content_metadata", "first_downloaded_at_utc", "TEXT");
+            EnsureColumn(
+                connection,
+                "content_metadata",
+                "stage_template_version",
+                "INTEGER NOT NULL DEFAULT 0");
+            EnsureColumn(connection, "content_metadata", "stage_template_source", "TEXT");
+            EnsureColumn(connection, "content_metadata", "stage_version", "INTEGER");
+            EnsureColumn(connection, "content_metadata", "stage_platform", "TEXT");
+            EnsureColumn(connection, "content_metadata", "stage_variant", "TEXT");
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_content_metadata_type_site " +
                 "ON content_metadata(content_type, site_id)");
@@ -811,6 +845,14 @@ namespace SynthRiderzManager.Core
             IsPrimary = record.IsPrimary,
             FirstSeenAtUtc = ToDb(record.FirstSeenAtUtc),
             LastSeenAtUtc = ToDb(record.LastSeenAtUtc),
+            NormalizedFilename = record.NormalizedFilename,
+            FirstSha256 = record.FirstSha256,
+            FirstDownloadedAtUtc = ToDb(record.FirstDownloadedAtUtc),
+            StageTemplateVersion = (int)record.StageTemplateVersion,
+            StageTemplateSource = record.StageTemplateSource,
+            StageVersion = record.StageVersion,
+            StagePlatform = record.StagePlatform,
+            StageVariant = record.StageVariant,
             TimestampJson = SerializeTimestamp(record.Timestamp),
         };
 
@@ -832,6 +874,14 @@ namespace SynthRiderzManager.Core
             IsPrimary = row.IsPrimary,
             FirstSeenAtUtc = FromDb(row.FirstSeenAtUtc) ?? DateTime.MinValue,
             LastSeenAtUtc = FromDb(row.LastSeenAtUtc) ?? DateTime.MinValue,
+            NormalizedFilename = row.NormalizedFilename,
+            FirstSha256 = row.FirstSha256,
+            FirstDownloadedAtUtc = FromDb(row.FirstDownloadedAtUtc),
+            StageTemplateVersion = (StageTemplateVersion)row.StageTemplateVersion,
+            StageTemplateSource = row.StageTemplateSource,
+            StageVersion = row.StageVersion,
+            StagePlatform = row.StagePlatform,
+            StageVariant = row.StageVariant,
             Timestamp = DeserializeTimestamp(row.TimestampJson),
         };
 
@@ -1161,6 +1211,15 @@ namespace SynthRiderzManager.Core
             CdnETag = snapshot.CdnETag,
             CdnSize = snapshot.CdnSize,
             CdnFileName = snapshot.CdnFileName,
+            NormalizedFilename = snapshot.NormalizedFilename,
+            DownloadOrigin = snapshot.DownloadOrigin,
+            FirstDownloadSha256 = snapshot.FirstDownloadSha256,
+            FirstDownloadedAtUtc = ToDb(snapshot.FirstDownloadedAtUtc),
+            StageTemplateVersion = (int)snapshot.StageTemplateVersion,
+            StageTemplateSource = snapshot.StageTemplateSource,
+            StageVersion = snapshot.StageVersion,
+            StagePlatform = snapshot.StagePlatform,
+            StageVariant = snapshot.StageVariant,
             FetchedAtUtc = ToDb(snapshot.FetchedAtUtc),
             MetadataJson = snapshot.MetadataJson,
         };
@@ -1207,6 +1266,15 @@ namespace SynthRiderzManager.Core
             CdnETag = row.CdnETag,
             CdnSize = row.CdnSize,
             CdnFileName = row.CdnFileName,
+            NormalizedFilename = row.NormalizedFilename,
+            DownloadOrigin = row.DownloadOrigin,
+            FirstDownloadSha256 = row.FirstDownloadSha256,
+            FirstDownloadedAtUtc = FromDb(row.FirstDownloadedAtUtc),
+            StageTemplateVersion = (StageTemplateVersion)row.StageTemplateVersion,
+            StageTemplateSource = row.StageTemplateSource,
+            StageVersion = row.StageVersion,
+            StagePlatform = row.StagePlatform,
+            StageVariant = row.StageVariant,
             FetchedAtUtc = FromDb(row.FetchedAtUtc) ?? DateTime.MinValue,
             MetadataJson = row.MetadataJson,
         };
@@ -1328,6 +1396,22 @@ namespace SynthRiderzManager.Core
             public string FirstSeenAtUtc { get; set; } = "";
             [Column("last_seen_at_utc")]
             public string LastSeenAtUtc { get; set; } = "";
+            [Column("normalized_filename")]
+            public string? NormalizedFilename { get; set; }
+            [Column("first_sha256")]
+            public string? FirstSha256 { get; set; }
+            [Column("first_downloaded_at_utc")]
+            public string? FirstDownloadedAtUtc { get; set; }
+            [Column("stage_template_version")]
+            public int StageTemplateVersion { get; set; }
+            [Column("stage_template_source")]
+            public string? StageTemplateSource { get; set; }
+            [Column("stage_version")]
+            public int? StageVersion { get; set; }
+            [Column("stage_platform")]
+            public string? StagePlatform { get; set; }
+            [Column("stage_variant")]
+            public string? StageVariant { get; set; }
             [Column("timestamp_json")]
             public string? TimestampJson { get; set; }
         }
@@ -1622,6 +1706,24 @@ namespace SynthRiderzManager.Core
             public long? CdnSize { get; set; }
             [Column("cdn_file_name")]
             public string? CdnFileName { get; set; }
+            [Column("normalized_filename")]
+            public string? NormalizedFilename { get; set; }
+            [Column("download_origin")]
+            public string? DownloadOrigin { get; set; }
+            [Column("first_download_sha256")]
+            public string? FirstDownloadSha256 { get; set; }
+            [Column("first_downloaded_at_utc")]
+            public string? FirstDownloadedAtUtc { get; set; }
+            [Column("stage_template_version")]
+            public int StageTemplateVersion { get; set; }
+            [Column("stage_template_source")]
+            public string? StageTemplateSource { get; set; }
+            [Column("stage_version")]
+            public int? StageVersion { get; set; }
+            [Column("stage_platform")]
+            public string? StagePlatform { get; set; }
+            [Column("stage_variant")]
+            public string? StageVariant { get; set; }
             [Column("fetched_at_utc")]
             public string FetchedAtUtc { get; set; } = "";
             [Column("metadata_json")]
