@@ -1991,13 +1991,15 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.3 is the current release. Redirected progress output is buffered and written
-once at completion, walk summaries use consistent labels, availability and prefetch end
-with one status line, and expected backup copies do not emit retention notices. Version
-1.25.2 uses the progress reporter for database cleanup so the start line is replaced by
-the completion line; reports the metadata cache composition (preloaded plus newly cached)
-and explains the prefetch difference in verbose output; and checks for a running game once
-before both SynthDB writes so the refusal is one message. It
+Version 1.25.4 is the current release. Stage filenames put the release version in
+parentheses after the title, and quick operations report only their completion line.
+Version 1.25.3 buffers redirected progress output and writes it once at completion, uses
+consistent walk summary labels, ends availability and prefetch with one status line, and
+keeps expected backup copies quiet. Version 1.25.2 uses the progress reporter for database
+cleanup so the start line is replaced by the completion line; reports the metadata cache
+composition (preloaded plus newly cached) and explains the prefetch difference in verbose
+output; and checks for a running game once before both SynthDB writes so the refusal is one
+message. It
 also keeps the end of long progress lines, including quoted paths and completion times;
 reports beatmap scan totals in two summary rows with separate new and existing counts;
 colours retry notices and reports a successful retry; shows content-root-relative paths in

@@ -91,6 +91,20 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public static void OperationReporter_QuickCompletionWritesOnlyTheCompletion()
+        {
+            var logger = new RecordingLogger();
+            using (var operation = new OperationReporter(
+                       logger,
+                       "Removing database entries that aren't on the local file system"))
+            {
+                operation.Complete("Removed 0 database entries in 0.0s.", includeElapsed: false);
+            }
+
+            Assert.Equal(new[] { "Removed 0 database entries in 0.0s." }, logger.Messages);
+        }
+
+        [Fact]
         public static void ConsoleLogHandler_SuppressesDebugMessagesWhenNotVerbose()
         {
             var logger = new ConsoleLogHandler { Verbose = false };
@@ -99,6 +113,25 @@ namespace SynthRiderzManager.Tests
             logger.ErrorLog("error");
             logger.WarningLog("warning");
             logger.CompleteProgressLog();
+        }
+
+        private sealed class RecordingLogger : ILogHandler, IInfoLogHandler, IProgressLogHandler
+        {
+            public List<string> Messages { get; } = new();
+
+            public void DebugLog(string message) => Messages.Add(message);
+            public void ErrorLog(string message) => Messages.Add(message);
+            public void InfoLog(string message) => Messages.Add(message);
+            public void RecordProgressLog(string message) => Messages.Add(message);
+            public void CompleteProgressLog() { }
+
+            public void ProgressLog(string message, int line)
+            {
+                if (!string.IsNullOrEmpty(message))
+                {
+                    Messages.Add(message);
+                }
+            }
         }
 
         [Fact]

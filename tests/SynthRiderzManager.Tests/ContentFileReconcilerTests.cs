@@ -205,7 +205,7 @@ namespace SynthRiderzManager.Tests
         {
             string path = Path.Combine(
                 _stages,
-                "Above Sunset Base v2 by 0mni_dreamer (#240) (Remastered v2).stage");
+                "Above Sunset Base (v2) by 0mni_dreamer (#240) (Remastered v2).stage");
             await File.WriteAllTextAsync(path, "managed stage payload");
             var database = new LocalDatabase(_logger);
 

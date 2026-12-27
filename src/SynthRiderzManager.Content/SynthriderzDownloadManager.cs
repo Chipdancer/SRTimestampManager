@@ -159,9 +159,11 @@ namespace SynthRiderzManager.Content
         private async Task PrefetchMapMetadataAsync(IEnumerable<int> ids, CancellationToken cancellationToken)
         {
             int cacheCountBefore = _mapsByIdCache.Count;
-            var pending = ids
+            List<int> requestedIds = ids
                 .Where(id => id > 0)
                 .Distinct()
+                .ToList();
+            var pending = requestedIds
                 .Where(id => !_mapsByIdCache.ContainsKey(id) && !_unavailableBeatmapIds.ContainsKey(id))
                 .ToList();
             if (pending.Count == 0)
@@ -218,6 +220,20 @@ namespace SynthRiderzManager.Content
                     $"Metadata cache: {cacheCountBefore} preloaded + {newlyCached} newly cached " +
                     $"= {_mapsByIdCache.Count} total; {completed}/{pending.Count} IDs attempted, " +
                     $"{withoutMetadata} returned no map metadata.");
+                if (cacheCountBefore > 0)
+                {
+                    int[] preloadedIds = requestedIds
+                        .Where(_mapsByIdCache.ContainsKey)
+                        .OrderBy(id => id)
+                        .ToArray();
+                    string preloadedDetail = preloadedIds.Length > 0
+                        ? $"in this scan: {string.Join(", ", preloadedIds.Take(20))}" +
+                          (preloadedIds.Length > 20 ? ", ..." : "")
+                        : "outside this scan range";
+                    logger.DebugLog(
+                        $"Preloaded map metadata {preloadedDetail} " +
+                        $"({Pluralize.Count(cacheCountBefore, "entry", "entries")} total).");
+                }
             }
         }
 

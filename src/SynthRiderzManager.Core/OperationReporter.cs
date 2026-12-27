@@ -14,6 +14,8 @@ namespace SynthRiderzManager.Core
         private readonly RowColorAlternator _rows = new();
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private readonly string _title;
+        private readonly bool _liveProgress;
+        private bool _progressStarted;
         private bool _completed;
 
         public OperationReporter(ILogHandler logger, string title, bool liveProgress = true)
@@ -21,12 +23,7 @@ namespace SynthRiderzManager.Core
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _title = title;
             _progress = logger as IProgressLogHandler;
-            bool useLiveProgress = liveProgress && _progress != null && !Console.IsOutputRedirected;
-            if (useLiveProgress)
-            {
-                _progress!.ProgressLog($"{title}...", 0);
-                _progress.ProgressLog("", 1);
-            }
+            _liveProgress = liveProgress && _progress != null && !Console.IsOutputRedirected;
         }
 
         public TimeSpan Elapsed => _timer.Elapsed;
@@ -39,6 +36,7 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
+            StartProgress();
             if (_logger is IInfoRowLogHandler rowLogger)
             {
                 rowLogger.InfoRowLog(message, _rows, ConsoleOutput.GetLogColor(message));
@@ -51,9 +49,10 @@ namespace SynthRiderzManager.Core
 
         public void Progress(string message, int line = 1)
         {
-            if (_progress != null && !Console.IsOutputRedirected)
+            if (_liveProgress)
             {
-                _progress.ProgressLog(message, line);
+                StartProgress();
+                _progress!.ProgressLog(message, line);
             }
             else if (line == 0)
             {
@@ -73,7 +72,7 @@ namespace SynthRiderzManager.Core
             string summary = message ?? $"{_title} done";
             string elapsed = NumberFormatter.FormatDuration(_timer.Elapsed);
             string final = includeElapsed ? $"{summary} ({elapsed}s)" : summary;
-            if (_progress != null)
+            if (_progress != null && (_progressStarted || Console.IsOutputRedirected))
             {
                 _progress.ProgressLog(final, 0);
                 _progress.ProgressLog("", 1);
@@ -88,6 +87,18 @@ namespace SynthRiderzManager.Core
         public void Dispose()
         {
             Complete();
+        }
+
+        private void StartProgress()
+        {
+            if (!_liveProgress || _progressStarted)
+            {
+                return;
+            }
+
+            _progressStarted = true;
+            _progress!.ProgressLog($"{_title}...", 0);
+            _progress.ProgressLog("", 1);
         }
 
         private void WriteInfo(string message)

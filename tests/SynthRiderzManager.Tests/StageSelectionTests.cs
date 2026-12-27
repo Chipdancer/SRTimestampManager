@@ -111,7 +111,7 @@ namespace SynthRiderzManager.Tests
         public void ManagedStageNameExposesVersionAndTemplate()
         {
             const string fileName =
-                "Above Sunset Base v2 by 0mni_dreamer (#240) (Remastered v2).stage";
+                "Above Sunset Base (v2) by 0mni_dreamer (#240) (Remastered v2).stage";
             StageFileParts parts = StageFileIdentity.Parse(fileName, 0);
 
             Assert.Equal(2, parts.Version);

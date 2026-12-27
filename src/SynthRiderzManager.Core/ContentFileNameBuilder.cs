@@ -185,7 +185,7 @@ namespace SynthRiderzManager.Core
 
             string creator = SanitizeFileNamePart(author);
             string versionPart = showVersion && releaseVersion > 0
-                ? $" v{releaseVersion}"
+                ? $" (v{releaseVersion})"
                 : "";
             string creatorPart = creator.Length > 0 ? $" by {creator}" : "";
             string template = StageTemplateLabel(parts, stageTemplate);

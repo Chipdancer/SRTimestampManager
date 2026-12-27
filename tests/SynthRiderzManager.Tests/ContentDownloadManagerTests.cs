@@ -657,10 +657,10 @@ namespace SynthRiderzManager.Tests
                 $"Downloaded={result.Downloaded}; files={string.Join(",", files)}; " +
                 string.Join(" | ", _logger.DebugMessages));
             Assert.Equal(4, files.Length);
-            Assert.Contains(files, file => file.EndsWith("Stage Nine v2 by Mapper (#9) (Remastered v2).stage", StringComparison.Ordinal));
-            Assert.Contains(files, file => file.EndsWith("Stage Nine v2 by Mapper (#9) (Remastered v2).stagedroid", StringComparison.Ordinal));
-            Assert.Contains(files, file => file.EndsWith("Stage Nine v1 by Mapper (#9) (Remastered v2).stage", StringComparison.Ordinal));
-            Assert.Contains(files, file => file.EndsWith("Stage Nine v1 by Mapper (#9) (Legacy v1).stagequest", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine (v2) by Mapper (#9) (Remastered v2).stage", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine (v2) by Mapper (#9) (Remastered v2).stagedroid", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine (v1) by Mapper (#9) (Remastered v2).stage", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine (v1) by Mapper (#9) (Legacy v1).stagequest", StringComparison.Ordinal));
         }
 
         [Fact]

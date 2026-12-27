@@ -641,7 +641,7 @@ namespace SynthRiderzManager.Core
                 name = Regex.Replace(name, @"\s+", " ").Trim();
                 name = Regex.Replace(
                     name,
-                    @"\s+v\d+$",
+                    @"\s+(?:\(v\d+\)|v\d+)$",
                     "",
                     RegexOptions.IgnoreCase).Trim();
             }

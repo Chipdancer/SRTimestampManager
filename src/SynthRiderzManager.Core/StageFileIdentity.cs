@@ -53,8 +53,15 @@ namespace SynthRiderzManager.Core
             string stem = Path.GetFileNameWithoutExtension(fileName ?? "");
             Match embeddedVersion = Regex.Match(
                 stem,
-                @"\s+v(?<version>\d+)\s+by\s+",
+                @"\s+\(v(?<version>\d+)\)\s+by\s+",
                 RegexOptions.IgnoreCase);
+            if (!embeddedVersion.Success)
+            {
+                embeddedVersion = Regex.Match(
+                    stem,
+                    @"\s+v(?<version>\d+)\s+by\s+",
+                    RegexOptions.IgnoreCase);
+            }
             if (embeddedVersion.Success &&
                 int.TryParse(embeddedVersion.Groups["version"].Value, out int embedded))
             {

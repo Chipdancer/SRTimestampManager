@@ -83,10 +83,10 @@ namespace SynthRiderzManager.Tests
             };
 
             Assert.Equal(
-                "Above Sunset Base v2 by 0mni_dreamer (#240) (Remastered v2).stage",
+                "Above Sunset Base (v2) by 0mni_dreamer (#240) (Remastered v2).stage",
                 ContentFileNameBuilder.Build(ContentType.Stage, stage, "above sunset-v2.stage"));
             Assert.Equal(
-                "Above Sunset Base v1 by 0mni_dreamer (#240) (Remastered v2).stage",
+                "Above Sunset Base (v1) by 0mni_dreamer (#240) (Remastered v2).stage",
                 ContentFileNameBuilder.Build(ContentType.Stage, stage, "above sunset-v1.stage"));
         }
 

@@ -149,7 +149,7 @@ into place only after the download completes. A response filename is reduced to 
 basename, and unsupported extensions are rejected. New avatar and playlist downloads use
 Z-style names such as `<id>-<Name>-<Owner>.vrm` and `<id>-<Name>-<Owner>.playlist`; the
 original filename and first-download SHA-256 are recorded in the API cache. Stage
-downloads use `Title [vN] by Creator (#ID) (Legacy v1|Remastered v2).extension`; the
+downloads use `Title (vN) by Creator (#ID) (Legacy v1|Remastered v2).extension`; the
 version appears only when the stage has a release above v1. Stage timestamps are written
 to `StagesCache.date_created` when the row exists; avatars and playlists stay tracked in
 the local content-file record. Use `--refresh-timestamps` to refresh installed content
@@ -733,6 +733,19 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.4
+
+- Stage filenames now put the release version in parentheses:
+  `Title (vN) by Creator (#ID) (Legacy v1|Remastered v2).extension`. The version is
+  included only when the stage has a release above v1. Legacy `Title vN by ...` names
+  are still parsed when existing files are reconciled.
+- Quick operations such as an empty database cleanup print only their completion line.
+  `OperationReporter` defers the start row until the operation reports progress or a
+  detail row, so `Removing database entries...` is not left above
+  `Removed 0 database entries in 0.0s.`
+- Verbose metadata prefetch output now lists preloaded cache IDs when the cache already
+  had entries before the scan. This identifies the value shown as `1 preloaded`.
+
 ## Version 1.25.3
 
 - Redirected output no longer replays every progress update. `ProgressLog` buffers
@@ -785,7 +798,7 @@ srm fix --archive-drafts
 ## Version 1.25.0
 
 - Stage downloads now use human-readable names:
-  `Title [vN] by Creator (#ID) (Legacy v1|Remastered v2).extension`. The version is
+  `Title (vN) by Creator (#ID) (Legacy v1|Remastered v2).extension`. The version is
   included only when the stage has a release above v1. The same names apply to
   `srm cdn install`, and target-name deduplication uses the generated name.
 - Stage platform and template defaults are inferred from the content root. Android or
@@ -805,7 +818,7 @@ srm fix --archive-drafts
   loads name the per-installation library database, and installed-map scans report
   indexed, added, and skipped file counts.
 - Stage metadata is recovered from managed filenames such as
-  `Title v2 by Creator (#ID) (Remastered v2).stage`. The parenthesized ID is treated as
+  `Title (v2) by Creator (#ID) (Remastered v2).stage`. The parenthesized ID is treated as
   authoritative, and the inferred name, creator, version, platform, and template are
   written to the API cache when the stage is no longer available from Z.
 - SynthDB song names fall back to a normalized filename when the API title contains only
