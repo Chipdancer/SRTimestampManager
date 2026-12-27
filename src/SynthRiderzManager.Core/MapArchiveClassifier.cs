@@ -17,6 +17,12 @@ namespace SynthRiderzManager.Core
     {
         public static ArchiveDestination None { get; } =
             new(ArchiveFolders.Active, false, "No archive destination");
+
+        public static ArchiveDestination DuplicateOfPublished { get; } =
+            new(
+                ArchiveFolders.Active,
+                false,
+                "Unpublished map matches a published beatmap by title, artist, and mapper");
     }
 
     public static class MapArchiveClassifier

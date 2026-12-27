@@ -45,6 +45,20 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void FitProgressLine_PreservesTheEndOfALongMessage()
+        {
+            const string message =
+                "Loaded local library database at \"C:\\Program Files\\SynthRiders\\" +
+                "SynthRiderzManager\\library.sqlite\" (0.0s)";
+
+            string fitted = ConsoleLogHandler.FitProgressLine(message, 40);
+
+            Assert.Contains("...", fitted);
+            Assert.EndsWith("(0.0s)", fitted, StringComparison.Ordinal);
+            Assert.True(ConsoleLogHandler.GetDisplayWidth(fitted) <= 40);
+        }
+
+        [Fact]
         public void PadProgressLine_AddsOnlyTheMissingWidth()
         {
             Assert.Equal("abc  ", ConsoleLogHandler.PadProgressLine("abc", 5));

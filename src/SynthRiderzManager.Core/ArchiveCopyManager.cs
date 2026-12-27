@@ -65,8 +65,11 @@ namespace SynthRiderzManager.Core
                     }
                     else if (copies.Count > 0)
                     {
+                        string locations = string.Join(
+                            ", ",
+                            copies.Select(copy => $"\"{DisplayPath(copy)}\""));
                         _logger.DebugLog(
-                            $"Keeping backup copy for beatmap {request.MapId}: " +
+                            $"Keeping backup copy for beatmap {request.MapId} at {locations}: " +
                             $"{request.Destination.Reason}. Pass --purge to remove it.");
                     }
                     continue;
@@ -159,26 +162,36 @@ namespace SynthRiderzManager.Core
 
         private void RemoveCopies(int mapId, IEnumerable<string> copies, string reason)
         {
-            foreach (string copy in copies.ToList())
+            var copyList = copies.ToList();
+            foreach (string copy in copyList)
             {
                 DeleteCopy(copy);
             }
-            if (copies.Any())
+            if (copyList.Count > 0)
             {
-                _logger.DebugLog($"Removed copy-only backup for beatmap {mapId}: {reason}");
+                string locations = string.Join(
+                    ", ",
+                    copyList.Select(copy => $"\"{DisplayPath(copy)}\""));
+                _logger.DebugLog(
+                    $"Removed copy-only backup for beatmap {mapId} at {locations}: {reason}");
             }
         }
+
+        private string DisplayPath(string path) =>
+            PathDisplay.Relative(path, Path.GetDirectoryName(Path.GetFullPath(_customSongsRoot)));
 
         private void DeleteCopy(string path)
         {
             if (!Purge)
             {
-                _logger.DebugLog($"Keeping stale backup copy {path}; pass --purge to remove it.");
+                _logger.DebugLog(
+                    $"Keeping stale backup copy {DisplayPath(path)}; pass --purge to remove it.");
                 return;
             }
             if (DryRun)
             {
-                _logger.DebugLog($"Dry run: would remove stale backup copy {path}");
+                _logger.DebugLog(
+                    $"Dry run: would remove stale backup copy {DisplayPath(path)}");
                 return;
             }
             try
@@ -186,13 +199,14 @@ namespace SynthRiderzManager.Core
                 if (File.Exists(path))
                 {
                     File.Delete(path);
-                    _logger.DebugLog($"Removed stale backup copy {path}");
+                    _logger.DebugLog($"Removed stale backup copy {DisplayPath(path)}");
                 }
                 _database?.MarkMapVersionDeleted(path, DateTime.UtcNow);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                _logger.ErrorLog($"Failed to remove stale backup copy {path}: {e.Message}");
+                _logger.ErrorLog(
+                    $"Failed to remove stale backup copy {DisplayPath(path)}: {e.Message}");
             }
         }
 
@@ -204,12 +218,13 @@ namespace SynthRiderzManager.Core
                 Directory.CreateDirectory(targetDirectory);
                 File.Copy(sourcePath, tempPath);
                 File.Move(tempPath, targetPath, true);
-                _logger.DebugLog($"Updated copy-only backup {targetPath}");
+                _logger.DebugLog($"Updated copy-only backup {DisplayPath(targetPath)}");
                 return true;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
-                _logger.ErrorLog($"Failed to copy backup for {Path.GetFileName(sourcePath)}: {e.Message}");
+                _logger.ErrorLog(
+                    $"Failed to copy backup for {DisplayPath(sourcePath)}: {e.Message}");
                 if (File.Exists(tempPath))
                 {
                     FileUtils.DeleteFile(tempPath, _logger);

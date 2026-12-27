@@ -113,6 +113,7 @@ namespace SynthRiderzManager.Core
                 text.StartsWith("Skipping ", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Skipped:", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Refusing ", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Local library database not found", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Beatmaps republished", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Beatmaps no longer available", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Unpublished beatmaps", StringComparison.OrdinalIgnoreCase) ||
@@ -157,6 +158,7 @@ namespace SynthRiderzManager.Core
             }
 
             if (text.StartsWith("Loading", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Loaded ", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Scanning", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Checking", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Processing", StringComparison.OrdinalIgnoreCase) ||

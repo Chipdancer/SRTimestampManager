@@ -816,6 +816,16 @@ public class DownloadAllCommand
         WriteHelpLine("  Allow the torrent fallback when the enabled listing sources fail.");
         Console.WriteLine();
 
+        ConsoleOutput.WriteHelpSection("Scan summary");
+        WriteHelpLine("  Pub / Unpub / Draft / Other: maps downloaded this run, split by API publication state.");
+        WriteHelpLine("  Installed: installed maps already current; skipped without downloading.");
+        WriteHelpLine("  Filtered: IDs skipped by policy, such as blocked uploaders or map filters.");
+        WriteHelpLine("  Removed: new tombstones and previously removed IDs skipped by this scan.");
+        WriteHelpLine("  Missing: IDs the API no longer serves. The total includes new and cached IDs.");
+        WriteHelpLine("           'new' were first seen this run; 'cached' came from the missing-ID cache.");
+        WriteHelpLine("  Errors: failed requests or downloads.");
+        Console.WriteLine();
+
         ConsoleOutput.WriteHelpSection("Policy");
         WriteHelpLine("--allow-uploader <id> [--types <list>]");
         WriteHelpLine("  Allow one blocked uploader for this run, optionally for selected content types.");

@@ -232,7 +232,7 @@ namespace SynthRiderzManager.Core
 #endif
         }
 
-        private readonly string[] _progressLines = new string[2];
+        private readonly string[] _progressLines = new string[3];
         private int _progressStartRow = -1;
 
         public void ProgressLog(string message, int line)
@@ -255,21 +255,20 @@ namespace SynthRiderzManager.Core
 
                 if (_progressStartRow < 0)
                 {
-                    _console.WriteLine();
-                    _console.WriteLine();
-                    _progressStartRow = Math.Max(0, _console.CursorTop - 2);
+                    for (int i = 0; i < _progressLines.Length; i++)
+                    {
+                        _console.WriteLine();
+                    }
+                    _progressStartRow = Math.Max(0, _console.CursorTop - _progressLines.Length);
                 }
 
                 int lineWidth = GetProgressLineWidth();
                 string displayMessage = FitProgressLine(message, lineWidth);
-                ConsoleColor color = line == 0
-                    ? ConsoleOutput.GetLogColor(message)
-                    : ConsoleOutput.ProgressDetailColor;
+                ConsoleColor color = GetProgressLineColor(message, line);
                 _console.SetCursorPosition(0, _progressStartRow + line);
                 _console.Write(PadProgressLine(displayMessage, lineWidth), color);
                 _progressLines[line] = displayMessage;
-                int nextRow = string.IsNullOrEmpty(_progressLines[1]) ? 1 : 2;
-                _console.SetCursorPosition(0, _progressStartRow + nextRow);
+                _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
             }
 #endif
         }
@@ -303,15 +302,17 @@ namespace SynthRiderzManager.Core
                 _console.Write(PadProgressLine(line, lineWidth), color);
                 _console.WriteLine();
             }
-            ConsoleColor progressColor = string.IsNullOrEmpty(_progressLines[0])
-                ? ConsoleOutput.ProgressColor
-                : ConsoleOutput.GetLogColor(_progressLines[0]);
-            _console.Write(PadProgressLine(_progressLines[0] ?? string.Empty, lineWidth), progressColor);
-            _console.WriteLine();
-            _console.Write(PadProgressLine(_progressLines[1] ?? string.Empty, lineWidth), ConsoleOutput.ProgressDetailColor);
-            _console.WriteLine();
-            _progressStartRow = Math.Max(0, _console.CursorTop - 2);
-            _console.SetCursorPosition(0, _progressStartRow + 2);
+            int progressHeight = GetProgressHeight();
+            for (int i = 0; i < progressHeight; i++)
+            {
+                ConsoleColor progressColor = i == 0 && string.IsNullOrEmpty(_progressLines[0])
+                    ? ConsoleOutput.ProgressColor
+                    : GetProgressLineColor(_progressLines[i] ?? string.Empty, i);
+                _console.Write(PadProgressLine(_progressLines[i] ?? string.Empty, lineWidth), progressColor);
+                _console.WriteLine();
+            }
+            _progressStartRow = Math.Max(0, _console.CursorTop - progressHeight);
+            _console.SetCursorPosition(0, _progressStartRow + progressHeight);
         }
 #endif
 
@@ -322,8 +323,7 @@ namespace SynthRiderzManager.Core
             {
                 if (_progressStartRow >= 0)
                 {
-                    int nextRow = string.IsNullOrEmpty(_progressLines[1]) ? 1 : 2;
-                    _console.SetCursorPosition(0, _progressStartRow + nextRow);
+                    _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
                     _progressStartRow = -1;
                     Array.Clear(_progressLines, 0, _progressLines.Length);
                 }
@@ -371,7 +371,6 @@ namespace SynthRiderzManager.Core
         {
             message ??= string.Empty;
             var line = new StringBuilder();
-            int lineWidth = 0;
             var elements = StringInfo.GetTextElementEnumerator(message);
             while (elements.MoveNext())
             {
@@ -381,14 +380,77 @@ namespace SynthRiderzManager.Core
                     break;
                 }
 
+                line.Append(element);
+            }
+
+            string firstLine = line.ToString();
+            if (GetDisplayWidth(firstLine) <= maxWidth)
+            {
+                return firstLine;
+            }
+
+            // Keep the end of the line: completion times, quoted paths, and counters
+            // are more useful than the beginning of a long path.
+            const string ellipsis = "...";
+            if (maxWidth <= ellipsis.Length + 3)
+            {
+                return TakeStart(firstLine, maxWidth);
+            }
+
+            int available = maxWidth - ellipsis.Length;
+            int suffixWidth = Math.Max(1, available * 3 / 5);
+            int prefixWidth = available - suffixWidth;
+            return TakeStart(firstLine, prefixWidth) + ellipsis + TakeEnd(firstLine, suffixWidth);
+        }
+
+        private static string TakeStart(string text, int maxWidth)
+        {
+            var line = new StringBuilder();
+            int width = 0;
+            var elements = StringInfo.GetTextElementEnumerator(text);
+            while (elements.MoveNext())
+            {
+                string element = elements.GetTextElement();
                 int elementWidth = GetTextElementWidth(element);
-                if (lineWidth + elementWidth > maxWidth)
+                if (width + elementWidth > maxWidth)
                 {
                     break;
                 }
 
                 line.Append(element);
-                lineWidth += elementWidth;
+                width += elementWidth;
+            }
+
+            return line.ToString();
+        }
+
+        private static string TakeEnd(string text, int maxWidth)
+        {
+            var elements = new List<string>();
+            var enumerator = StringInfo.GetTextElementEnumerator(text);
+            while (enumerator.MoveNext())
+            {
+                elements.Add(enumerator.GetTextElement());
+            }
+
+            int width = 0;
+            int start = elements.Count;
+            for (int i = elements.Count - 1; i >= 0; i--)
+            {
+                int elementWidth = GetTextElementWidth(elements[i]);
+                if (width + elementWidth > maxWidth)
+                {
+                    break;
+                }
+
+                width += elementWidth;
+                start = i;
+            }
+
+            var line = new StringBuilder();
+            for (int i = start; i < elements.Count; i++)
+            {
+                line.Append(elements[i]);
             }
 
             return line.ToString();
@@ -442,6 +504,33 @@ namespace SynthRiderzManager.Core
             }
 
             return width;
+        }
+
+        private static ConsoleColor GetProgressLineColor(string message, int line)
+        {
+            if (line == 0)
+            {
+                return ConsoleOutput.GetLogColor(message);
+            }
+
+            string text = message.TrimStart();
+            return text.StartsWith("Pub:", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Removed:", StringComparison.OrdinalIgnoreCase)
+                ? ConsoleOutput.InfoColor
+                : ConsoleOutput.ProgressDetailColor;
+        }
+
+        private int GetProgressHeight()
+        {
+            for (int i = _progressLines.Length - 1; i >= 0; i--)
+            {
+                if (!string.IsNullOrEmpty(_progressLines[i]))
+                {
+                    return i + 1;
+                }
+            }
+
+            return 1;
         }
 
         private int GetProgressLineWidth() => Math.Max(1, _console.WindowWidth - 2);

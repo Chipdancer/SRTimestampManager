@@ -107,6 +107,8 @@ namespace SynthRiderzManager.Tests
 
             Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "download", "--help" }));
             Assert.Contains("Map selection", capture.Out);
+            Assert.Contains("Scan summary", capture.Out);
+            Assert.Contains("cached", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "cdn", "install", "--help" }));

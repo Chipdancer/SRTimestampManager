@@ -162,7 +162,6 @@ namespace SynthRiderzManager.Content
                 return;
             }
 
-            logger.DebugLog($"Prefetching metadata for {Pluralize.Count(pending.Count, "installed beatmap")}...");
             int completed = 0;
             DateTime lastReport = DateTime.MinValue;
             void ReportPrefetchProgress(bool force = false)
@@ -175,7 +174,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 LogProgress($"Prefetching metadata: {completed}/{pending.Count} {Pluralize.Word(pending.Count, "installed beatmap")}", 0);
-                LogProgress($"Cached map metadata: {_mapsByIdCache.Count}", 1);
+                LogProgress($"Cached map metadata: {_mapsByIdCache.Count} total", 1);
                 lastReport = DateTime.UtcNow;
             }
 
@@ -813,6 +812,9 @@ namespace SynthRiderzManager.Content
             int draftCount = 0;
             int unclassifiedCount = 0;
             int removedCount = 0;
+            int newlyRemovedCount = 0;
+            int existingUnpublishedCount = existingMapsById.Count(pair =>
+                pair.Value.Any(map => map.HasApiStatus && !map.Published && !map.IsDraft));
             var downloadTasks = new Queue<Task<IdDownloadResult>>();
             ReportWalkStatus(firstId);
 
@@ -939,12 +941,6 @@ namespace SynthRiderzManager.Content
             }
             ReportWalkStatus(lastId);
             CompleteProgressLog();
-            logger.DebugLog(
-                $"{(customFileManager.DryRun ? "Dry-run" : "Beatmap scan")} totals: published {publishedCount}, " +
-                $"unpublished {unpublishedCount}, draft {draftCount}, unclassified {unclassifiedCount}, " +
-                $"installed {skippedCount}, filtered {filteredCount}, removed {removedCount}, " +
-                $"missing {missingCount} ({cachedMissingCount} cached), " +
-                $"{(customFileManager.DryRun ? "would download" : "downloaded")} {plannedCount + downloadedCount}, errors {failedCount}");
             return new DownloadResult(
                 failedCount == 0,
                 customFileManager.DryRun ? plannedCount : downloadedCount,
@@ -957,13 +953,21 @@ namespace SynthRiderzManager.Content
             void ReportWalkStatus(int id)
             {
                 LogProgress($"Probing beatmap ID {id} of {lastId}", 0);
-                LogProgress(GetWalkSummary(), 1);
+                ReportWalkSummary();
             }
 
-            string GetWalkSummary() =>
-                $"Pub:{publishedCount} Unpub:{unpublishedCount} Draft:{draftCount} Other:{unclassifiedCount} Installed:{skippedCount} " +
-                $"Filtered:{filteredCount} Removed:{removedCount} Missing:{missingCount} Cached:{cachedMissingCount} " +
-                $"{(customFileManager.DryRun ? "Planned:" + plannedCount + " " : "")}Errors:{failedCount}";
+            void ReportWalkSummary()
+            {
+                LogProgress(
+                    $"Pub:{publishedCount} Unpub:{unpublishedCount} new/{existingUnpublishedCount} existing " +
+                    $"Draft:{draftCount} Other:{unclassifiedCount} Installed:{skippedCount} Filtered:{filteredCount}",
+                    1);
+                LogProgress(
+                    $"Removed:{newlyRemovedCount} new/{removedCount} existing " +
+                    $"Missing:{missingCount} total ({newlyConfirmedMissingCount} new/{cachedMissingCount} cached) " +
+                    $"{(customFileManager.DryRun ? "Planned:" + plannedCount + " " : "")}Errors:{failedCount}",
+                    2);
+            }
 
             async Task MarkMissingAsync(int id, IReadOnlyCollection<MapMetadata> installedMaps)
             {
@@ -1005,6 +1009,7 @@ namespace SynthRiderzManager.Content
                         ContentType.Map,
                         id,
                         DateTime.UtcNow);
+                    newlyRemovedCount++;
                 }
                 if (id <= latestPublishedId && missingIds.Add(id))
                 {
@@ -1068,7 +1073,7 @@ namespace SynthRiderzManager.Content
                         unclassifiedCount++;
                     }
 
-                    LogProgress(GetWalkSummary(), 1);
+                    ReportWalkSummary();
                 }
                 else if (result.Status == IdDownloadStatus.Missing)
                 {
@@ -1082,6 +1087,7 @@ namespace SynthRiderzManager.Content
                             ContentType.Map,
                             result.Id,
                             DateTime.UtcNow);
+                        newlyRemovedCount++;
                     }
                     if (!customFileManager.DryRun &&
                         result.Id > 0 &&
@@ -1555,7 +1561,7 @@ namespace SynthRiderzManager.Content
                     requests.Add(new ArchiveCopyRequest(
                         unpublishedMap.id,
                         "",
-                        ArchiveDestination.None,
+                        ArchiveDestination.DuplicateOfPublished,
                         unpublishedMap.hash ?? ""));
                 }
             }

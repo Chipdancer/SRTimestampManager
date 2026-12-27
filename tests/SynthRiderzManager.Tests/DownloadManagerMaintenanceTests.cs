@@ -786,7 +786,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.True(second.Success);
             Assert.Equal(1, server.RequestCount);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("Cached:1"));
+            Assert.Contains(_logger.DebugMessages, message => message.Contains("1 cached"));
         }
 
 

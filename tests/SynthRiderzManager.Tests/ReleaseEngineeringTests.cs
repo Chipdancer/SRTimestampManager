@@ -785,7 +785,8 @@ namespace SynthRiderzManager.Tests
             Directory.CreateDirectory(customSongs);
             string active = Path.Combine(customSongs, "42-song.synth");
             File.WriteAllText(active, "active");
-            var manager = new ArchiveCopyManager(customSongs, new TestLogger());
+            var logger = new TestLogger();
+            var manager = new ArchiveCopyManager(customSongs, logger);
 
             manager.Reconcile(new[]
             {
@@ -822,7 +823,8 @@ namespace SynthRiderzManager.Tests
             Directory.CreateDirectory(customSongs);
             string active = Path.Combine(customSongs, "42-song.synth");
             File.WriteAllText(active, "active");
-            var manager = new ArchiveCopyManager(customSongs, new TestLogger());
+            var logger = new TestLogger();
+            var manager = new ArchiveCopyManager(customSongs, logger);
 
             manager.Reconcile(new[]
             {
@@ -840,6 +842,35 @@ namespace SynthRiderzManager.Tests
             });
 
             Assert.True(File.Exists(copy));
+            string relativeCopy = Path.Combine("CustomSongs", ArchiveFolders.Unpublished, "42-song.synth");
+            Assert.Contains(
+                logger.DebugMessages,
+                message => message.Contains("Keeping backup copy for beatmap 42 at") &&
+                    message.Contains(relativeCopy) &&
+                    message.Contains("No archive destination"));
+        }
+
+        [Fact]
+        public void ArchiveCopyManager_ReportsWhyAnUnpublishedDuplicateIsKept()
+        {
+            string customSongs = Path.Combine(_directory, "CustomSongs");
+            string copy = Path.Combine(customSongs, ArchiveFolders.Unpublished, "10114-song.synth");
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.WriteAllText(copy, "backup");
+            var logger = new TestLogger();
+            var manager = new ArchiveCopyManager(customSongs, logger);
+
+            manager.Reconcile(new[]
+            {
+                new ArchiveCopyRequest(10114, "", ArchiveDestination.DuplicateOfPublished),
+            });
+
+            Assert.True(File.Exists(copy));
+            Assert.Contains(
+                logger.DebugMessages,
+                message => message.Contains("Keeping backup copy for beatmap 10114 at") &&
+                    message.Contains(Path.Combine("CustomSongs", ArchiveFolders.Unpublished, "10114-song.synth")) &&
+                    message.Contains("matches a published beatmap"));
         }
 
         [Fact]

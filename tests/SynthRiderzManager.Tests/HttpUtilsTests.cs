@@ -27,7 +27,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.Equal("payload", result);
             Assert.Equal(3, server.RequestCount);
-            Assert.Contains(_logger.DebugMessages, message => message.Contains("retrying"));
+            Assert.Contains(_logger.WarningMessages, message => message.Contains("retrying"));
             Assert.Empty(_logger.ErrorMessages);
         }
 

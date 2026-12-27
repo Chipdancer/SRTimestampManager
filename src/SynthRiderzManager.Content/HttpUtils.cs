@@ -38,6 +38,76 @@ namespace SynthRiderzManager.Content
             statusCode == HttpStatusCode.TooManyRequests ||
             (int)statusCode >= 500;
 
+        private sealed class RetryNotice
+        {
+            private readonly ILogHandler _logger;
+            private readonly Uri _requestUri;
+            private int _attempt;
+            private string? _reason;
+
+            public RetryNotice(ILogHandler logger, Uri requestUri)
+            {
+                _logger = logger;
+                _requestUri = requestUri;
+            }
+
+            public void Warning(string reason, int attempt)
+            {
+                _reason = reason;
+                _attempt = attempt;
+                RetryLog.Warning(
+                    _logger,
+                    $"Request to {_requestUri} {reason}; retrying ({attempt}/{MaxAttempts})...");
+            }
+
+            public void Success()
+            {
+                if (_attempt == 0)
+                {
+                    return;
+                }
+
+                RetryLog.Success(
+                    _logger,
+                    $"Request to {_requestUri} {_reason}; retrying ({_attempt}/{MaxAttempts})... succeeded.");
+                _attempt = 0;
+                _reason = null;
+            }
+        }
+
+        private static class RetryLog
+        {
+            private static readonly RowColorAlternator Rows = new();
+
+            public static void Warning(ILogHandler logger, string message)
+            {
+                if (logger is IInfoRowLogHandler rows)
+                {
+                    rows.InfoRowLog(message, Rows, ConsoleOutput.WarningColor);
+                }
+                else if (logger is IWarningLogHandler warnings)
+                {
+                    warnings.WarningLog(message);
+                }
+                else
+                {
+                    logger.DebugLog(message);
+                }
+            }
+
+            public static void Success(ILogHandler logger, string message)
+            {
+                if (logger is IInfoRowLogHandler rows)
+                {
+                    rows.InfoRowLog(message, Rows, ConsoleOutput.SuccessColor);
+                }
+                else
+                {
+                    logger.DebugLog(message);
+                }
+            }
+        }
+
         private static async Task<bool> DelayBeforeRetryAsync(int attempt, CancellationToken cancellationToken)
         {
             var delay = TimeSpan.FromMilliseconds(
@@ -65,6 +135,7 @@ namespace SynthRiderzManager.Content
             Func<HttpResponseMessage, CancellationToken, Task<T>> readContent)
             where T : class
         {
+            var retry = new RetryNotice(logger, requestUri);
             for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -77,9 +148,7 @@ namespace SynthRiderzManager.Content
                     {
                         if (IsTransient(response.StatusCode) && attempt < MaxAttempts)
                         {
-                            logger.DebugLog(
-                                $"Request to {requestUri} returned {(int)response.StatusCode}; " +
-                                $"retrying ({attempt}/{MaxAttempts})...");
+                            retry.Warning($"returned {(int)response.StatusCode}", attempt);
                             if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                             {
                                 return null;
@@ -89,7 +158,9 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Error getting request: {(int)response.StatusCode} {response.ReasonPhrase}");
                         return null;
                     }
-                    return await readContent(response, timeoutCts.Token);
+                    T? result = await readContent(response, timeoutCts.Token);
+                    retry.Success();
+                    return result;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -102,7 +173,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Timed out getting {requestUri} after {MaxAttempts} attempts");
                         return null;
                     }
-                    logger.DebugLog($"Request to {requestUri} timed out; retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning("timed out", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return null;
@@ -115,8 +186,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog("Error getting request: " + e.Message);
                         return null;
                     }
-                    logger.DebugLog(
-                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return null;
@@ -129,8 +199,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Failed to get web page: {e.Message}");
                         return null;
                     }
-                    logger.DebugLog(
-                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return null;
@@ -151,6 +220,7 @@ namespace SynthRiderzManager.Content
             CancellationToken cancellationToken,
             HttpCompletionOption completionOption)
         {
+            var retry = new RetryNotice(logger, requestUri);
             for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -161,9 +231,7 @@ namespace SynthRiderzManager.Content
                     var response = await _httpClient.SendAsync(request, completionOption, timeoutCts.Token);
                     if (IsTransient(response.StatusCode) && attempt < MaxAttempts)
                     {
-                        logger.DebugLog(
-                            $"Request to {requestUri} returned {(int)response.StatusCode}; " +
-                            $"retrying ({attempt}/{MaxAttempts})...");
+                        retry.Warning($"returned {(int)response.StatusCode}", attempt);
                         response.Dispose();
                         if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                         {
@@ -171,6 +239,7 @@ namespace SynthRiderzManager.Content
                         }
                         continue;
                     }
+                    retry.Success();
                     return response;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -184,7 +253,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Timed out getting {requestUri} after {MaxAttempts} attempts");
                         return null;
                     }
-                    logger.DebugLog($"Request to {requestUri} timed out; retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning("timed out", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return null;
@@ -197,8 +266,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog("Error getting request: " + e.Message);
                         return null;
                     }
-                    logger.DebugLog(
-                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return null;
@@ -211,8 +279,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Failed to get web page: {e.Message}");
                         return null;
                     }
-                    logger.DebugLog(
-                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return null;
@@ -233,6 +300,7 @@ namespace SynthRiderzManager.Content
             Func<UnityWebRequest, T> readContent)
             where T : class
         {
+            var retry = new RetryNotice(logger, requestUri);
             for (int attempt = 1; attempt <= MaxAttempts; attempt++)
             {
                 try
@@ -253,8 +321,7 @@ namespace SynthRiderzManager.Content
                     {
                         if (attempt < MaxAttempts)
                         {
-                            logger.DebugLog(
-                                $"Request to {requestUri} failed; retrying ({attempt}/{MaxAttempts})...");
+                            retry.Warning("failed", attempt);
                             if (!await DelayBeforeRetryAsync(attempt, CancellationToken.None))
                             {
                                 return null;
@@ -264,7 +331,9 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog("Error getting request: " + (getRequest.error ?? "timed out"));
                         return null;
                     }
-                    return readContent(getRequest);
+                    T? result = readContent(getRequest);
+                    retry.Success();
+                    return result;
                 }
                 catch (Exception e)
                 {
@@ -273,8 +342,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Failed to get web page: {e.Message}");
                         return null;
                     }
-                    logger.DebugLog(
-                        $"Request to {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, CancellationToken.None))
                     {
                         return null;
@@ -330,6 +398,7 @@ namespace SynthRiderzManager.Content
             ILogHandler logger,
             CancellationToken cancellationToken = default)
         {
+            var retry = new RetryNotice(logger, requestUri);
 #if UNITY_2021_3_OR_NEWER
             byte[]? bytes = await GetBytesAsync(requestUri, timeoutSec, logger, cancellationToken);
             if (bytes == null || bytes.Length == 0)
@@ -340,6 +409,7 @@ namespace SynthRiderzManager.Content
             try
             {
                 await File.WriteAllBytesAsync(filePath, bytes, cancellationToken);
+                retry.Success();
                 return (true, HttpStatusCode.OK, null);
             }
             catch (Exception e)
@@ -364,9 +434,7 @@ namespace SynthRiderzManager.Content
                     {
                         if (IsTransient(response.StatusCode) && attempt < MaxAttempts)
                         {
-                            logger.DebugLog(
-                                $"Request to {requestUri} returned {(int)response.StatusCode}; " +
-                                $"retrying ({attempt}/{MaxAttempts})...");
+                            retry.Warning($"returned {(int)response.StatusCode}", attempt);
                             if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                             {
                                 return (false, response.StatusCode, null);
@@ -418,6 +486,7 @@ namespace SynthRiderzManager.Content
                         await destination.WriteAsync(buffer.AsMemory(0, bytesRead), timeoutCts.Token);
                     }
                     await destination.FlushAsync(timeoutCts.Token);
+                    retry.Success();
                     return (true, response.StatusCode, fileName);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -440,7 +509,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Timed out downloading {requestUri} after {MaxAttempts} attempts");
                         return (false, null, null);
                     }
-                    logger.DebugLog($"Download from {requestUri} timed out; retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning("timed out", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return (false, null, null);
@@ -458,8 +527,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog("Error downloading request: " + e.Message);
                         return (false, null, null);
                     }
-                    logger.DebugLog(
-                        $"Download from {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return (false, null, null);
@@ -477,8 +545,7 @@ namespace SynthRiderzManager.Content
                         logger.ErrorLog($"Failed to download request: {e.Message}");
                         return (false, null, null);
                     }
-                    logger.DebugLog(
-                        $"Download from {requestUri} failed ({e.Message}); retrying ({attempt}/{MaxAttempts})...");
+                    retry.Warning($"failed ({e.Message})", attempt);
                     if (!await DelayBeforeRetryAsync(attempt, cancellationToken))
                     {
                         return (false, null, null);

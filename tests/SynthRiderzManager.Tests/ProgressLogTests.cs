@@ -77,6 +77,22 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressLog_SupportsThreeRows()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Probing beatmap ID 10 of 20", 0);
+            logger.ProgressLog("Pub:1 Unpub:2 Draft:3", 1);
+            logger.ProgressLog("Removed:4 new/5 existing", 2);
+            logger.CompleteProgressLog();
+
+            Assert.Contains(console.Rows, row => row.Contains("Probing beatmap ID 10 of 20"));
+            Assert.Contains(console.Rows, row => row.Contains("Pub:1 Unpub:2 Draft:3"));
+            Assert.Contains(console.Rows, row => row.Contains("Removed:4 new/5 existing"));
+        }
+
+        [Fact]
         public void RowLog_AlternatesDownloadedBeatmapShades()
         {
             var console = new FakeConsole { WindowWidth = 120 };
@@ -100,7 +116,7 @@ namespace SynthRiderzManager.Tests
         [Fact]
         public async Task ProgressLog_SerializesConcurrentWriters()
         {
-            var console = new FakeConsole { WindowWidth = 40 };
+            var console = new FakeConsole { WindowWidth = 80 };
             var logger = new ConsoleLogHandler(console);
 
             Task[] workers = Enumerable.Range(0, 6).Select(worker => Task.Run(() =>

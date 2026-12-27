@@ -733,6 +733,24 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.1
+
+- Long progress lines keep their ending instead of being cut off. A long database
+  path now shows an ellipsis in the middle and still includes the closing quote and
+  elapsed time, for example `...\SynthRiderzManager\library.sqlite" (0.3s)`.
+- Beatmap scan progress uses a third row so the summary is not squeezed into one
+  line. The summary separates new and existing counts for unpublished, removed, and
+  missing maps. `srm download --help` documents every counter.
+- Removed the duplicate `Prefetching metadata for ...` line. The live prefetch row
+  already reports the same work, and the cache row now labels its count as a total.
+- Retry notices now use warning colour and alternate shades. A retry that succeeds
+  reports success on the same logical line instead of leaving only the timeout
+  warning.
+- Backup retention notices now name the content-root-relative file, including
+  `CustomSongs\UNPUBLISHED\...`, and explain when an unpublished map matches a
+  published beatmap by title, artist, and mapper. `--purge` is still required to
+  remove any retained library file.
+
 ## Version 1.25.0
 
 - Stage downloads now use human-readable names:
