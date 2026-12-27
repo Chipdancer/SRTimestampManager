@@ -708,10 +708,11 @@ public class DownloadAllCommand
                 if (result.NewMapsDownloaded > 0)
                 {
                     WriteInfo("Downloads complete.");
-                    WriteInfo(
-                        SynthRidersProcessGuard.Check(out _) == SynthRidersProcessGuard.CheckResult.Running
-                            ? "Return to Synth Riders and refresh custom content."
-                            : "Launch Synth Riders and refresh custom content.");
+                    if (SynthRidersProcessGuard.Check(out _) ==
+                        SynthRidersProcessGuard.CheckResult.Running)
+                    {
+                        WriteInfo("Return to Synth Riders and refresh custom content.");
+                    }
                 }
             }
         }

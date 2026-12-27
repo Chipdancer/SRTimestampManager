@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Core
@@ -253,6 +256,29 @@ namespace SynthRiderzManager.Core
                         continue;
                     }
 
+                    if (contentType == ContentType.Stage)
+                    {
+                        ContentMetadataSnapshot? stageMatch =
+                            FindStageMetadata(database, Path.GetFileName(fullPath), hashes.sha256);
+                        if (stageMatch != null)
+                        {
+                            RecordRecoveredContentFile(
+                                database,
+                                contentType,
+                                stageMatch,
+                                fullPath,
+                                hashes.sha256,
+                                hashes.md5,
+                                info,
+                                seenAtUtc);
+                            matched++;
+                            logger.DebugLog(
+                                $"Recognized stage file {fullPath} as stage {stageMatch.SiteId} " +
+                                "from the API cache.");
+                            continue;
+                        }
+                    }
+
                     ContentMetadataSnapshot? apiHashMatch = database
                         .GetContentMetadataCopy()
                         .FirstOrDefault(snapshot =>
@@ -321,6 +347,146 @@ namespace SynthRiderzManager.Core
                 unmanaged,
                 duplicates,
                 renames);
+        }
+
+        private static ContentMetadataSnapshot? FindStageMetadata(
+            LocalDatabase database,
+            string fileName,
+            string sha256)
+        {
+            List<ContentMetadataSnapshot> stages = database
+                .GetContentMetadataCopy()
+                .Where(snapshot =>
+                    snapshot.ContentType == ContentType.Stage &&
+                    snapshot.SiteId > 0)
+                .ToList();
+            if (stages.Count == 0)
+            {
+                return null;
+            }
+
+            ContentMetadataSnapshot? byHash = stages.FirstOrDefault(stage =>
+                string.Equals(stage.SiteHash, sha256, StringComparison.OrdinalIgnoreCase) ||
+                CachedStageFilesContainHash(stage.MetadataJson, sha256));
+            if (byHash != null)
+            {
+                return byHash;
+            }
+
+            Match idMatch = Regex.Match(fileName, @"\(#(?<id>\d+)\)");
+            if (idMatch.Success &&
+                int.TryParse(idMatch.Groups["id"].Value, out int stageId))
+            {
+                ContentMetadataSnapshot? byId = stages
+                    .FirstOrDefault(snapshot => snapshot.SiteId == stageId);
+                if (byId != null)
+                {
+                    return byId;
+                }
+            }
+
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            foreach (ContentMetadataSnapshot stage in stages
+                .Where(snapshot => !string.IsNullOrWhiteSpace(snapshot.Name))
+                .OrderByDescending(snapshot => snapshot.Name!.Length))
+            {
+                string name = TrimContentExtension(stage.Name!);
+                if (name.Length > 0 &&
+                    stem.Contains(name, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(stage.Username) &&
+                    stem.Contains(
+                        " by " + stage.Username,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return stage;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool CachedStageFilesContainHash(string? metadataJson, string sha256)
+        {
+            if (string.IsNullOrWhiteSpace(metadataJson))
+            {
+                return false;
+            }
+
+            try
+            {
+                JObject? metadata = JObject.Parse(metadataJson);
+                if (metadata["latest_files"] is not JArray files)
+                {
+                    return false;
+                }
+
+                return files.Any(file =>
+                    string.Equals(
+                        file["hash"]?.Value<string>(),
+                        sha256,
+                        StringComparison.OrdinalIgnoreCase));
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+
+        private static string TrimContentExtension(string name)
+        {
+            foreach (string extension in new[]
+                     {
+                         ".stagedroid", ".spinstagequest", ".stagequest",
+                         ".spinstage", ".stage",
+                     })
+            {
+                if (name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+                {
+                    return name[..^extension.Length];
+                }
+            }
+
+            return name;
+        }
+
+        private static void RecordRecoveredContentFile(
+            LocalDatabase database,
+            ContentType contentType,
+            ContentMetadataSnapshot metadata,
+            string fullPath,
+            string sha256,
+            string md5,
+            FileInfo info,
+            DateTime seenAtUtc)
+        {
+            bool isPrimary = database
+                .GetContentFilesCopy(contentType, metadata.SiteId)
+                .Count == 0;
+            StageFileParts stageParts = StageFileIdentity.Parse(
+                Path.GetFileName(fullPath),
+                metadata.StageVersion ?? 0);
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = metadata.ContentKey,
+                FileRole = contentType.ToString().ToLowerInvariant(),
+                ContentType = contentType,
+                ContentId = metadata.SiteId,
+                FilePath = fullPath,
+                Sha256 = sha256,
+                Md5 = md5,
+                Length = info.Length,
+                LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks,
+                Status = "installed",
+                IsPrimary = isPrimary,
+                FirstSeenAtUtc = seenAtUtc,
+                LastSeenAtUtc = seenAtUtc,
+                NormalizedFilename = Path.GetFileName(fullPath),
+                StageVersion = stageParts.Version,
+                StagePlatform = stageParts.Platform,
+                StageVariant = stageParts.Variant,
+                StageTemplateVersion = metadata.StageTemplateVersion,
+                StageTemplateSource = metadata.StageTemplateSource,
+            });
         }
     }
 }

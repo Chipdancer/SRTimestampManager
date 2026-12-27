@@ -572,6 +572,8 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "download", "--type", "stage", "--help" }));
             Assert.Contains("srm download", capture.Out);
             Assert.Contains("--refresh-timestamps", capture.Out);
+            Assert.Contains("--stage-platform", capture.Out);
+            Assert.Contains("--legacy-stages", capture.Out);
             Assert.Contains("beatmap", capture.Out);
             Assert.Contains("comma-separated", capture.Out);
 
@@ -598,6 +600,16 @@ namespace SynthRiderzManager.Tests
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "download", "--type", "stage", "--unknown" }));
             Assert.Contains("Invalid arguments.", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(
+                new[] { "download", "--type", "stage", "--stage-platform", "bogus" }));
+            Assert.Contains("'--stage-platform'", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(
+                new[] { "download", "--type", "stage", "--legacy-stages", "bogus" }));
+            Assert.Contains("'--legacy-stages'", capture.Error);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(

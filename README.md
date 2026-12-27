@@ -723,8 +723,27 @@ srm fix --archive-drafts
   record, and recovers a file from the API cache's first-download hash, so a repeated run
   no longer reports those files as unmanaged.
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
-  final refresh reminder says `Launch Synth Riders` when the game is not running and
-  `Return to Synth Riders` only when it is.
+  final refresh reminder appears only when Synth Riders is running.
+
+## Version 1.24.0
+
+- Removed the `Launch Synth Riders` completion line. The refresh reminder now appears only
+  when Synth Riders is already running.
+- Content reconciliation recognizes stage files from cached API metadata by a `(#id)` in
+  the filename, by API name and creator, or by a cached variant hash. Known stage files
+  are recorded instead of reported as unmanaged.
+- Stage downloads now choose the latest API file for the requested platform. Use
+  `--stage-platform quest` (or `--stagedroid`) for Android/Quest/Pico/Steam Frame
+  `.stagedroid` files, `--stage-platform both` for PC and Quest, or keep the default PC
+  `.stage` download.
+- Added `--legacy-stages pc|quest|both` to download legacy stage templates. PC legacy
+  files use `.stage` or `.spinstage`; Quest legacy files use `.stagequest` or
+  `.spinstagequest`. `--stagequest` selects the Quest legacy set.
+- Stage downloads reuse an existing file for the same platform when its recorded length
+  matches the selected API file, even when its filename came from an earlier download.
+  Reused files have their filesystem and SynthDB timestamps refreshed.
+- Removed the per-item `Reusing existing` verbose line; the run summary still reports the
+  reused count.
 
 ## Version 1.22.2
 

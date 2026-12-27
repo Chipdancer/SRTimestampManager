@@ -90,7 +90,8 @@ live in `docs/testing.md`.
 | D76 | Downloaded content gets a stable Z-style filename, with first-download provenance in the API cache | Fixed |
 | D77 | Content downloads prefer cached API metadata and call the API only for missing IDs or files | Fixed |
 | D78 | Cancellation is cooperative and exits without an unhandled exception | Fixed |
-| D79 | Reconciliation adopts a known hash and verbose stage warnings name the stage identity | Fixed |
+| D79 | Reconciliation adopts a known hash or cached stage identity, and verbose stage warnings name the stage identity | Fixed |
+| D80 | Stage downloads select current or legacy PC/Quest files from API metadata and reuse existing platform files | Fixed |
 
 ## Implementation status
 
@@ -1982,10 +1983,15 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.23.0 is the current release. It follows the modern or legacy stage layout,
-normalizes avatar and playlist filenames with first-download provenance, records the stage
-template version for v1 and v2 files, reports progress during content downloads, handles
-Ctrl+C with exit code 130, and prefers cached API metadata. Version 1.22.2 kept existing
+Version 1.24.0 is the current release. It removes the `Launch Synth Riders` completion
+line, so the refresh reminder appears only when the game is already running. It also
+recognizes stage files from cached API metadata, selects current or legacy PC/Quest stage
+files, reuses existing platform files with matching API sizes, refreshes timestamps on
+reuse, and drops the per-item `Reusing existing` verbose line. Version 1.23.0
+follows the modern or legacy stage layout, normalizes avatar and playlist filenames with
+first-download provenance, records the stage template version for v1 and v2 files, reports
+progress during content downloads, handles Ctrl+C with exit code 130, and prefers cached
+API metadata. Version 1.22.2 kept existing
 maps without `--overwrite` even when timestamp repair changed their archive size,
 summarized kept paths unless `--verbose` was used, removed duplicate map actions, and kept
 one content file per target filename. Version 1.22.1 added progress rows for local mirror

@@ -561,6 +561,193 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_QuestPlatformDownloadsStagedroidFile()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"published":true,"download_url":"/api/models/stages/9/download","files":[
+                  {"id":10,"platform":"pc","version":2,"file":{"id":100,"filename":"pc.stage","extension":".stage"}},
+                  {"id":11,"platform":"quest","version":2,"file":{"id":101,"filename":"quest.stagedroid","extension":".stagedroid"}}
+                ]}]
+                """);
+            server.Enqueue(200, "quest payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                stagePlatforms: StagePlatformSelection.Quest);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Downloaded);
+            Assert.Contains(
+                server.RequestUrls,
+                url => url.Contains("file_id=101", StringComparison.Ordinal));
+            Assert.DoesNotContain(
+                server.RequestUrls,
+                url => url.Contains("file_id=100", StringComparison.Ordinal));
+            string[] files = Directory.GetFiles(FileUtils.CustomStagesPath);
+            string file = Assert.Single(files);
+            Assert.EndsWith(".stagedroid", file, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
+        public async Task DownloadAsync_BothStagePlatformsDownloadsPcAndQuest()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"published":true,"download_url":"/api/models/stages/9/download","files":[
+                  {"id":10,"platform":"pc","version":2,"file":{"id":100,"filename":"pc.stage","extension":".stage"}},
+                  {"id":11,"platform":"quest","version":2,"file":{"id":101,"filename":"quest.stagedroid","extension":".stagedroid"}}
+                ]}]
+                """);
+            server.Enqueue(200, "pc payload");
+            server.Enqueue(200, "quest payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                stagePlatforms: StagePlatformSelection.Both);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(2, result.Downloaded);
+            Assert.Equal(3, server.RequestCount);
+            string[] files = Directory.GetFiles(FileUtils.CustomStagesPath);
+            Assert.Equal(2, files.Length);
+            Assert.Contains(files, file => file.EndsWith(".stage", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(files, file => file.EndsWith(".stagedroid", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_LegacyStagesDownloadsPcAndStagequest()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"published":true,"legacy":true,"download_url":"/api/models/stages/9/download","files":[
+                  {"id":10,"platform":"pc","version":1,"file":{"id":100,"filename":"legacy.spinstage","extension":".spinstage"}},
+                  {"id":11,"platform":"quest","version":1,"file":{"id":101,"filename":"legacy.stagequest","extension":".stagequest"}}
+                ]}]
+                """);
+            server.Enqueue(200, "legacy pc payload");
+            server.Enqueue(200, "legacy quest payload");
+            var manager = CreateManager(server);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None,
+                stagePlatforms: StagePlatformSelection.Pc,
+                legacyStagePlatforms: StagePlatformSelection.Both);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(2, result.Downloaded);
+            Assert.Equal(3, server.RequestCount);
+            string[] files = Directory.GetFiles(FileUtils.CustomStagesPath);
+            Assert.Contains(files, file => file.EndsWith(".spinstage", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(files, file => file.EndsWith(".stagequest", StringComparison.OrdinalIgnoreCase));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_ReusesPrimaryStageWithMatchingApiFileSize()
+        {
+            Directory.CreateDirectory(FileUtils.CustomStagesPath);
+            string existingPath = Path.Combine(FileUtils.CustomStagesPath, "9-existing.stage");
+            await File.WriteAllTextAsync(existingPath, "stage payload");
+            long length = new FileInfo(existingPath).Length;
+            var database = new LocalDatabase(_logger);
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                FileRole = "stage",
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = existingPath,
+                Length = length,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+            using var server = new TestHttpServer();
+            server.Enqueue(
+                200,
+                "[{\"id\":9,\"published\":true," +
+                "\"download_url\":\"/api/models/stages/9/download\",\"files\":[" +
+                "{\"id\":10,\"platform\":\"pc\",\"version\":2," +
+                "\"file\":{\"id\":100,\"filename\":\"pc.stage\"," +
+                "\"extension\":\".stage\",\"filesize\":" + length + "}}]}]");
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Reused);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(1, server.RequestCount);
+        }
+
+        [Fact]
+        public async Task DownloadAsync_ReusedFileUpdatesTimestamp()
+        {
+            Directory.CreateDirectory(FileUtils.CustomStagesPath);
+            string existingPath = Path.Combine(FileUtils.CustomStagesPath, "9-existing.stage");
+            await File.WriteAllTextAsync(existingPath, "stage payload");
+            File.SetLastWriteTimeUtc(existingPath, new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var database = new LocalDatabase(_logger);
+            database.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                VoteIdentityId = VoteIdentityKey.Create(
+                    DownloadPolicy.FormatContentKey(ContentType.Stage, 9),
+                    0,
+                    null,
+                    null),
+                FileRole = "stage",
+                ContentType = ContentType.Stage,
+                ContentId = 9,
+                FilePath = existingPath,
+                Status = "installed",
+                IsPrimary = true,
+                FirstSeenAtUtc = DateTime.UtcNow,
+                LastSeenAtUtc = DateTime.UtcNow,
+            });
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                [{"id":9,"published":true,"published_at":"2024-01-02T03:04:05Z","download_url":"/api/models/stages/9/download"}]
+                """);
+            var manager = new ContentDownloadManager(
+                _logger,
+                new ContentApiSource(server.BaseUrl),
+                database: database);
+
+            ContentDownloadResult result = await manager.DownloadAsync(
+                ContentType.Stage,
+                includeUnpublished: false,
+                dryRun: false,
+                CancellationToken.None);
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Reused);
+            Assert.Equal(0, result.Downloaded);
+            Assert.Equal(
+                new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+                File.GetLastWriteTimeUtc(existingPath));
+        }
+
+        [Fact]
         public async Task DownloadAsync_RejectsMaps()
         {
             var manager = new ContentDownloadManager(_logger);
@@ -626,6 +813,9 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, server.RequestCount);
             Assert.True(File.Exists(renamedPath));
             Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "stage-nine.stage")));
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Reusing existing"));
         }
 
         [Fact]

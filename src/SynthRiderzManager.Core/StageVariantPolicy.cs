@@ -74,14 +74,21 @@ namespace SynthRiderzManager.Core
         public static bool IsAllowed(
             string targetDirectory,
             string fileName,
-            bool apiLegacy = false) =>
-            IsAllowed(targetDirectory, fileName, Array.Empty<string>(), apiLegacy);
+            bool apiLegacy = false,
+            bool allowLegacy = false) =>
+            IsAllowed(
+                targetDirectory,
+                fileName,
+                Array.Empty<string>(),
+                apiLegacy,
+                allowLegacy);
 
         public static bool IsAllowed(
             string targetDirectory,
             string fileName,
             IEnumerable<string> siblingFileNames,
-            bool apiLegacy = false)
+            bool apiLegacy = false,
+            bool allowLegacy = false)
         {
             StageContentLayout layout = DetectLayout(targetDirectory);
             if (layout == StageContentLayout.Classic)
@@ -90,6 +97,11 @@ namespace SynthRiderzManager.Core
             }
 
             if (layout != StageContentLayout.Modern)
+            {
+                return true;
+            }
+
+            if (allowLegacy && IsLegacyStageFile(fileName))
             {
                 return true;
             }

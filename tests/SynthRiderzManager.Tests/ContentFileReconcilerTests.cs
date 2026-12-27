@@ -167,6 +167,104 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task ReconcileAsync_RecognizesStageByEmbeddedIdFromApiCache()
+        {
+            string path = Path.Combine(
+                _stages,
+                "Above Sunset by OmniDreamer (#240) (Remastered Edition).stagedroid");
+            await File.WriteAllTextAsync(path, "quest stage payload");
+            var database = new LocalDatabase(_logger);
+            database.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 240),
+                ContentType = ContentType.Stage,
+                SiteId = 240,
+                Name = "Above Sunset",
+                Username = "OmniDreamer",
+                StageVersion = 2,
+                StageTemplateVersion = StageTemplateVersion.V2,
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Matched);
+            Assert.Equal(0, result.Unmanaged);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 240));
+            Assert.Equal(path, record.FilePath);
+            Assert.Equal(StageTemplateVersion.V2, record.StageTemplateVersion);
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_RecognizesStageByCachedVariantHash()
+        {
+            string path = Path.Combine(_stages, "generic-quest.stagedroid");
+            await File.WriteAllTextAsync(path, "quest stage payload");
+            (string sha256, string md5) = await HashAsync(path);
+            var database = new LocalDatabase(_logger);
+            database.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 240),
+                ContentType = ContentType.Stage,
+                SiteId = 240,
+                MetadataJson =
+                    $"{{\"latest_files\":[{{\"hash\":\"{sha256}\"}}]}}",
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Matched);
+            Assert.Equal(0, result.Unmanaged);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 240));
+            Assert.Equal(sha256, record.Sha256);
+            Assert.Equal(md5, record.Md5);
+        }
+
+        [Fact]
+        public async Task ReconcileAsync_RecognizesStageByApiNameAndCreator()
+        {
+            string path = Path.Combine(
+                _stages,
+                "Cyber City by SpiderMonkeyNr1 (Remastered Edition).stage");
+            await File.WriteAllTextAsync(path, "stage payload");
+            var database = new LocalDatabase(_logger);
+            database.RecordContentMetadata(new ContentMetadataSnapshot
+            {
+                ContentKey = DownloadPolicy.FormatContentKey(ContentType.Stage, 239),
+                ContentType = ContentType.Stage,
+                SiteId = 239,
+                Name = "Cyber City",
+                Username = "SpiderMonkeyNr1",
+                StageVersion = 2,
+                StageTemplateVersion = StageTemplateVersion.V2,
+                FetchedAtUtc = DateTime.UtcNow,
+            });
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Matched);
+            Assert.Equal(0, result.Unmanaged);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 239));
+            Assert.Equal(path, record.FilePath);
+        }
+
+        [Fact]
         public async Task ReconcileAsync_LeavesUnmatchedFilesUnmanaged()
         {
             string path = Path.Combine(_stages, "unmanaged.stage");

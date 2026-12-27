@@ -75,7 +75,9 @@ namespace SynthRiderzManager.Content
                 throw new ArgumentException($"{type} uses a paged envelope", nameof(type));
             }
 
-            var requestUri = GetCollectionUri(type);
+            var requestUri = type == ContentType.Stage
+                ? new Uri($"{GetCollectionUrl(type)}?join=files&join=files.file")
+                : GetCollectionUri(type);
             string? rawItems = await HttpUtils.Instance.GetStringAsync(
                 requestUri,
                 timeoutSec,

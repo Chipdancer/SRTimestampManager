@@ -47,6 +47,8 @@ internal static class ContentCommand
         bool verbose = false;
         bool recheckRemoved = false;
         bool updateExistingTimestamps = false;
+        StagePlatformSelection stagePlatforms = StagePlatformSelection.Pc;
+        StagePlatformSelection legacyStagePlatforms = StagePlatformSelection.None;
         var policyOptions = new DownloadPolicyOptions();
         var errors = new CliArgumentErrors();
         for (int i = 0; i < args.Length; i++)
@@ -88,6 +90,67 @@ internal static class ContentCommand
                 {
                     errors.Add(policyError);
                 }
+            }
+            else if (arg.Equals("--stage-platform", StringComparison.OrdinalIgnoreCase) ||
+                     arg.Equals("--legacy-stages", StringComparison.OrdinalIgnoreCase) ||
+                     arg.Equals("--legacy-stage-platform", StringComparison.OrdinalIgnoreCase))
+            {
+                bool legacy = !arg.Equals("--stage-platform", StringComparison.OrdinalIgnoreCase);
+                string option = legacy ? "--legacy-stages" : "--stage-platform";
+                if (i + 1 >= args.Length)
+                {
+                    errors.MissingValue(option, "pc, quest, or both");
+                    continue;
+                }
+                string value = args[++i];
+                if (!StagePlatformSelections.TryParse(value, out StagePlatformSelection selection))
+                {
+                    errors.InvalidValue(value, option, "pc, quest, or both");
+                    continue;
+                }
+                if (legacy)
+                {
+                    legacyStagePlatforms = selection;
+                }
+                else
+                {
+                    stagePlatforms = selection;
+                }
+            }
+            else if (arg.StartsWith("--stage-platform=", StringComparison.OrdinalIgnoreCase) ||
+                     arg.StartsWith("--legacy-stages=", StringComparison.OrdinalIgnoreCase) ||
+                     arg.StartsWith("--legacy-stage-platform=", StringComparison.OrdinalIgnoreCase))
+            {
+                bool legacy = !arg.StartsWith("--stage-platform=", StringComparison.OrdinalIgnoreCase);
+                string value = arg[(legacy
+                    ? arg.StartsWith("--legacy-stages=", StringComparison.OrdinalIgnoreCase)
+                        ? "--legacy-stages=".Length
+                        : "--legacy-stage-platform=".Length
+                    : "--stage-platform=".Length)..];
+                if (!StagePlatformSelections.TryParse(value, out StagePlatformSelection selection))
+                {
+                    errors.InvalidValue(
+                        value,
+                        legacy ? "--legacy-stages" : "--stage-platform",
+                        "pc, quest, or both");
+                    continue;
+                }
+                if (legacy)
+                {
+                    legacyStagePlatforms = selection;
+                }
+                else
+                {
+                    stagePlatforms = selection;
+                }
+            }
+            else if (arg.Equals("--stagedroid", StringComparison.OrdinalIgnoreCase))
+            {
+                stagePlatforms = StagePlatformSelection.Quest;
+            }
+            else if (arg.Equals("--stagequest", StringComparison.OrdinalIgnoreCase))
+            {
+                legacyStagePlatforms = StagePlatformSelection.Quest;
             }
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
@@ -203,14 +266,16 @@ internal static class ContentCommand
                 cancellation.Token,
                 bypassPolicy: bypassPolicy,
                 recheckRemoved: recheckRemoved,
-                updateExistingTimestamps: updateExistingTimestamps);
+                updateExistingTimestamps: updateExistingTimestamps,
+                stagePlatforms: stagePlatforms,
+                legacyStagePlatforms: legacyStagePlatforms);
             if (dryRun)
             {
                 ConsoleOutput.WriteLogLine(
                     $"Dry run: {Pluralize.Count(result.Found, $"{ContentTypeName(contentType)} item")}; " +
                     $"{result.Planned} would be downloaded; {result.Reused} reused; " +
                     $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped" +
-                    LegacySuffix(result) + ".");
+                    PlatformSuffix(result) + LegacySuffix(result) + ".");
             }
             else
             {
@@ -219,7 +284,7 @@ internal static class ContentCommand
                     $"{Pluralize.Word(result.Found, $"{ContentTypeName(contentType)} item")}; " +
                     $"{result.Reused} reused; {result.Failed} failed; " +
                     $"{result.Skipped} unpublished skipped; {result.PolicySkipped} policy skipped" +
-                    LegacySuffix(result) + "; " +
+                    PlatformSuffix(result) + LegacySuffix(result) + "; " +
                     $"{Pluralize.Count(result.Refreshed, "timestamp")} refreshed.");
             }
             if (!result.Success)
@@ -234,10 +299,12 @@ internal static class ContentCommand
         if (exitCode == 0 && !dryRun && nonMapTypes.Count > 0)
         {
             ConsoleOutput.WriteLogLine("Downloads complete.");
-            ConsoleOutput.WriteLogLine(
-                SynthRidersProcessGuard.Check(out _) == SynthRidersProcessGuard.CheckResult.Running
-                    ? "Return to Synth Riders and refresh custom content."
-                    : "Launch Synth Riders and refresh custom content.");
+            if (SynthRidersProcessGuard.Check(out _) ==
+                SynthRidersProcessGuard.CheckResult.Running)
+            {
+                ConsoleOutput.WriteLogLine(
+                    "Return to Synth Riders and refresh custom content.");
+            }
         }
         return exitCode;
     }
@@ -450,6 +517,11 @@ internal static class ContentCommand
         return false;
     }
 
+    private static string PlatformSuffix(ContentDownloadResult result) =>
+        result.PlatformSkipped > 0
+            ? $"; {result.PlatformSkipped} stage not published for the selected platform"
+            : "";
+
     private static string LegacySuffix(ContentDownloadResult result) =>
         result.LegacySkipped > 0
             ? $"; {result.LegacySkipped} legacy stage skipped"
@@ -470,6 +542,21 @@ internal static class ContentCommand
                 continue;
             }
             if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (arg.Equals("--stage-platform", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--legacy-stages", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--legacy-stage-platform", StringComparison.OrdinalIgnoreCase))
+            {
+                i++;
+                continue;
+            }
+            if (arg.StartsWith("--stage-platform=", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--legacy-stages=", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--legacy-stage-platform=", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--stagedroid", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--stagequest", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -508,6 +595,13 @@ internal static class ContentCommand
         ConsoleOutput.WriteHelpLine("      Check items that were previously confirmed removed.");
         ConsoleOutput.WriteHelpLine("  --refresh-timestamps");
         ConsoleOutput.WriteHelpLine("      Refresh filesystem and SynthDB timestamps for installed content.");
+        ConsoleOutput.WriteHelpLine("  --stage-platform <pc|quest|both>");
+        ConsoleOutput.WriteHelpLine("      Current stage files: pc (.stage), quest (.stagedroid), or both. Default pc.");
+        ConsoleOutput.WriteHelpLine("      --stagedroid is an alias for --stage-platform quest.");
+        ConsoleOutput.WriteHelpLine("  --legacy-stages <pc|quest|both>");
+        ConsoleOutput.WriteHelpLine("      Also download legacy stage templates: pc (.stage/.spinstage)");
+        ConsoleOutput.WriteHelpLine("      or quest (.stagequest/.spinstagequest). Default none when the");
+        ConsoleOutput.WriteHelpLine("      target uses the modern SynthRidersUC layout. --stagequest selects quest.");
         ConsoleOutput.WriteHelpLine("  --verbose");
         ConsoleOutput.WriteHelpLine("      Show request and file details.");
         ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
