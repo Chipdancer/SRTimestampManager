@@ -612,17 +612,25 @@ public class DownloadAllCommand
         {
             WriteInfo($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
         }
-        await customFileManager.UpdateSynthDBTimestamps(
-            apiMaps,
-            scanUnindexed: true,
-            filePathsToUpdate: refreshTimestamps ? null : newlyAddedMapPaths,
-            cancellationToken: cancellationToken);
-        await customFileManager.UpdateSynthDBMapSongNames(
-            apiMaps,
-            updateAllMaps: scanAll,
-            unpublishedMaps: unpublishedMapsForMarkers,
-            confirmedMissingApiMapIds: confirmedMissingApiMapIds,
-            cancellationToken: cancellationToken);
+        bool canWriteSynthDb = dryRun || SynthRidersProcessGuard.EnsureNotRunning(
+            logger,
+            "update SynthDB timestamps or song markers");
+        if (canWriteSynthDb)
+        {
+            await customFileManager.UpdateSynthDBTimestamps(
+                apiMaps,
+                scanUnindexed: true,
+                filePathsToUpdate: refreshTimestamps ? null : newlyAddedMapPaths,
+                cancellationToken: cancellationToken,
+                skipInitialProcessGuard: true);
+            await customFileManager.UpdateSynthDBMapSongNames(
+                apiMaps,
+                updateAllMaps: scanAll,
+                unpublishedMaps: unpublishedMapsForMarkers,
+                confirmedMissingApiMapIds: confirmedMissingApiMapIds,
+                cancellationToken: cancellationToken,
+                skipInitialProcessGuard: true);
+        }
 
         if (allVersions && cdnEndId.HasValue && result.Success)
         {

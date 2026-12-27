@@ -1130,7 +1130,8 @@ namespace SynthRiderzManager.Core
             IEnumerable<MapItem>? apiMaps = null,
             bool scanUnindexed = false,
             IEnumerable<string>? filePathsToUpdate = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool skipInitialProcessGuard = false)
         {
             if (DryRun)
             {
@@ -1138,7 +1139,8 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
-            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
+            if (!skipInitialProcessGuard &&
+                !SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
             {
                 return;
             }
@@ -2331,14 +2333,16 @@ namespace SynthRiderzManager.Core
             bool deleteMissingTracks = true,
             bool repairSongNames = false,
             bool reportUnknownSongNames = false,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool skipInitialProcessGuard = false)
         {
             if (DryRun)
             {
                 return;
             }
 
-            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB song markers"))
+            if (!skipInitialProcessGuard &&
+                !SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB song markers"))
             {
                 return;
             }

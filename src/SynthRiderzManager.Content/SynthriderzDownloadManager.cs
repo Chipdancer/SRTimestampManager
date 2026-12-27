@@ -152,6 +152,7 @@ namespace SynthRiderzManager.Content
 
         private async Task PrefetchMapMetadataAsync(IEnumerable<int> ids, CancellationToken cancellationToken)
         {
+            int cacheCountBefore = _mapsByIdCache.Count;
             var pending = ids
                 .Where(id => id > 0)
                 .Distinct()
@@ -164,6 +165,7 @@ namespace SynthRiderzManager.Content
 
             int completed = 0;
             DateTime lastReport = DateTime.MinValue;
+            int NewlyCached() => Math.Max(0, _mapsByIdCache.Count - cacheCountBefore);
             void ReportPrefetchProgress(bool force = false)
             {
                 if (!force &&
@@ -174,7 +176,10 @@ namespace SynthRiderzManager.Content
                 }
 
                 LogProgress($"Prefetching metadata: {completed}/{pending.Count} {Pluralize.Word(pending.Count, "installed beatmap")}", 0);
-                LogProgress($"Cached map metadata: {_mapsByIdCache.Count} total", 1);
+                LogProgress(
+                    $"Cached map metadata: {_mapsByIdCache.Count} total " +
+                    $"({cacheCountBefore} preloaded, {NewlyCached()} new)",
+                    1);
                 lastReport = DateTime.UtcNow;
             }
 
@@ -198,6 +203,12 @@ namespace SynthRiderzManager.Content
             {
                 ReportPrefetchProgress(force: true);
                 CompleteProgressLog();
+                int newlyCached = NewlyCached();
+                int withoutMetadata = Math.Max(0, completed - newlyCached);
+                logger.DebugLog(
+                    $"Metadata cache: {cacheCountBefore} preloaded + {newlyCached} newly cached " +
+                    $"= {_mapsByIdCache.Count} total; {completed}/{pending.Count} IDs attempted, " +
+                    $"{withoutMetadata} returned no map metadata.");
             }
         }
 

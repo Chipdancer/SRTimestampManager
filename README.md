@@ -733,6 +733,19 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.2
+
+- Database cleanup now uses the progress reporter. `Removing database entries that
+  aren't on the local file system...` is replaced in place by
+  `Removed N database entries in X.Xs.` instead of printing both as permanent lines.
+  Each removed entry remains a detail row.
+- The metadata cache row now shows its composition:
+  `Cached map metadata: 4021 total (1 preloaded, 4020 new)`. This explains why the
+  total can be one or more higher than the prefetch count. `--verbose` also reports
+  preloaded, newly cached, attempted, and no-metadata counts.
+- `srm download` checks for a running game once before writing SynthDB timestamps and
+  song markers. It now prints one refusal for both operations instead of two.
+
 ## Version 1.25.1
 
 - Long progress lines keep their ending instead of being cut off. A long database

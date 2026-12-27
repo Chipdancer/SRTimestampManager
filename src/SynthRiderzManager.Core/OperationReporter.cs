@@ -65,7 +65,7 @@ namespace SynthRiderzManager.Core
             }
         }
 
-        public void Complete(string? message = null)
+        public void Complete(string? message = null, bool includeElapsed = true)
         {
             if (_completed)
             {
@@ -76,7 +76,7 @@ namespace SynthRiderzManager.Core
             _timer.Stop();
             string summary = message ?? $"{_title} done";
             string elapsed = NumberFormatter.FormatDuration(_timer.Elapsed);
-            string final = $"{summary} ({elapsed}s)";
+            string final = includeElapsed ? $"{summary} ({elapsed}s)" : summary;
             if (_progress != null && !Console.IsOutputRedirected)
             {
                 _progress.ProgressLog(final, 0);

@@ -1991,11 +1991,14 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.1 is the current release. It keeps the end of long progress lines, including
-quoted paths and completion times; reports beatmap scan totals in two summary rows with
-separate new and existing counts; colours retry notices and reports a successful retry;
-shows content-root-relative paths in backup retention notices; and documents every scan
-counter in `srm download --help`. Version 1.25.0 names downloaded stage files with the
+Version 1.25.2 is the current release. It uses the progress reporter for database cleanup so
+the start line is replaced by the completion line; reports the metadata cache composition
+(preloaded plus newly cached) and explains the prefetch difference in verbose output; and
+checks for a running game once before both SynthDB writes so the refusal is one message. It
+also keeps the end of long progress lines, including quoted paths and completion times;
+reports beatmap scan totals in two summary rows with separate new and existing counts;
+colours retry notices and reports a successful retry; shows content-root-relative paths in
+backup retention notices; and documents every scan counter in `srm download --help`. Version 1.25.0 names downloaded stage files with the
 stage title, optional release version, creator, site ID, and template label; infers stage
 platform and template defaults from the content root; adds policy defaults and explicit
 `--stage-platform`/`--stage-template` overrides; makes `--all` select every stage variant
