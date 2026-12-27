@@ -86,9 +86,9 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(2, result.Downloaded);
             Assert.Equal(pc, await File.ReadAllTextAsync(
-                Path.Combine(_customStages, Path.GetFileName(pcKey))));
+                Path.Combine(_customStages, "Rainbow Road (#174) (Remastered v2).stage")));
             Assert.Equal(quest, await File.ReadAllTextAsync(
-                Path.Combine(_customStages, Path.GetFileName(questKey))));
+                Path.Combine(_customStages, "Rainbow Road (#174) (Remastered v2).stagedroid")));
             var records = files.db.GetContentFilesCopy(ContentType.Stage, 174);
             Assert.Equal(2, records.Count);
             Assert.All(records, record =>
@@ -168,9 +168,11 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.Downloaded);
             Assert.Equal(1, result.Skipped);
             Assert.Equal(pc, await File.ReadAllTextAsync(renamedPc));
-            Assert.False(File.Exists(Path.Combine(_customStages, Path.GetFileName(pcKey))));
+            Assert.False(File.Exists(Path.Combine(
+                _customStages,
+                "Rainbow Road (#174) (Remastered v2).stage")));
             Assert.Equal(quest, await File.ReadAllTextAsync(
-                Path.Combine(_customStages, Path.GetFileName(questKey))));
+                Path.Combine(_customStages, "Rainbow Road (#174) (Remastered v2).stagedroid")));
             ContentFileRecord pcRecord = Assert.Single(
                 files.db.GetContentFilesCopy(ContentType.Stage, 174),
                 record => record.FilePath == renamedPc);
@@ -178,7 +180,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public async Task InstallAsync_DryRunDeduplicatesTheSameTargetFilename()
+        public async Task InstallAsync_DryRunKeepsDifferentStageIdsWithTheSameSourceFilename()
         {
             const string stage = "same stage";
             string firstKey = "models/stages/174/Same-v1.stage";
@@ -215,10 +217,19 @@ namespace SynthRiderzManager.Tests
                     DryRun: true,
                     MaxConcurrentDownloads: 1));
 
-            Assert.Equal(1, result.FilesSelected);
-            CdnInstallPlanItem change = Assert.Single(result.Changes!);
-            Assert.Equal("download", change.Action);
-            Assert.Equal("Same-v1.stage", Path.GetFileName(change.Path));
+            Assert.Equal(2, result.FilesSelected);
+            Assert.Collection(
+                result.Changes!,
+                change =>
+                {
+                    Assert.Equal("download", change.Action);
+                    Assert.Equal("First (#174) (Remastered v2).stage", Path.GetFileName(change.Path));
+                },
+                change =>
+                {
+                    Assert.Equal("download", change.Action);
+                    Assert.Equal("Second (#175) (Remastered v2).stage", Path.GetFileName(change.Path));
+                });
         }
 
         [Fact]
@@ -262,7 +273,9 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.FilesSelected);
             Assert.Equal(4, result.StageLayoutSkipped);
             CdnInstallPlanItem change = Assert.Single(result.Changes!);
-            Assert.Equal("174-Rainbow-Road-Quest-v2.stagedroid", Path.GetFileName(change.Path));
+            Assert.Equal(
+                "Rainbow Road (#174) (Remastered v2).stagedroid",
+                Path.GetFileName(change.Path));
             Assert.Contains(
                 _logger.WarningMessages,
                 message => message.Contains("does not match the target layout", StringComparison.Ordinal));

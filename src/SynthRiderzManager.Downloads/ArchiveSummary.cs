@@ -87,7 +87,8 @@ internal static class ArchiveSummary
         bool dryRun,
         bool verbose,
         IProgressLogHandler? progressLogger = null,
-        ILogHandler? logHandler = null)
+        ILogHandler? logHandler = null,
+        bool purge = false)
     {
         var totalTimer = Stopwatch.StartNew();
         if (!Directory.Exists(customSongsDirectory))
@@ -131,6 +132,7 @@ internal static class ArchiveSummary
             maps,
             localDb,
             dryRun,
+            purge,
             plannedMoves,
             plannedDeletes,
             verbose,
@@ -142,6 +144,7 @@ internal static class ArchiveSummary
             RemoveIdenticalArchivedCopies(
                 customSongsDirectory,
                 dryRun,
+                purge,
                 verbose,
                 progressLogger,
                 synthDbManager));
@@ -326,6 +329,7 @@ internal static class ArchiveSummary
         List<ArchiveFile> maps,
         LocalDatabase localDb,
         bool dryRun,
+        bool purge,
         HashSet<string> plannedMoves,
         HashSet<string> plannedDeletes,
         bool verbose,
@@ -380,6 +384,16 @@ internal static class ArchiveSummary
                             progressLogger,
                             $"Would remove byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
+                            ConsoleOutput.WarningColor,
+                            alternator: rowColors);
+                    }
+                    else if (!purge)
+                    {
+                        WriteSummaryLine(
+                            progressLogger,
+                            $"Keeping byte-identical current version " +
+                            $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}; " +
+                            "pass --purge to remove it.",
                             ConsoleOutput.WarningColor,
                             alternator: rowColors);
                     }
@@ -482,6 +496,7 @@ internal static class ArchiveSummary
     private static HashSet<string> RemoveIdenticalArchivedCopies(
         string customSongsDirectory,
         bool dryRun,
+        bool purge,
         bool verbose,
         IProgressLogHandler? progressLogger,
         CustomFileManager? synthDbManager)
@@ -571,6 +586,15 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progressLogger,
                         $"Would remove byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
+                        ConsoleOutput.WarningColor,
+                        alternator: rowColors);
+                }
+                else if (!purge)
+                {
+                    WriteSummaryLine(
+                        progressLogger,
+                        $"Keeping byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}; " +
+                        "pass --purge to remove it.",
                         ConsoleOutput.WarningColor,
                         alternator: rowColors);
                 }

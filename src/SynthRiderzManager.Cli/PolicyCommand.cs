@@ -115,6 +115,10 @@ internal static class PolicyCommand
         ConsoleOutput.WriteLogLine($"  skip converts by default:   {(settings.SkipConvertsByDefault ? "yes" : "no")}");
         ConsoleOutput.WriteLogLine($"  skip automapper by default: {(settings.SkipAutomapperByDefault ? "yes" : "no")}");
         Console.WriteLine();
+        ConsoleOutput.WriteSubsection("Stage downloads");
+        ConsoleOutput.WriteLogLine($"  stage platforms: {StagePlatformSelections.Format(settings.StagePlatforms)}");
+        ConsoleOutput.WriteLogLine($"  stage templates: {StageTemplateSelections.Format(settings.StageTemplates)}");
+        Console.WriteLine();
         ConsoleOutput.WriteSubsection("Blocked uploaders");
         WriteBlockedUploaders(settings.BlockedUploaders);
         Console.WriteLine();
@@ -169,6 +173,14 @@ internal static class PolicyCommand
                     break;
                 case nameof(DownloadPolicySettings.SkipAutomapperByDefault):
                     WriteBool("skip automapper by default", property.Value.ToObject<bool?>());
+                    break;
+                case nameof(DownloadPolicySettings.StagePlatforms):
+                    ConsoleOutput.WriteLogLine(
+                        $"  stage platforms: {StagePlatformSelections.Format(property.Value.ToObject<StagePlatformSelection?>())}");
+                    break;
+                case nameof(DownloadPolicySettings.StageTemplates):
+                    ConsoleOutput.WriteLogLine(
+                        $"  stage templates: {StageTemplateSelections.Format(property.Value.ToObject<StageTemplateSelection?>())}");
                     break;
                 case nameof(DownloadPolicySettings.BlockedUploaders):
                     ConsoleOutput.WriteLogLine("  blocked uploaders (replaces global list)");
@@ -416,6 +428,28 @@ internal static class PolicyCommand
                 changed |= store.Settings.SkipAutomapperByDefault != value;
                 store.Settings.SkipAutomapperByDefault = value;
             }
+            else if (arg.Equals("--stage-platform", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length ||
+                    !StagePlatformSelections.TryParse(args[i + 1], out StagePlatformSelection value))
+                {
+                    return Invalid("--stage-platform needs pc, quest, all, or none.");
+                }
+                i++;
+                changed |= store.Settings.StagePlatforms != value;
+                store.Settings.StagePlatforms = value;
+            }
+            else if (arg.Equals("--stage-template", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length ||
+                    !StageTemplateSelections.TryParse(args[i + 1], out StageTemplateSelection value))
+                {
+                    return Invalid("--stage-template needs current, legacy, all, or none.");
+                }
+                i++;
+                changed |= store.Settings.StageTemplates != value;
+                store.Settings.StageTemplates = value;
+            }
             else if (arg.Equals("--max-downvote-ratio", StringComparison.OrdinalIgnoreCase))
             {
                 if (!TryReadNullableDouble(args, ref i, out double? value) ||
@@ -582,12 +616,16 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("                [--min-rating <0-1>] [--max-downvote-ratio <percent>]");
         ConsoleOutput.WriteHelpLine("                [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]");
         ConsoleOutput.WriteHelpLine("                [--skip-converts <true|false>] [--skip-automapper <true|false>]");
+        ConsoleOutput.WriteHelpLine("                [--stage-platform <pc|quest|all|none>]");
+        ConsoleOutput.WriteHelpLine("                [--stage-template <current|legacy|all|none>]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Pass a SynthRidersUC path to read or write that library's policy. The library");
         ConsoleOutput.WriteHelpLine("file overrides only the settings it contains; everything else comes from global.");
         ConsoleOutput.WriteHelpLine("Without a directory, policy commands read and write the global policy.");
         ConsoleOutput.WriteHelpLine("Use --type (or --types) with comma-separated maps, stages, avatars, playlists, or all.");
         ConsoleOutput.WriteHelpLine("Use 'none' to disable a threshold. Blocked uploaders are scoped by content type.");
+        ConsoleOutput.WriteHelpLine("--stage-platform and --stage-template set stage download defaults. A command flag");
+        ConsoleOutput.WriteHelpLine("overrides them; --all overrides them unless the command passes a flag.");
         ConsoleOutput.WriteHelpLine("--skip-converts and --skip-automapper make those filters the download default;");
         ConsoleOutput.WriteHelpLine("use --include-converts or --include-automapper to override them for one run.");
         ConsoleOutput.WriteHelpLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
@@ -607,6 +645,7 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("  srm policy block content map:342 --reason \"removed\"");
         ConsoleOutput.WriteHelpLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
         ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");
+        ConsoleOutput.WriteHelpLine("  srm policy set --stage-platform quest --stage-template current");
         ConsoleOutput.WriteHelpLine("  srm \"C:\\...\\SynthRidersUC\" policy set --skip-converts false");
     }
 }

@@ -93,6 +93,9 @@ live in `docs/testing.md`.
 | D79 | Reconciliation adopts a known hash or cached stage identity, and verbose stage warnings name the stage identity | Fixed |
 | D80 | Stage downloads select current or legacy PC/Quest files from API metadata and reuse existing platform files | Fixed |
 | D81 | Stage reconciliation recognizes embedded IDs without API metadata and removes only byte-identical same-platform duplicates | Fixed |
+| D82 | Downloaded stage files use the title, optional release version, creator, site ID, and template label | Fixed |
+| D83 | Stage platform and template defaults come from the content root, policy, then explicit flags; `--all` selects every variant unless overridden | Fixed |
+| D84 | Database cleanup reports each removed entry, the total removed, and elapsed time | Fixed |
 
 ## Implementation status
 
@@ -1988,13 +1991,18 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.24.1 is the current release. It fixes legacy variants inside current stage
-records, names the stage and file variant in dry-run and verbose output, recognizes removed
-stages from embedded IDs, and removes exact same-platform duplicate stage files. Version
-1.24.0 removed the `Launch Synth Riders` completion line, recognized stage files from
-cached API metadata, selected current or legacy PC/Quest stage files, reused existing
-platform files with matching API sizes, refreshed timestamps on reuse, and dropped the
-per-item `Reusing existing` verbose line. Version 1.23.0
+Version 1.25.0 is the current release. It names downloaded stage files with the stage
+title, optional release version, creator, site ID, and template label; infers stage
+platform and template defaults from the content root; adds policy defaults and explicit
+`--stage-platform`/`--stage-template` overrides; makes `--all` select every stage variant
+unless a flag overrides it; and reports database cleanup counts, entries, and elapsed time.
+Version 1.24.1 fixed legacy variants inside current stage records, named the stage and file
+variant in dry-run and verbose output, recognized removed stages from embedded IDs, and
+removed exact same-platform duplicate stage files. Version 1.24.0 removed the
+`Launch Synth Riders` completion line, recognized stage files from cached API metadata,
+selected current or legacy PC/Quest stage files, reused existing platform files with
+matching API sizes, refreshed timestamps on reuse, and dropped the per-item
+`Reusing existing` verbose line. Version 1.23.0
 follows the modern or legacy stage layout, normalizes avatar and playlist filenames with
 first-download provenance, records the stage template version for v1 and v2 files, reports
 progress during content downloads, handles Ctrl+C with exit code 130, and prefers cached

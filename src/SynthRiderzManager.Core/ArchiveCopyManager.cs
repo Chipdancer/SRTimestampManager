@@ -35,6 +35,12 @@ namespace SynthRiderzManager.Core
 
         public bool DryRun { get; set; }
 
+        /// <summary>
+        /// Removes stale copy-only backups. Off by default: library files are never
+        /// deleted unless the user explicitly asks for a purge.
+        /// </summary>
+        public bool Purge { get; set; }
+
         public void Reconcile(IEnumerable<ArchiveCopyRequest> requests)
         {
             var copiesById = ScanCopies();
@@ -53,7 +59,16 @@ namespace SynthRiderzManager.Core
                     !File.Exists(request.SourcePath) ||
                     MapVersionHelper.IsArchivePath(request.SourcePath))
                 {
-                    RemoveCopies(request.MapId, copies, reason: request.Destination.Reason);
+                    if (Purge)
+                    {
+                        RemoveCopies(request.MapId, copies, reason: request.Destination.Reason);
+                    }
+                    else if (copies.Count > 0)
+                    {
+                        _logger.DebugLog(
+                            $"Keeping backup copy for beatmap {request.MapId}: " +
+                            $"{request.Destination.Reason}. Pass --purge to remove it.");
+                    }
                     continue;
                 }
 
@@ -156,6 +171,11 @@ namespace SynthRiderzManager.Core
 
         private void DeleteCopy(string path)
         {
+            if (!Purge)
+            {
+                _logger.DebugLog($"Keeping stale backup copy {path}; pass --purge to remove it.");
+                return;
+            }
             if (DryRun)
             {
                 _logger.DebugLog($"Dry run: would remove stale backup copy {path}");

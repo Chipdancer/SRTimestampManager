@@ -51,5 +51,15 @@ namespace SynthRiderzManager.Core
 
         public static bool IncludesQuest(this StagePlatformSelection selection) =>
             (selection & StagePlatformSelection.Quest) != 0;
+
+        public static string Format(StagePlatformSelection? selection) => selection switch
+        {
+            null => "not set",
+            StagePlatformSelection.None => "none",
+            StagePlatformSelection.Pc => "pc",
+            StagePlatformSelection.Quest => "quest",
+            StagePlatformSelection.Both => "all",
+            _ => selection.Value.ToString().ToLowerInvariant(),
+        };
     }
 }

@@ -68,7 +68,8 @@ namespace SynthRiderzManager.Content
             int? startId = null,
             int? endId = null,
             StagePlatformSelection stagePlatforms = StagePlatformSelection.Pc,
-            StagePlatformSelection legacyStagePlatforms = StagePlatformSelection.None)
+            StagePlatformSelection legacyStagePlatforms = StagePlatformSelection.None,
+            StageTemplateSelection? stageTemplates = null)
         {
             if (type == ContentType.Map)
             {
@@ -230,7 +231,8 @@ namespace SynthRiderzManager.Content
                         item,
                         targetDirectory,
                         stagePlatforms,
-                        legacyStagePlatforms);
+                        legacyStagePlatforms,
+                        stageTemplates);
                     if (targets.Count == 0)
                     {
                         if (item is StageItem { legacy: true })
@@ -268,9 +270,15 @@ namespace SynthRiderzManager.Content
 
                         if (dryRun)
                         {
+                            string plannedName = GetCanonicalFileName(
+                                    type,
+                                    target.Item,
+                                    target.SourceFileName) ??
+                                target.SourceFileName ??
+                                "server filename";
                             _logger.DebugLog(
                                 $"Dry run: would download {DescribeTarget(target)} " +
-                                $"as {target.SourceFileName ?? "server filename"}.");
+                                $"as {plannedName}.");
                             planned++;
                             continue;
                         }
@@ -344,7 +352,8 @@ namespace SynthRiderzManager.Content
             ContentItem item,
             string targetDirectory,
             StagePlatformSelection stagePlatforms,
-            StagePlatformSelection legacyStagePlatforms)
+            StagePlatformSelection legacyStagePlatforms,
+            StageTemplateSelection? stageTemplates)
         {
             if (type != ContentType.Stage || item is not StageItem stage)
             {
@@ -358,20 +367,31 @@ namespace SynthRiderzManager.Content
             }
 
             var targets = new List<ContentDownloadTarget>();
+            StageTemplateSelection templates = stageTemplates ??
+                (legacyStagePlatforms != StagePlatformSelection.None
+                    ? StageTemplateSelection.All
+                    : StageTemplateSelection.Current);
+            StagePlatformSelection legacyPlatforms =
+                legacyStagePlatforms != StagePlatformSelection.None
+                    ? legacyStagePlatforms
+                    : stagePlatforms;
             if (stage.legacy)
             {
-                StagePlatformSelection selection = legacyStagePlatforms;
-                if (selection == StagePlatformSelection.None &&
-                    StageVariantPolicy.DetectLayout(targetDirectory) != StageContentLayout.Modern)
+                if (templates.IncludesLegacy())
                 {
-                    selection = stagePlatforms;
+                    AddStageTargets(targets, stage, legacyPlatforms, legacy: true);
                 }
-                AddStageTargets(targets, stage, selection, legacy: true);
             }
             else
             {
-                AddStageTargets(targets, stage, stagePlatforms, legacy: false);
-                AddStageTargets(targets, stage, legacyStagePlatforms, legacy: true);
+                if (templates.IncludesCurrent())
+                {
+                    AddStageTargets(targets, stage, stagePlatforms, legacy: false);
+                }
+                if (templates.IncludesLegacy())
+                {
+                    AddStageTargets(targets, stage, legacyPlatforms, legacy: true);
+                }
             }
 
             return targets

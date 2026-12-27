@@ -521,11 +521,12 @@ namespace SynthRiderzManager.Core
         {
             var localHashes = new HashSet<string>();
             int count = 0;
+            int addedCount = 0;
+            int existingCount = 0;
+            int skippedCount = 0;
             int totalFiles = 0;
             int scannedCount = 0;
             bool scanCancelled = false;
-            var progressLogger = logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
 
             // Make sure local db state is up to date
             await db.Load();
@@ -543,11 +544,14 @@ namespace SynthRiderzManager.Core
                 }
 
                 var files = GetActiveCustomMapPaths();
-                logger.DebugLog(
-                    $"Updating database with map files ({Pluralize.Count(files.Length, "file")} found on disk, " +
-                    $"{db.GetNumberOfMaps()} in db)...");
-                // This will implicitly remove any entries that are only present in the db
+                // This will implicitly remove any entries that are only present in the db.
                 totalFiles = files.Length;
+                using var operation = new OperationReporter(
+                    logger,
+                    "Updating local library database with map files");
+                operation.Detail(
+                    $"{Pluralize.Count(files.Length, "file")} found on disk, " +
+                    $"{Pluralize.Count(db.GetNumberOfMaps(), "entry", "entries")} in database.");
                 var progressTimer = Stopwatch.StartNew();
 
                 void ReportScanProgress(bool force = false)
@@ -557,16 +561,9 @@ namespace SynthRiderzManager.Core
                         return;
                     }
 
-                    string status = $"Scanned {scannedCount}/{totalFiles} | Indexed {count}";
-                    if (useLiveProgress && progressLogger != null)
-                    {
-                        progressLogger.ProgressLog("Scanning installed beatmaps...", 0);
-                        progressLogger.ProgressLog(status, 1);
-                    }
-                    else
-                    {
-                        logger.DebugLog(status);
-                    }
+                    operation.Progress(
+                        $"Scanning installed beatmaps... {scannedCount}/{totalFiles} | Indexed {count}",
+                        1);
                     progressTimer.Restart();
                 }
 
@@ -576,12 +573,9 @@ namespace SynthRiderzManager.Core
                     if (cancellationToken.IsCancellationRequested)
                     {
                         scanCancelled = true;
-                        if (useLiveProgress && progressLogger != null)
-                        {
-                            progressLogger.ProgressLog(
-                                $"Scan cancelled after {scannedCount}/{totalFiles} files",
-                                1);
-                        }
+                        operation.Progress(
+                            $"Scan cancelled after {scannedCount}/{totalFiles} files",
+                            1);
                         return;
                     }
 
@@ -595,6 +589,7 @@ namespace SynthRiderzManager.Core
                             logger.DebugLog(Path.GetFileName(filePath) + " already in db");
                         }
                         localHashes.Add(dbMetadata.hash);
+                        existingCount++;
                     }
                     else
                     {
@@ -602,6 +597,7 @@ namespace SynthRiderzManager.Core
                         var metadata = await ParseLocalMap(filePath, logger);
                         if (metadata == null)
                         {
+                            skippedCount++;
                             if (_logVerbose)
                             {
                                 logger.DebugLog($"Skipping non-Synthriderz map {Path.GetFileName(filePath)}");
@@ -611,7 +607,14 @@ namespace SynthRiderzManager.Core
                         }
 
                         localHashes.Add(metadata.hash);
-                        _ = db.TryAddMap(metadata, logger);
+                        if (db.TryAddMap(metadata, logger))
+                        {
+                            addedCount++;
+                        }
+                        else
+                        {
+                            existingCount++;
+                        }
                     }
 
                     count++;
@@ -634,18 +637,14 @@ namespace SynthRiderzManager.Core
                         await db.Save();
                     }
                 }
-                if (useLiveProgress && progressLogger != null)
-                {
-                    progressLogger.ProgressLog(
-                        $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | Indexed {count}",
-                        0);
-                    progressLogger.ProgressLog("", 1);
-                }
-                else
-                {
-                    ReportScanProgress(force: true);
-                }
-                logger.DebugLog($"{totalFiles} local files processed");
+                operation.Detail(
+                    $"Scanned {NumberFormatter.FormatCount(scannedCount)} local files: " +
+                    $"{NumberFormatter.FormatCount(existingCount)} already indexed, " +
+                    $"{NumberFormatter.FormatCount(addedCount)} added, " +
+                    $"{NumberFormatter.FormatCount(skippedCount)} skipped as non-Synthriderz maps.");
+                operation.Complete(
+                    $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | " +
+                    $"Indexed {count}");
             }
             catch (System.Exception e)
             {
@@ -655,15 +654,10 @@ namespace SynthRiderzManager.Core
             finally
             {
                 db.SuppressDetailedPathLogs = false;
-                if (useLiveProgress && progressLogger != null)
+                if (scanCancelled)
                 {
-                    if (scanCancelled)
-                    {
-                        progressLogger.ProgressLog(
-                            $"Installed beatmap scan cancelled: {scannedCount}/{totalFiles} files | Indexed {count}",
-                            0);
-                    }
-                    progressLogger.CompleteProgressLog();
+                    logger.DebugLog(
+                        $"Installed beatmap scan cancelled: {scannedCount}/{totalFiles} files | Indexed {count}");
                 }
 
                 int replacements = db.ArchivedToActiveReplacements - replacementsBefore;
@@ -2762,7 +2756,8 @@ namespace SynthRiderzManager.Core
                                 unknownSongNames.Add((fileName, track.SongName));
                             }
 
-                            string? baseTitle = apiTitle ?? fileTitle ?? currentTitle;
+                            string? baseTitle = apiTitle ?? fileTitle ?? currentTitle ??
+                                (apiMap != null ? GetSongNameFromFileName(fileName) : null);
                             if (string.IsNullOrWhiteSpace(baseTitle))
                             {
                                 logger.ErrorLog($"Could not determine a song name for SynthDB track '{fileName}'.");
@@ -2976,6 +2971,18 @@ namespace SynthRiderzManager.Core
         {
             var match = MapIdFromFileNameRegex.Match(Path.GetFileName(fileName));
             return match.Success && int.TryParse(match.Groups["id"].Value, out int id) ? id : -1;
+        }
+
+        internal static string? GetSongNameFromFileName(string fileName)
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            Match match = Regex.Match(
+                stem,
+                @"^(?:DRAFT-)?(?:\d+|XXXX)(?:-v\d+)?-(?<name>.+)$",
+                RegexOptions.IgnoreCase);
+            string candidate = match.Success ? match.Groups["name"].Value : stem;
+            candidate = Regex.Replace(candidate, @"[-_]+", " ").Trim();
+            return IsUsableSongName(candidate) ? candidate : null;
         }
 
         private bool IsRemovedFromSite(MapMetadata? map) =>

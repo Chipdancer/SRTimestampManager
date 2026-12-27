@@ -71,8 +71,15 @@ namespace SynthRiderzManager.Tests
             database.TryAddMap(new MapMetadata(1, "keep", MapPath("keep.synth")), _logger);
             database.TryAddMap(new MapMetadata(2, "drop", MapPath("drop.synth")), _logger);
 
-            database.RemoveMissingHashes(new HashSet<string> { "keep" });
+            int removed = database.RemoveMissingHashes(new HashSet<string> { "keep" });
 
+            Assert.Equal(1, removed);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Removing database entry for missing file:"));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Removed 1 database entry in"));
             Assert.NotNull(database.GetFromHash("keep"));
             Assert.Null(database.GetFromHash("drop"));
             Assert.Equal(1, database.GetNumberOfMaps());

@@ -201,6 +201,35 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task ReconcileAsync_InfersAndCachesStageMetadataFromManagedFileName()
+        {
+            string path = Path.Combine(
+                _stages,
+                "Above Sunset Base v2 by 0mni_dreamer (#240) (Remastered v2).stage");
+            await File.WriteAllTextAsync(path, "managed stage payload");
+            var database = new LocalDatabase(_logger);
+
+            ContentFileReconcileResult result = await ContentFileReconciler.ReconcileAsync(
+                database,
+                ContentType.Stage,
+                _stages,
+                _logger);
+
+            Assert.Equal(1, result.Matched);
+            ContentMetadataSnapshot? metadata = database.GetContentMetadata(
+                DownloadPolicy.FormatContentKey(ContentType.Stage, 240));
+            Assert.NotNull(metadata);
+            Assert.Equal("Above Sunset Base", metadata!.Name);
+            Assert.Equal("0mni_dreamer", metadata.Username);
+            Assert.Equal(2, metadata.StageVersion);
+            Assert.Equal(StageTemplateVersion.V2, metadata.StageTemplateVersion);
+            ContentFileRecord record = Assert.Single(
+                database.GetContentFilesCopy(ContentType.Stage, 240));
+            Assert.Equal(2, record.StageVersion);
+            Assert.Equal(StageTemplateVersion.V2, record.StageTemplateVersion);
+        }
+
+        [Fact]
         public async Task ReconcileAsync_RecognizesStageByCachedVariantHash()
         {
             string path = Path.Combine(_stages, "generic-quest.stagedroid");

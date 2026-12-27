@@ -101,7 +101,12 @@ namespace SynthRiderzManager.Core
                 return true;
             }
 
-            if (allowLegacy && IsLegacyStageFile(fileName))
+            if (allowLegacy &&
+                (IsLegacyStageFile(fileName) ||
+                 string.Equals(
+                     Path.GetExtension(fileName),
+                     ".stage",
+                     StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }

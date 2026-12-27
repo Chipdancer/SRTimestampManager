@@ -796,6 +796,8 @@ namespace SynthRiderzManager.Tests
             });
             Assert.True(File.Exists(Path.Combine(customSongs, ArchiveFolders.Unpublished, "42-song.synth")));
 
+            manager.Purge = true;
+
             manager.Reconcile(new[]
             {
                 new ArchiveCopyRequest(
@@ -811,6 +813,33 @@ namespace SynthRiderzManager.Tests
                 new ArchiveCopyRequest(42, active, ArchiveDestination.None),
             });
             Assert.False(File.Exists(Path.Combine(customSongs, ArchiveFolders.Private, "42-song.synth")));
+        }
+
+        [Fact]
+        public void ArchiveCopyManager_KeepsBackupsUnlessPurgeIsRequested()
+        {
+            string customSongs = Path.Combine(_directory, "CustomSongs");
+            Directory.CreateDirectory(customSongs);
+            string active = Path.Combine(customSongs, "42-song.synth");
+            File.WriteAllText(active, "active");
+            var manager = new ArchiveCopyManager(customSongs, new TestLogger());
+
+            manager.Reconcile(new[]
+            {
+                new ArchiveCopyRequest(
+                    42,
+                    active,
+                    MapArchiveClassifier.Classify(false, MapArchiveState.Unpublished)),
+            });
+            string copy = Path.Combine(customSongs, ArchiveFolders.Unpublished, "42-song.synth");
+            Assert.True(File.Exists(copy));
+
+            manager.Reconcile(new[]
+            {
+                new ArchiveCopyRequest(42, active, ArchiveDestination.None),
+            });
+
+            Assert.True(File.Exists(copy));
         }
 
         [Fact]
@@ -846,7 +875,10 @@ namespace SynthRiderzManager.Tests
             string active = Path.Combine(customSongs, "42-song.synth");
             File.WriteAllText(active, "active");
             var database = new LocalDatabase(new TestLogger());
-            var manager = new ArchiveCopyManager(customSongs, new TestLogger(), database);
+            var manager = new ArchiveCopyManager(customSongs, new TestLogger(), database)
+            {
+                Purge = true,
+            };
 
             manager.Reconcile(new[]
             {

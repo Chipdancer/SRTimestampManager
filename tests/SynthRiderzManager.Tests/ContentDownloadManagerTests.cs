@@ -68,7 +68,7 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.Downloaded);
             Assert.Equal(1, result.Skipped);
             Assert.Equal("stage payload", await File.ReadAllTextAsync(
-                Path.Combine(FileUtils.CustomStagesPath, "1-stage-one-PC.stage")));
+                Path.Combine(FileUtils.CustomStagesPath, "stage-one (#1) (Remastered v2).stage")));
         }
 
         [Fact]
@@ -161,7 +161,7 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, result.Found);
             Assert.Equal(1, result.Downloaded);
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "3-stage-three-PC.stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "stage-three (#3) (Remastered v2).stage")));
         }
 
         [Fact]
@@ -224,7 +224,7 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "8-epic-twilight-PC.stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "epic twilight (#8) (Remastered v2).stage")));
         }
 
         [Fact]
@@ -420,8 +420,8 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.Found);
             Assert.Equal(1, result.Downloaded);
             Assert.Equal(1, result.Skipped);
-            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "20-draft-PC.stage")));
-            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "21-published-PC.stage")));
+            Assert.False(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "draft (#20) (Remastered v2).stage")));
+            Assert.True(File.Exists(Path.Combine(FileUtils.CustomStagesPath, "published (#21) (Remastered v2).stage")));
         }
 
         [Fact]
@@ -524,7 +524,7 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             ContentFileRecord record = Assert.Single(database.GetContentFilesCopy(ContentType.Stage, 30));
             Assert.Equal(ContentType.Stage, record.ContentType);
-            Assert.Equal("30-stage-thirty-PC.stage", Path.GetFileName(record.FilePath));
+            Assert.Equal("stage-thirty (#30) (Remastered v2).stage", Path.GetFileName(record.FilePath));
             Assert.Equal("stage thirty payload".Length, record.Length);
             Assert.Equal(64, record.Sha256.Length);
             Assert.True(record.IsPrimary);
@@ -657,10 +657,10 @@ namespace SynthRiderzManager.Tests
                 $"Downloaded={result.Downloaded}; files={string.Join(",", files)}; " +
                 string.Join(" | ", _logger.DebugMessages));
             Assert.Equal(4, files.Length);
-            Assert.Contains(files, file => file.EndsWith("-PC-v2.stage", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(files, file => file.EndsWith("-Quest-v2.stagedroid", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(files, file => file.EndsWith("-PC-v1.stage", StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(files, file => file.EndsWith("-Quest-v1.stagequest", StringComparison.OrdinalIgnoreCase));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine v2 by Mapper (#9) (Remastered v2).stage", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine v2 by Mapper (#9) (Remastered v2).stagedroid", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine v1 by Mapper (#9) (Remastered v2).stage", StringComparison.Ordinal));
+            Assert.Contains(files, file => file.EndsWith("Stage Nine v1 by Mapper (#9) (Legacy v1).stagequest", StringComparison.Ordinal));
         }
 
         [Fact]

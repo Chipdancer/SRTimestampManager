@@ -553,7 +553,7 @@ namespace SynthRiderzManager.Tests
 
             Assert.Single(
                 _logger.DebugMessages,
-                message => message == "Loading API cache... API cache loaded");
+                message => message.StartsWith("Loaded API cache from \"", StringComparison.Ordinal));
         }
 
         [Fact]

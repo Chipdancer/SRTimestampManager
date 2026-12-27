@@ -44,6 +44,7 @@ public class DownloadAllCommand
         bool scanAllSpecified = false;
         bool allSpecified = false;
         bool dryRun = false;
+        bool purge = false;
         bool refreshTimestamps = false;
         bool useSynplicity = false;
         bool useTorrent = false;
@@ -168,6 +169,10 @@ public class DownloadAllCommand
             else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
             {
                 dryRun = true;
+            }
+            else if (arg.Equals("--purge", StringComparison.OrdinalIgnoreCase))
+            {
+                purge = true;
             }
             else if (arg.Equals("--refresh-timestamps", StringComparison.OrdinalIgnoreCase))
             {
@@ -431,7 +436,8 @@ public class DownloadAllCommand
                 dryRun,
                 verbose,
                 logger,
-                logger);
+                logger,
+                purge);
             return 0;
         }
 
@@ -460,7 +466,10 @@ public class DownloadAllCommand
             await mapRepo.Initialize(cancellationToken);
         }
 
-        var synthriderzRepo = new SynthriderzDownloadManager(logger, customFileManager);
+        var synthriderzRepo = new SynthriderzDownloadManager(logger, customFileManager)
+        {
+            Purge = purge,
+        };
         DownloadResult result;
         int? cdnEndId = null;
 
@@ -837,6 +846,9 @@ public class DownloadAllCommand
         WriteHelpLine("  Check timestamps for all installed maps (normally only new maps are checked).");
         WriteHelpLine("--dry-run");
         WriteHelpLine("  Preview API results without changing files, SynthDB, or caches.");
+        WriteHelpLine("--purge");
+        WriteHelpLine("  Allow deletion of duplicate or stale library files. Without this flag,");
+        WriteHelpLine("  those files are kept and a notice is logged.");
         WriteHelpLine("--verbose");
         WriteHelpLine("  Show detailed processing and request logs.");
         WriteHelpLine("--synth-password <value> | --synth-password-file <path>");

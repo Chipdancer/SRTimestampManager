@@ -7,14 +7,15 @@ using SynthRiderzManager.Core.Models;
 namespace SynthRiderzManager.Core
 {
     /// <summary>
-    /// Builds the managed-library filename from site metadata. Non-map files use the
-    /// same ID-first ordering as Z map files, with spaces and punctuation reduced to
-    /// hyphens.
+    /// Builds the managed-library filename from site metadata. Stage names keep the
+    /// title, creator, stage ID, and template version in a human-readable form; avatars
+    /// and playlists keep the ID-first Z ordering with punctuation reduced to hyphens.
     /// </summary>
     public static class ContentFileNameBuilder
     {
         private static readonly Regex AmpersandRegex = new(@"\s*&\s*", RegexOptions.Compiled);
         private static readonly Regex SeparatorRegex = new(@"-+", RegexOptions.Compiled);
+        private static readonly Regex WhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
 
         public static string Build(
             ContentType type,
@@ -22,7 +23,9 @@ namespace SynthRiderzManager.Core
             string? name,
             string? author,
             int version,
-            string? sourceFileName)
+            string? sourceFileName,
+            bool? includeStageVersion = null,
+            StageTemplateVersion stageTemplate = StageTemplateVersion.Unknown)
         {
             if (type == ContentType.Map)
             {
@@ -31,6 +34,19 @@ namespace SynthRiderzManager.Core
 
             string normalizedSource = NormalizeSourceFileName(sourceFileName);
             string extension = ChooseExtension(type, normalizedSource);
+            if (type == ContentType.Stage)
+            {
+                return BuildStage(
+                    id,
+                    name,
+                    author,
+                    version,
+                    normalizedSource,
+                    extension,
+                    includeStageVersion,
+                    stageTemplate);
+            }
+
             string nameKey = Slug(name);
             if (nameKey.Length == 0)
             {
@@ -44,12 +60,6 @@ namespace SynthRiderzManager.Core
             string authorKey = Slug(author);
             return type switch
             {
-                ContentType.Stage => BuildStage(
-                    id,
-                    nameKey,
-                    version,
-                    normalizedSource,
-                    extension),
                 ContentType.Avatar => Join(id, nameKey, authorKey) + extension,
                 ContentType.Playlist => Join(id, nameKey, authorKey) + extension,
                 _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
@@ -62,13 +72,34 @@ namespace SynthRiderzManager.Core
             string? sourceFileName = null)
         {
             ArgumentNullException.ThrowIfNull(item);
+            string source = sourceFileName ?? item.filename_original ?? item.filename ?? "";
+            bool? includeStageVersion = null;
+            StageTemplateVersion stageTemplate = StageTemplateVersion.Unknown;
+            if (item is StageItem stage)
+            {
+                int maxVersion = (stage.files ?? new System.Collections.Generic.List<StageFileReference>())
+                    .Concat(stage.latest_files ?? new System.Collections.Generic.List<StageFileReference>())
+                    .Select(file => file.version)
+                    .DefaultIfEmpty(0)
+                    .Max();
+                includeStageVersion = maxVersion > 1;
+                stageTemplate = StageFileIdentity.ResolveTemplate(
+                    stage.legacy,
+                    source,
+                    item.GetBestAvailableTimestampUtc(),
+                    isCurrentApiFile: true,
+                    out _);
+            }
+
             return Build(
                 type,
                 item.id,
                 item.name,
                 item.user?.username,
                 item.version,
-                sourceFileName ?? item.filename_original ?? item.filename);
+                source,
+                includeStageVersion,
+                stageTemplate);
         }
 
         public static string Build(
@@ -77,13 +108,17 @@ namespace SynthRiderzManager.Core
             string? sourceFileName = null)
         {
             ArgumentNullException.ThrowIfNull(metadata);
+            string source = sourceFileName ?? metadata.FilenameOriginal ?? metadata.Filename ?? "";
+            StageFileParts parts = StageFileIdentity.Parse(source, metadata.SiteVersion);
             return Build(
                 type,
                 metadata.SiteId,
                 metadata.Name,
                 metadata.Username,
                 metadata.SiteVersion,
-                sourceFileName ?? metadata.FilenameOriginal ?? metadata.Filename);
+                source,
+                includeStageVersion: parts.Version > 1,
+                metadata.StageTemplateVersion);
         }
 
         public static string Slug(string? value)
@@ -126,24 +161,78 @@ namespace SynthRiderzManager.Core
 
         private static string BuildStage(
             int id,
-            string nameKey,
+            string? name,
+            string? author,
             int version,
             string? sourceFileName,
-            string extension)
+            string extension,
+            bool? includeStageVersion,
+            StageTemplateVersion stageTemplate)
         {
             StageFileParts parts = StageFileIdentity.Parse(sourceFileName, version);
-            var suffix = new StringBuilder();
-            if (!string.IsNullOrWhiteSpace(parts.Variant))
+            int releaseVersion = parts.Version > 0 ? parts.Version : version;
+            bool showVersion = includeStageVersion ?? releaseVersion > 1;
+
+            string title = SanitizeFileNamePart(name);
+            if (title.Length == 0)
             {
-                suffix.Append('-').Append(Slug(parts.Variant));
+                title = SanitizeFileNamePart(Path.GetFileNameWithoutExtension(sourceFileName));
             }
-            if (parts.IsSpinMode)
+            if (title.Length == 0)
             {
-                suffix.Append("-Spin-Mode");
+                title = DefaultName(ContentType.Stage);
             }
 
-            string versionPart = parts.Version > 0 ? $"-v{parts.Version}" : "";
-            return $"{id}-{nameKey}-{parts.Platform}{versionPart}{suffix}{extension}";
+            string creator = SanitizeFileNamePart(author);
+            string versionPart = showVersion && releaseVersion > 0
+                ? $" v{releaseVersion}"
+                : "";
+            string creatorPart = creator.Length > 0 ? $" by {creator}" : "";
+            string template = StageTemplateLabel(parts, stageTemplate);
+            return $"{title}{versionPart}{creatorPart} (#{id}) ({template}){extension}";
+        }
+
+        private static string StageTemplateLabel(
+            StageFileParts parts,
+            StageTemplateVersion stageTemplate)
+        {
+            if (parts.Extension is ".spinstage" or ".stagequest" or ".spinstagequest")
+            {
+                return "Legacy v1";
+            }
+            if (parts.Extension == ".stagedroid")
+            {
+                return "Remastered v2";
+            }
+            if (stageTemplate == StageTemplateVersion.V1)
+            {
+                return "Legacy v1";
+            }
+            if (stageTemplate == StageTemplateVersion.V2)
+            {
+                return "Remastered v2";
+            }
+
+            return parts.Version > 1 ? "Remastered v2" : "Legacy v1";
+        }
+
+        private static string SanitizeFileNamePart(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return "";
+            }
+
+            var builder = new StringBuilder(value.Length);
+            foreach (char character in value.Trim())
+            {
+                bool invalid = char.IsControl(character) ||
+                    character is '<' or '>' or ':' or '"' or '/' or '\\' or '|' or '?' or '*';
+                builder.Append(invalid ? '-' : character);
+            }
+
+            string cleaned = WhitespaceRegex.Replace(builder.ToString(), " ").Trim(' ', '.');
+            return cleaned.Length <= 120 ? cleaned : cleaned[..120].TrimEnd(' ', '.');
         }
 
         private static string Join(int id, params string[] parts)

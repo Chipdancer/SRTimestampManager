@@ -38,7 +38,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void Build_StageKeepsPlatformVersionAndVariant()
+        public void Build_StageUsesTitleCreatorIdAndTemplate()
         {
             string fileName = ContentFileNameBuilder.Build(
                 ContentType.Stage,
@@ -46,9 +46,9 @@ namespace SynthRiderzManager.Tests
                 "Void",
                 "Jaysterr",
                 version: 1,
-                sourceFileName: "119-void-PC-v1-Alternate.stage");
+                sourceFileName: "void.stage");
 
-            Assert.Equal("119-Void-PC-v1-Alternate.stage", fileName);
+            Assert.Equal("Void by Jaysterr (#119) (Legacy v1).stage", fileName);
         }
 
         [Fact]
@@ -60,9 +60,69 @@ namespace SynthRiderzManager.Tests
                 "Outer Space",
                 "Jaysterr",
                 version: 1,
-                sourceFileName: "107-Outer-Space-PC-v1-Spin-Mode.spinstage");
+                sourceFileName: "outer space.spinstage");
 
-            Assert.Equal("107-Outer-Space-PC-v1-Spin-Mode.spinstage", fileName);
+            Assert.Equal("Outer Space by Jaysterr (#107) (Legacy v1).spinstage", fileName);
+        }
+
+        [Fact]
+        public void Build_StageAddsVersionWhenAnyReleaseIsAboveV1()
+        {
+            var stage = new StageItem
+            {
+                id = 240,
+                name = "Above Sunset Base",
+                version = 11,
+                legacy = false,
+                user = new User { username = "0mni_dreamer" },
+                files = new System.Collections.Generic.List<StageFileReference>
+                {
+                    new() { version = 1, platform = "pc", file = new StageStoredFile { filename = "above sunset.stage" } },
+                    new() { version = 2, platform = "pc", file = new StageStoredFile { filename = "above sunset v2.stage" } },
+                },
+            };
+
+            Assert.Equal(
+                "Above Sunset Base v2 by 0mni_dreamer (#240) (Remastered v2).stage",
+                ContentFileNameBuilder.Build(ContentType.Stage, stage, "above sunset-v2.stage"));
+            Assert.Equal(
+                "Above Sunset Base v1 by 0mni_dreamer (#240) (Remastered v2).stage",
+                ContentFileNameBuilder.Build(ContentType.Stage, stage, "above sunset-v1.stage"));
+        }
+
+        [Fact]
+        public void Build_StageOmitsVersionWhenOnlyV1Exists()
+        {
+            var stage = new StageItem
+            {
+                id = 272,
+                name = "Winter Wonderland ",
+                version = 3,
+                legacy = false,
+                user = new User { username = "0mni_dreamer" },
+                files = new System.Collections.Generic.List<StageFileReference>
+                {
+                    new() { version = 1, platform = "pc", file = new StageStoredFile { filename = "winterwonderland.stage" } },
+                },
+            };
+
+            Assert.Equal(
+                "Winter Wonderland by 0mni_dreamer (#272) (Remastered v2).stage",
+                ContentFileNameBuilder.Build(ContentType.Stage, stage, "winterwonderland-v1.stage"));
+        }
+
+        [Fact]
+        public void Build_StageSanitizesInvalidFilenameCharacters()
+        {
+            string fileName = ContentFileNameBuilder.Build(
+                ContentType.Stage,
+                5,
+                "A/B: Test?",
+                "Mapper*",
+                version: 1,
+                sourceFileName: "stage.stage");
+
+            Assert.Equal("A-B- Test- by Mapper- (#5) (Legacy v1).stage", fileName);
         }
 
         [Fact]
@@ -90,7 +150,7 @@ namespace SynthRiderzManager.Tests
                 version: 0,
                 sourceFileName: "epic%20twilight.stage");
 
-            Assert.Equal("8-epic-twilight-PC.stage", fileName);
+            Assert.Equal("epic twilight (#8) (Legacy v1).stage", fileName);
         }
 
         [Fact]

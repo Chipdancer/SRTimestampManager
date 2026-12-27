@@ -938,6 +938,10 @@ namespace SynthRiderzManager.Core
 
         public async Task<bool> LoadExisting(bool logMessages = true)
         {
+            string cachePath = Path.GetFullPath(_path);
+            using OperationReporter? operation = logMessages
+                ? new OperationReporter(_logger, $"Loading API cache from \"{cachePath}\"")
+                : null;
             bool loadedSuccessfully = false;
             await _saveGate.WaitAsync();
             try
@@ -975,10 +979,9 @@ namespace SynthRiderzManager.Core
                 _saveGate.Release();
             }
 
-            if (loadedSuccessfully && logMessages)
-            {
-                _logger.DebugLog("Loading API cache... API cache loaded");
-            }
+            operation?.Complete(loadedSuccessfully
+                ? $"Loaded API cache from \"{cachePath}\""
+                : $"Failed to load API cache from \"{cachePath}\"");
             return loadedSuccessfully;
         }
 

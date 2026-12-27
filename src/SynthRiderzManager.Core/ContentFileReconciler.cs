@@ -269,6 +269,10 @@ namespace SynthRiderzManager.Core
                         stageMatch ??= CreateStageMetadataFromFileName(fileName, seenAtUtc);
                         if (stageMatch != null)
                         {
+                            if (!fromApiCache)
+                            {
+                                database.RecordContentMetadata(stageMatch);
+                            }
                             RecordRecoveredContentFile(
                                 database,
                                 contentType,
@@ -635,6 +639,11 @@ namespace SynthRiderzManager.Core
             if (!string.IsNullOrWhiteSpace(name))
             {
                 name = Regex.Replace(name, @"\s+", " ").Trim();
+                name = Regex.Replace(
+                    name,
+                    @"\s+v\d+$",
+                    "",
+                    RegexOptions.IgnoreCase).Trim();
             }
             return true;
         }

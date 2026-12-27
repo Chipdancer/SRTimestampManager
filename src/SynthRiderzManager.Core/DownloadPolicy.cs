@@ -65,6 +65,13 @@ namespace SynthRiderzManager.Core
         public bool RequireHotMapper { get; set; }
         public bool SkipConvertsByDefault { get; set; }
         public bool SkipAutomapperByDefault { get; set; }
+
+        [JsonConverter(typeof(StringEnumConverter))]
+        public StagePlatformSelection? StagePlatforms { get; set; }
+
+        [JsonConverter(typeof(StringEnumConverter))]
+        public StageTemplateSelection? StageTemplates { get; set; }
+
         public List<UploaderBlockEntry> BlockedUploaders { get; set; } = new();
         public List<ContentBlockEntry> BlockedContent { get; set; } = new();
 

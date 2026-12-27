@@ -1170,8 +1170,10 @@ namespace SynthRiderzManager.Core
         }
 
         /// Remove maps that aren't in the list of hashes
-        public void RemoveMissingHashes(HashSet<string> savedHashes)
+        public int RemoveMissingHashes(HashSet<string> savedHashes)
         {
+            var timer = Stopwatch.StartNew();
+            int removed = 0;
             lock (_sync)
             {
                 var toRemove = new List<MapMetadata>();
@@ -1179,19 +1181,35 @@ namespace SynthRiderzManager.Core
                 {
                     if (!savedHashes.Contains(mapMeta.hash))
                     {
-                        // Not saved; remove from db
                         toRemove.Add(mapMeta);
                     }
                 }
 
                 foreach (var mapMeta in toRemove)
                 {
-                    if (_logVerbose)
-                    {
-                        logger.DebugLog($"db map not found in filesystem; removing {Path.GetFileName(mapMeta.FilePath)}");
-                    }
+                    InfoLog($"Removing database entry for missing file: {mapMeta.FilePath}");
                     RemoveMapByPath(mapMeta.FilePath);
+                    removed++;
                 }
+            }
+
+            timer.Stop();
+            string elapsed = NumberFormatter.FormatDuration(timer.Elapsed);
+            InfoLog(
+                $"Removed {Pluralize.Count(removed, "database entry", "database entries")} " +
+                $"in {elapsed}s.");
+            return removed;
+        }
+
+        private void InfoLog(string message)
+        {
+            if (logger is IInfoLogHandler info)
+            {
+                info.InfoLog(message);
+            }
+            else
+            {
+                logger.DebugLog(message);
             }
         }
 
@@ -1203,7 +1221,7 @@ namespace SynthRiderzManager.Core
 
             if (!File.Exists(GetDbPath()))
             {
-                logger.DebugLog("DB doesn't exist; creating...");
+                logger.DebugLog("Local library database doesn't exist; creating...");
                 if (!await Save(true))
                 {
                     logger.ErrorLog("Failed to create a new local database.");
@@ -1272,11 +1290,17 @@ namespace SynthRiderzManager.Core
                 await _apiCache.LoadExisting(logMessages);
             }
 
+            string dbPath = Path.GetFullPath(GetDbPath());
+            bool databaseExists = File.Exists(dbPath);
+            using OperationReporter? operation = logMessages
+                ? new OperationReporter(
+                    logger,
+                    $"Loading local library database at \"{dbPath}\"")
+                : null;
             bool loaded = false;
             await _saveGate.WaitAsync();
             try
             {
-                string dbPath = GetDbPath();
                 if (File.Exists(dbPath))
                 {
                     LibrarySnapshot? snapshot = SqliteDatabaseStore.ReadLibrary(dbPath, logger);
@@ -1310,11 +1334,12 @@ namespace SynthRiderzManager.Core
                 _saveGate.Release();
             }
 
-            if (loaded && logMessages)
-            {
-                logger.DebugLog("Loading database... DB loaded");
-            }
-            if (!loaded)
+            operation?.Complete(loaded
+                ? $"Loaded local library database at \"{dbPath}\""
+                : databaseExists
+                    ? $"Failed to load local library database at \"{dbPath}\""
+                    : $"Local library database not found at \"{dbPath}\"");
+            if (!loaded && databaseExists)
             {
                 logger.ErrorLog("Failed to load local database and no backup is available.");
             }
@@ -1531,9 +1556,7 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
-            string elapsed = NumberFormatter.FormatDecimal(
-                (saveTimer?.Elapsed ?? TimeSpan.Zero).TotalSeconds,
-                1);
+            string elapsed = NumberFormatter.FormatDuration(saveTimer?.Elapsed ?? TimeSpan.Zero);
             string message = success
                 ? $"Saved local database ({NumberFormatter.FormatCount(mapCount)} maps) in {elapsed}s."
                 : $"Failed to save local database ({NumberFormatter.FormatCount(mapCount)} maps) after {elapsed}s.";

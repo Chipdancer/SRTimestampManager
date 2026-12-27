@@ -149,14 +149,18 @@ into place only after the download completes. A response filename is reduced to 
 basename, and unsupported extensions are rejected. New avatar and playlist downloads use
 Z-style names such as `<id>-<Name>-<Owner>.vrm` and `<id>-<Name>-<Owner>.playlist`; the
 original filename and first-download SHA-256 are recorded in the API cache. Stage
-timestamps are written to `StagesCache.date_created` when the row exists; avatars and
-playlists stay tracked in the local content-file record. Use `--refresh-timestamps` to
-refresh installed content without downloading it again.
+downloads use `Title [vN] by Creator (#ID) (Legacy v1|Remastered v2).extension`; the
+version appears only when the stage has a release above v1. Stage timestamps are written
+to `StagesCache.date_created` when the row exists; avatars and playlists stay tracked in
+the local content-file record. Use `--refresh-timestamps` to refresh installed content
+without downloading it again.
 
 Modern PC installs with a `SynthRidersUC` root accept `.stage` and `.stagedroid` stage
 files. Legacy installs accept `.spinstage`, `.stagequest`, and `.spinstagequest`; the
 installer skips API stages marked legacy, or whose filename is a legacy variant, when the
-target root uses the modern layout and reports the skipped count.
+target root uses the modern layout and reports the skipped count. `--stage-platform` and
+`--stage-template` override the inferred platform and template; `--all` selects every
+platform and template unless one of those flags is present.
 
 ### Download policy
 
@@ -170,6 +174,8 @@ srm policy set [--min-upvotes <n>] [--min-vote-diff <n>] [--min-downloads <n>]
                 [--min-rating <0-1>] [--max-downvote-ratio <percent>]
                 [--require-star-mapper <true|false>] [--require-hot-mapper <true|false>]
                 [--skip-converts <true|false>] [--skip-automapper <true|false>]
+                [--stage-platform <pc|quest|all|none>]
+                [--stage-template <current|legacy|all|none>]
                 [directory]
 ```
 
@@ -183,7 +189,9 @@ srm "C:\Program Files (x86)\Steam\steamapps\common\SynthRiders\SynthRidersUC" po
 ```
 
 Library values override global values. The library file stores only the settings that
-differ, so unset values continue to come from global policy. Downloads and content
+differ, so unset values continue to come from global policy. `--stage-platform` and
+`--stage-template` set stage download defaults for the library; a command flag overrides
+them, and `--all` overrides them unless the command passes a stage flag. Downloads and content
 downloads use the effective policy for the selected library.
 
 Uploader blocks are scoped by content type, so blocking a mapper for maps does not block
@@ -724,6 +732,40 @@ srm fix --archive-drafts
   no longer reports those files as unmanaged.
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
+
+## Version 1.25.0
+
+- Stage downloads now use human-readable names:
+  `Title [vN] by Creator (#ID) (Legacy v1|Remastered v2).extension`. The version is
+  included only when the stage has a release above v1. The same names apply to
+  `srm cdn install`, and target-name deduplication uses the generated name.
+- Stage platform and template defaults are inferred from the content root. Android or
+  mounted-device paths select Quest; local Steam and other local paths select PC.
+  `SynthRidersUC` roots select the current template, while classic roots select legacy.
+- `--stage-template current|legacy|all` replaces the separate legacy selection flags.
+  `--stage-platform all` selects both platforms. `--all` now includes every platform and
+  template unless an explicit stage flag overrides it; explicit flags are overrides, not
+  additions. `--legacy-stages` and `--stagequest` remain aliases.
+- `srm policy set --stage-platform <pc|quest|all|none>` and
+  `--stage-template <current|legacy|all|none>` set per-library stage defaults. Command
+  flags override them.
+- Database cleanup now reports each removed missing-file entry, the total removed, and
+  the elapsed time.
+- Loading and scan operations now report the exact database path, what the operation is
+  doing, and how long it took. API cache loads name the shared cache, local database
+  loads name the per-installation library database, and installed-map scans report
+  indexed, added, and skipped file counts.
+- Stage metadata is recovered from managed filenames such as
+  `Title v2 by Creator (#ID) (Remastered v2).stage`. The parenthesized ID is treated as
+  authoritative, and the inferred name, creator, version, platform, and template are
+  written to the API cache when the stage is no longer available from Z.
+- SynthDB song names fall back to a normalized filename when the API title contains only
+  placeholders such as `...`. Technical prefixes (`DRAFT-`, ID, version) are removed so
+  tracks such as `DRAFT-10702-v1-deepblu038.synth` no longer produce "Could not
+  determine a song name" errors.
+- Library files are never deleted unless `--purge` is passed. Stale archive copies,
+  duplicate maps, and byte-identical archived versions are kept with a notice by
+  default; `srm download` and `srm fix` accept `--purge` to allow removal.
 
 ## Version 1.24.1
 

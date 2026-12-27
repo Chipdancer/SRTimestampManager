@@ -31,6 +31,12 @@ namespace SynthRiderzManager.Core
             return value.Value.ToString(format, provider ?? CultureInfo.CurrentCulture);
         }
 
+        public static string FormatDuration(TimeSpan elapsed, int decimalPlaces = 1)
+        {
+            string format = "0." + new string('0', Math.Max(0, decimalPlaces));
+            return elapsed.TotalSeconds.ToString(format, CultureInfo.CurrentCulture);
+        }
+
         public static string FormatScore(
             string? value,
             int maxDecimalPlaces = 2,

@@ -50,24 +50,45 @@ namespace SynthRiderzManager.Core
 
             int version = MapVersionHelper.GetFileVersion(fileName ?? "") ?? fallbackVersion;
             string? variant = null;
-            Match match = VersionTailRegex.Match(
-                Path.GetFileNameWithoutExtension(fileName ?? ""));
-            if (match.Success && int.TryParse(match.Groups["version"].Value, out int parsedVersion))
+            string stem = Path.GetFileNameWithoutExtension(fileName ?? "");
+            Match embeddedVersion = Regex.Match(
+                stem,
+                @"\s+v(?<version>\d+)\s+by\s+",
+                RegexOptions.IgnoreCase);
+            if (embeddedVersion.Success &&
+                int.TryParse(embeddedVersion.Groups["version"].Value, out int embedded))
             {
-                version = parsedVersion;
-                string tail = match.Groups["tail"].Value.Trim('-', '_', '.');
-                foreach (string token in new[] { "Spin-Mode", "Spin Mode", "spin" })
+                version = embedded;
+            }
+            else
+            {
+                Match match = VersionTailRegex.Match(stem);
+                if (!match.Success)
                 {
-                    tail = Regex.Replace(
-                        tail,
-                        $@"(?:^|[-_]){Regex.Escape(token)}(?:$|[-_])",
-                        "-",
+                    match = Regex.Match(
+                        stem,
+                        @"v(?<version>\d+)$",
                         RegexOptions.IgnoreCase);
                 }
-                variant = ContentFileNameBuilder.Slug(tail);
-                if (variant.Length == 0)
+                if (match.Success && int.TryParse(match.Groups["version"].Value, out int parsedVersion))
                 {
-                    variant = null;
+                    version = parsedVersion;
+                    string tail = match.Groups["tail"].Success
+                        ? match.Groups["tail"].Value.Trim('-', '_', '.')
+                        : "";
+                    foreach (string token in new[] { "Spin-Mode", "Spin Mode", "spin" })
+                    {
+                        tail = Regex.Replace(
+                            tail,
+                            $@"(?:^|[-_]){Regex.Escape(token)}(?:$|[-_])",
+                            "-",
+                            RegexOptions.IgnoreCase);
+                    }
+                    variant = ContentFileNameBuilder.Slug(tail);
+                    if (variant.Length == 0)
+                    {
+                        variant = null;
+                    }
                 }
             }
 
@@ -108,6 +129,16 @@ namespace SynthRiderzManager.Core
             out string source)
         {
             string extension = Path.GetExtension(fileName ?? "").ToLowerInvariant();
+            if (Regex.IsMatch(fileName ?? "", @"\(Remastered\s+v2\)", RegexOptions.IgnoreCase))
+            {
+                source = "filename";
+                return StageTemplateVersion.V2;
+            }
+            if (Regex.IsMatch(fileName ?? "", @"\(Legacy\s+v1\)", RegexOptions.IgnoreCase))
+            {
+                source = "filename";
+                return StageTemplateVersion.V1;
+            }
             if (extension is ".spinstage" or ".stagequest" or ".spinstagequest")
             {
                 source = "extension";

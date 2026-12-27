@@ -27,6 +27,7 @@ namespace SynthRiderzManager.Timestamps
 
             bool fixSongNames = false;
             bool archiveDrafts = false;
+            bool purge = false;
             bool verbose = false;
             var positional = new List<string>();
             var errors = new CliArgumentErrors();
@@ -39,6 +40,10 @@ namespace SynthRiderzManager.Timestamps
                 else if (arg.Equals("--archive-drafts", StringComparison.OrdinalIgnoreCase))
                 {
                     archiveDrafts = true;
+                }
+                else if (arg.Equals("--purge", StringComparison.OrdinalIgnoreCase))
+                {
+                    purge = true;
                 }
                 else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
                 {
@@ -105,7 +110,10 @@ namespace SynthRiderzManager.Timestamps
             if (archiveDrafts)
             {
                 logger.DebugLog("Archiving draft maps that have a published version...");
-                var downloadManager = new SynthriderzDownloadManager(logger, customFileManager);
+                var downloadManager = new SynthriderzDownloadManager(logger, customFileManager)
+                {
+                    Purge = purge,
+                };
                 await downloadManager.ArchiveDraftsWithPublishedVersions(cancellation.Token);
                 int removedIdenticalCopies = await downloadManager.RemoveIdenticalMapCopies();
                 if (removedIdenticalCopies > 0)
@@ -153,8 +161,10 @@ namespace SynthRiderzManager.Timestamps
             ConsoleOutput.WriteHelpLine("      Repair SynthDB song names from API cache data (or encrypted beatmap");
             ConsoleOutput.WriteHelpLine("      metadata when a password is supplied); report tracks not validated by the API.");
             ConsoleOutput.WriteHelpLine("  --archive-drafts");
-            ConsoleOutput.WriteHelpLine("      Move older drafts with a newer published version to OLD_DRAFTS and");
-            ConsoleOutput.WriteHelpLine("      remove byte-identical duplicate map copies.");
+            ConsoleOutput.WriteHelpLine("      Move older drafts with a newer published version to OLD_DRAFTS.");
+            ConsoleOutput.WriteHelpLine("  --purge");
+            ConsoleOutput.WriteHelpLine("      Allow removal of byte-identical duplicate map copies. Without this");
+            ConsoleOutput.WriteHelpLine("      flag, duplicates are kept and a notice is logged.");
             ConsoleOutput.WriteHelpLine("  --verbose");
             ConsoleOutput.WriteHelpLine("      Show detailed processing logs.");
             ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");

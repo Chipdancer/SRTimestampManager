@@ -573,6 +573,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("srm download", capture.Out);
             Assert.Contains("--refresh-timestamps", capture.Out);
             Assert.Contains("--stage-platform", capture.Out);
+            Assert.Contains("--stage-template", capture.Out);
             Assert.Contains("--legacy-stages", capture.Out);
             Assert.Contains("beatmap", capture.Out);
             Assert.Contains("comma-separated", capture.Out);
@@ -605,6 +606,11 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(2, await Program.RunAsync(
                 new[] { "download", "--type", "stage", "--stage-platform", "bogus" }));
             Assert.Contains("'--stage-platform'", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await Program.RunAsync(
+                new[] { "download", "--type", "stage", "--stage-template", "bogus" }));
+            Assert.Contains("'--stage-template'", capture.Error);
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(
@@ -1301,7 +1307,7 @@ namespace SynthRiderzManager.Tests
             using var capture = new ConsoleCapture();
 
             await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
-                new[] { _contentRoot, "--archive-drafts" });
+                new[] { _contentRoot, "--archive-drafts", "--purge" });
 
             Assert.True(File.Exists(canonical));
             Assert.False(File.Exists(hashSuffixed));

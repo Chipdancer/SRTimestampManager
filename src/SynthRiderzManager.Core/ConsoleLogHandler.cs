@@ -17,6 +17,25 @@ namespace SynthRiderzManager.Core
         public void WarningLog(string message);
     }
 
+    /// <summary>
+    /// Writes messages that should remain visible when verbose output is disabled.
+    /// </summary>
+    public interface IInfoLogHandler
+    {
+        public void InfoLog(string message);
+    }
+
+    /// <summary>
+    /// Writes non-verbose rows that alternate between the normal and dark shades.
+    /// </summary>
+    public interface IInfoRowLogHandler
+    {
+        public void InfoRowLog(
+            string message,
+            RowColorAlternator alternator,
+            ConsoleColor baseColor = ConsoleOutput.BodyColor);
+    }
+
     public interface IProgressLogHandler
     {
         public void ProgressLog(string message, int line);
@@ -60,7 +79,8 @@ namespace SynthRiderzManager.Core
     }
 #endif
 
-    public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IProgressLogHandler, IRowLogHandler
+    public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IInfoLogHandler,
+        IInfoRowLogHandler, IProgressLogHandler, IRowLogHandler
     {
         private static readonly object ConsoleLock = new();
 
@@ -98,6 +118,48 @@ namespace SynthRiderzManager.Core
                 else
                 {
                     ConsoleOutput.WriteLogLine(message);
+                }
+            }
+#endif
+        }
+
+        public void InfoLog(string message)
+        {
+#if UNITY_2021_3_OR_NEWER
+            Debug.Log(message);
+#else
+            lock (ConsoleLock)
+            {
+                if (_progressStartRow >= 0)
+                {
+                    RecordProgressLog(message, ConsoleOutput.GetLogColor(message));
+                }
+                else
+                {
+                    ConsoleOutput.WriteLogLine(message);
+                }
+            }
+#endif
+        }
+
+        public void InfoRowLog(
+            string message,
+            RowColorAlternator alternator,
+            ConsoleColor baseColor = ConsoleOutput.BodyColor)
+        {
+#if UNITY_2021_3_OR_NEWER
+            Debug.Log(message);
+#else
+            lock (ConsoleLock)
+            {
+                ConsoleColor color = alternator.Next(baseColor);
+                if (_progressStartRow >= 0)
+                {
+                    RecordProgressLog(message, color);
+                }
+                else
+                {
+                    ConsoleOutput.WriteLine(message, color);
                 }
             }
 #endif

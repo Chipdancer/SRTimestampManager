@@ -52,6 +52,7 @@ namespace SynthRiderzManager.Tests
         {
             string archivedDraft = CreateMap("DRAFT-10-v1-song.synth", 10, "hash-10");
             var manager = CreateManager();
+            manager.Purge = true;
             manager.customFileManager.db.TryAddMap(
                 new MapMetadata(10, "hash-10", archivedDraft),
                 _logger);
@@ -103,6 +104,7 @@ namespace SynthRiderzManager.Tests
         {
             string mapPath = CreateMap("42-song.synth", 42, "hash-42");
             var manager = CreateManager();
+            manager.Purge = true;
             manager.customFileManager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath), _logger);
             var unpublished = new MapItem
             {
@@ -582,6 +584,7 @@ namespace SynthRiderzManager.Tests
             string different = CreateMap("DRAFT-12639-v2-other.synth", 12639, "other-hash");
 
             var manager = CreateManager();
+            manager.Purge = true;
             manager.customFileManager.db.TryAddMap(
                 new MapMetadata(12639, "hash-12639", canonical),
                 _logger);
@@ -612,6 +615,7 @@ namespace SynthRiderzManager.Tests
             File.Move(otherSource, otherArchive);
 
             var manager = CreateManager();
+            manager.Purge = true;
             manager.customFileManager.db.TryAddMap(
                 new MapMetadata(12639, "hash-12639", hashSuffixed),
                 _logger);
@@ -655,6 +659,7 @@ namespace SynthRiderzManager.Tests
             File.Copy(canonical, hashSuffixed);
 
             var manager = CreateManager();
+            manager.Purge = true;
             manager.customFileManager.db.TryAddMap(
                 new MapMetadata(7, "hash-7", hashSuffixed),
                 _logger);
@@ -666,6 +671,26 @@ namespace SynthRiderzManager.Tests
             Assert.False(File.Exists(hashSuffixed));
             Assert.NotNull(manager.customFileManager.db.GetFromPath(canonical));
             Assert.Null(manager.customFileManager.db.GetFromPath(hashSuffixed));
+        }
+
+        [Fact]
+        public async Task RemoveIdenticalMapCopies_KeepsFilesWithoutPurge()
+        {
+            string canonical = CreateMap("42-v2-song.synth", 42, "hash-42");
+            string hashSuffixed = Path.Combine(
+                _songsDirectory,
+                "42-v2-song-0123456789abcdef0123456789abcdef.synth");
+            File.Copy(canonical, hashSuffixed);
+            var manager = CreateManager();
+
+            int removed = await manager.RemoveIdenticalMapCopies();
+
+            Assert.Equal(0, removed);
+            Assert.True(File.Exists(canonical));
+            Assert.True(File.Exists(hashSuffixed));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("pass --purge", StringComparison.OrdinalIgnoreCase));
         }
 
         [Fact]
@@ -701,6 +726,7 @@ namespace SynthRiderzManager.Tests
             await File.WriteAllTextAsync(differentPath, "not the same map");
 
             var manager = CreateManager();
+            manager.Purge = true;
             manager.RemoveIdenticalArchivedVersions();
 
             Assert.False(File.Exists(identicalPath));

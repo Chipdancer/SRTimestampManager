@@ -27,6 +27,11 @@ namespace SynthRiderzManager.Content
         public ILogHandler logger;
         public CustomFileManager customFileManager;
 
+        /// <summary>
+        /// Allows library file deletion. Off unless the user passes --purge.
+        /// </summary>
+        public bool Purge { get; set; }
+
         protected const int GET_PAGE_TIMEOUT_SEC = 3; // In case the site is down, fail quick
         protected const int GET_MAP_TIMEOUT_SEC = 60;
         protected const int PARALLEL_DOWNLOAD_LIMIT = 10;
@@ -1475,6 +1480,13 @@ namespace SynthRiderzManager.Content
                 }
                 else
                 {
+                    if (!Purge)
+                    {
+                        LogRow(
+                            $"Keeping duplicate draft {PathDisplay.Relative(localMap.FilePath)}; " +
+                            "pass --purge to delete it.");
+                        continue;
+                    }
                     try
                     {
                         File.Delete(localMap.FilePath);
@@ -1551,6 +1563,7 @@ namespace SynthRiderzManager.Content
             new ArchiveCopyManager(FileUtils.CustomSongsPath, logger, customFileManager.db)
             {
                 DryRun = customFileManager.DryRun,
+                Purge = Purge,
             }.Reconcile(requests);
             return Task.CompletedTask;
         }
@@ -1585,6 +1598,7 @@ namespace SynthRiderzManager.Content
             new ArchiveCopyManager(FileUtils.CustomSongsPath, logger, customFileManager.db)
             {
                 DryRun = customFileManager.DryRun,
+                Purge = Purge,
             }.Reconcile(requests);
             return Task.CompletedTask;
         }
@@ -1911,6 +1925,15 @@ namespace SynthRiderzManager.Content
                             movedDatabaseEntry = true;
                         }
 
+                        if (!Purge)
+                        {
+                            EnsureHeader();
+                            LogRow(
+                                $"Keeping identical duplicate {Path.GetFileName(duplicatePath)}; " +
+                                "pass --purge to remove it.");
+                            continue;
+                        }
+
                         try
                         {
                             File.Delete(duplicatePath);
@@ -1983,6 +2006,12 @@ namespace SynthRiderzManager.Content
                             if (customFileManager.DryRun)
                             {
                                 LogRow($"Dry run: would remove identical archived copy {archivedPath}");
+                            }
+                            else if (!Purge)
+                            {
+                                LogRow(
+                                    $"Keeping identical archived copy {archivedPath}; " +
+                                    "pass --purge to remove it.");
                             }
                             else
                             {
@@ -2092,6 +2121,13 @@ namespace SynthRiderzManager.Content
                         continue;
                     }
 
+                    if (!Purge)
+                    {
+                        logger.DebugLog(
+                            $"Keeping previous unpublished copy {previousCopy}; pass --purge to remove it.");
+                        retainedCopies.Add(previousCopy);
+                        continue;
+                    }
                     try
                     {
                         File.Delete(previousCopy);

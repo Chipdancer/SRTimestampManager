@@ -151,6 +151,43 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void GetSongNameFromFileName_NormalizesDraftFileName()
+        {
+            Assert.Equal(
+                "deepblu038",
+                CustomFileManager.GetSongNameFromFileName("DRAFT-10702-v1-deepblu038.synth"));
+            Assert.Equal(
+                "Deep Blue",
+                CustomFileManager.GetSongNameFromFileName("10702-v2-Deep-Blue.synth"));
+        }
+
+        [Fact]
+        public async Task UpdateSynthDBMapSongNames_FallsBackToFileNameWhenApiTitleIsPlaceholder()
+        {
+            const string fileName = "DRAFT-10702-v1-deepblu038.synth";
+            CreateMap(fileName, 10702, "hash-10702", songName: "");
+            CreateSynthDb(fileName, "hash-10702", "...");
+            var manager = new CustomFileManager(_logger);
+
+            await manager.UpdateSynthDBMapSongNames(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 10702,
+                        hash = "hash-10702",
+                        filename = fileName,
+                        title = "...",
+                        artist = "....",
+                        published = false,
+                    },
+                },
+                updateAllMaps: true);
+
+            Assert.StartsWith("deepblu038", ReadSongName(), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_AddsDraftMarkerForUnidentifiedDraft()
         {
             string mapPath = CreateMap("DRAFT-XXXX-v1-song.synth", 0, "hash-draft");

@@ -160,7 +160,13 @@ namespace SynthRiderzManager.Content
 
             int selectedBeforeNameDeduplication = selected.Count;
             selected = selected
-                .GroupBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)
+                .GroupBy(
+                    file => BuildTargetName(
+                        file,
+                        statuses.TryGetValue(file.ContentId, out CdnContentStatus? status)
+                            ? status
+                            : null),
+                    StringComparer.OrdinalIgnoreCase)
                 .Select(group => group
                     .OrderByDescending(file => file.LastModifiedUtc)
                     .ThenByDescending(file => file.VersionNumber)
@@ -481,6 +487,16 @@ namespace SynthRiderzManager.Content
             IReadOnlyList<CdnInstallPlanItem> Changes,
             long Bytes);
 
+        private static string BuildTargetName(
+            CdnContentFile file,
+            CdnContentStatus? status) =>
+            status?.Item != null
+                ? ContentFileNameBuilder.Build(
+                    file.ContentType,
+                    status.Item,
+                    file.FileName)
+                : file.FileName;
+
         private async Task<ContentTarget> ResolveContentTargetAsync(
             CdnContentFile file,
             CdnContentStatus? status,
@@ -489,13 +505,7 @@ namespace SynthRiderzManager.Content
             CdnContentInstallOptions options,
             CancellationToken cancellationToken)
         {
-            string targetName = status?.Item != null &&
-                file.ContentType != ContentType.Stage
-                ? ContentFileNameBuilder.Build(
-                    file.ContentType,
-                    status.Item,
-                    file.FileName)
-                : file.FileName;
+            string targetName = BuildTargetName(file, status);
             string remotePath = Path.GetFullPath(Path.Combine(targetDirectory, targetName));
             List<ContentFileRecord> sameContent = _files.db
                 .GetContentFilesCopy(file.ContentType, file.ContentId)
