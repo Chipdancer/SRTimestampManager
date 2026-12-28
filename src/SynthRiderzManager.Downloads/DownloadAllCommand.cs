@@ -528,7 +528,12 @@ public class DownloadAllCommand
             {
                 WriteInfo($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
             }
-            result = await mapRepo.TryDownloadWithFallbacks(cutoffTimeUtc, null, cancellationToken);
+            result = await mapRepo.TryDownloadWithFallbacks(
+                cutoffTimeUtc,
+                null,
+                cancellationToken,
+                suppressDatabaseSave: !dryRun,
+                finalizeProgress: dryRun);
         }
 
         int reclassifiedRepublished = synthriderzRepo.ReclassifyRepublishedRemovedMaps();
@@ -537,22 +542,6 @@ public class DownloadAllCommand
             WriteInfo(
                 $"Moved {Pluralize.Count(reclassifiedRepublished, "republished map")} " +
                 "to the archive.");
-        }
-
-        List<MapMetadata>? unpublishedMapsForMarkers = null;
-        var confirmedMissingApiMapIds = new HashSet<int>();
-        if (scanAll && !dryRun)
-        {
-            unpublishedMapsForMarkers = ArchiveSummary.GetUnpublishedMaps(FileUtils.CustomSongsPath);
-            var mapIdsToCheck = customFileManager.GetDraftTrackMapIds()
-                .Concat(unpublishedMapsForMarkers.Select(map => map.id))
-                .Where(id => id > 0);
-            int[] mapIds = mapIdsToCheck.Distinct().ToArray();
-            confirmedMissingApiMapIds =
-                await synthriderzRepo.GetConfirmedMissingMapIds(
-                    mapIds,
-                    cancellationToken,
-                    latestPublishedBeatmapId);
         }
 
         // The published-at listing contains newly published status changes; avoid re-fetching every cached unpublished ID.
@@ -606,32 +595,123 @@ public class DownloadAllCommand
         {
             WriteInfo($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
         }
+        var progressLogger = logger as IProgressLogHandler;
+        bool livePostProgress = verbose && progressLogger != null && !Console.IsOutputRedirected;
+        void PostStatus(string message)
+        {
+            if (livePostProgress)
+            {
+                progressLogger!.ProgressLog(message, 0);
+            }
+        }
+
+        void CompletePostStatus(string message)
+        {
+            if (livePostProgress)
+            {
+                progressLogger!.ProgressLog(message, 0);
+                progressLogger.CompleteProgressLog();
+            }
+            else if (verbose)
+            {
+                logger.DebugLog(message);
+            }
+        }
+
         bool canWriteSynthDb = dryRun || SynthRidersProcessGuard.EnsureNotRunning(
             logger,
             "update SynthDB timestamps or song markers");
-        if (canWriteSynthDb)
+        bool deferSynthDbTimestampWrites = !scanAll && !refreshTimestamps;
+        int queuedSynthDbUpdates = 0;
+        var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates();
+        string[] pendingInsertMapPaths = pendingSynthDbUpdates
+            .Where(update => update.NeedsInsert || update.NeedsMarker)
+            .Select(update => update.FilePath)
+            .ToArray();
+        string[] pendingTimestampMapPaths = pendingSynthDbUpdates
+            .Where(update => update.NeedsTimestamp)
+            .Select(update => update.FilePath)
+            .ToArray();
+        string[] outstandingMapPaths = deferSynthDbTimestampWrites
+            ? customFileManager.GetOutstandingSynthDbMapPaths()
+                .Concat(pendingTimestampMapPaths)
+                .Where(path => !newlyAddedMapPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+            : Array.Empty<string>();
+        string[] timestampMapPaths = refreshTimestamps
+            ? Array.Empty<string>()
+            : newlyAddedMapPaths
+                .Concat(pendingInsertMapPaths)
+                .Concat(outstandingMapPaths)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        if (!dryRun)
         {
-            await customFileManager.UpdateSynthDBTimestamps(
-                apiMaps,
-                scanUnindexed: true,
-                filePathsToUpdate: refreshTimestamps ? null : newlyAddedMapPaths,
-                cancellationToken: cancellationToken,
-                skipInitialProcessGuard: true);
-            await customFileManager.UpdateSynthDBMapSongNames(
-                apiMaps,
-                updateAllMaps: scanAll,
-                unpublishedMaps: unpublishedMapsForMarkers,
-                confirmedMissingApiMapIds: confirmedMissingApiMapIds,
-                cancellationToken: cancellationToken,
-                skipInitialProcessGuard: true);
+            PostStatus(refreshTimestamps
+                ? "Updating timestamps for installed beatmaps..."
+                : $"Updating timestamps for {Pluralize.Count(timestampMapPaths.Length, "beatmap")}...");
+        }
+        await customFileManager.UpdateSynthDBTimestamps(
+            apiMaps,
+            scanUnindexed: true,
+            filePathsToUpdate: refreshTimestamps ? null : timestampMapPaths,
+            cancellationToken: cancellationToken,
+            skipInitialProcessGuard: true,
+            suppressDatabaseSave: true,
+            reportProgress: false,
+            status: PostStatus,
+            suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb);
+        if (!dryRun && canWriteSynthDb)
+        {
+            if (timestampMapPaths.Length > 0 && deferSynthDbTimestampWrites)
+            {
+                PostStatus("Adding new SynthDB tracks...");
+            }
+            SynthDbUpdateResult synthDbResult =
+                await customFileManager.InsertSynthDbTracksForDownloadedMaps(
+                    apiMaps,
+                    newlyAddedMapPaths.Concat(pendingInsertMapPaths).ToArray(),
+                    outstandingMapPaths,
+                    cancellationToken: cancellationToken,
+                    skipInitialProcessGuard: true,
+                    suppressDatabaseSave: true,
+                    reportProgress: false,
+                    status: PostStatus);
+            if (synthDbResult.Success)
+            {
+                customFileManager.RemovePendingSynthDbUpdates(
+                    pendingSynthDbUpdates.Select(update => update.FilePath));
+            }
+            else
+            {
+                queuedSynthDbUpdates += customFileManager.QueuePendingSynthDbUpdates(
+                    newlyAddedMapPaths,
+                    needsInsert: true,
+                    needsMarker: true,
+                    needsTimestamp: true);
+            }
+        }
+        else if (!dryRun)
+        {
+            queuedSynthDbUpdates += customFileManager.QueuePendingSynthDbUpdates(
+                newlyAddedMapPaths,
+                needsInsert: true,
+                needsMarker: true,
+                needsTimestamp: true);
+            queuedSynthDbUpdates += customFileManager.QueuePendingSynthDbUpdates(
+                outstandingMapPaths,
+                needsInsert: false,
+                needsMarker: false,
+                needsTimestamp: true);
+            if (queuedSynthDbUpdates > 0)
+            {
+                PostStatus("Queued SynthDB updates until Synth Riders closes.");
+            }
         }
 
         if (allVersions && cdnEndId.HasValue && result.Success)
         {
-            if (!dryRun)
-            {
-                await customFileManager.db.Save();
-            }
             var installer = new CdnRepositoryInstaller(
                 new CdnCatalog(),
                 new CdnStatusProvider(synthriderzRepo),
@@ -673,20 +753,29 @@ public class DownloadAllCommand
             }
         }
 
-        if (verbose && !dryRun)
+        if (!dryRun)
         {
+            if (result.Success && result.NewMapsFailed == 0)
+            {
+                customFileManager.db.SetLastDownloadedTime(runStartTime);
+            }
+
+            PostStatus("Saving local database...");
+            if (!await customFileManager.db.Save(reportProgress: false))
+            {
+                logger.ErrorLog("Failed to save local database after downloads.");
+            }
+
             string failedSummary = result.NewMapsFailed > 0
                 ? $"; {result.NewMapsFailed} failed"
                 : "";
-            logger.DebugLog(result.NewMapsFound == 0
-                ? "No new beatmaps found; nothing downloaded."
-                : $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new beatmaps{failedSummary}");
-        }
-
-        if (result.Success && !dryRun && result.NewMapsFailed == 0)
-        {
-            customFileManager.db.SetLastDownloadedTime(runStartTime);
-            await customFileManager.db.Save();
+            string queuedSummary = queuedSynthDbUpdates > 0
+                ? $"; {Pluralize.Count(queuedSynthDbUpdates, "SynthDB update")} queued"
+                : "";
+            CompletePostStatus((result.NewMapsFound == 0
+                    ? "No new beatmaps found; nothing downloaded."
+                    : $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new beatmaps{failedSummary}") +
+                queuedSummary);
         }
 
         if (result.Success && dryRun)

@@ -316,8 +316,44 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("publication_status_unknown", mapColumns);
             Assert.Contains("timestamp_json", mapColumns);
             Assert.Contains("timestamp_json", ReadColumnNames(verification, "content_files"));
+            Assert.Contains("synthdb_pending_updates", ReadNames(verification, "table"));
             Assert.Equal(1, verification.ExecuteScalar<int>("SELECT COUNT(*) FROM maps WHERE site_id = 77"));
             Assert.True(File.Exists(_libraryPath + ".bak"));
+        }
+
+        [Fact]
+        public async Task LibraryDatabase_PersistsPendingSynthDbUpdatesAcrossLoads()
+        {
+            string mapPath = Path.Combine(_contentRoot, "CustomSongs", "77-song.synth");
+            var database = new LocalDatabase(_logger, _libraryPath, _cachePath);
+            database.TryAddMap(new MapMetadata(77, "hash-77", mapPath), _logger);
+            Assert.True(database.QueuePendingSynthDbUpdate(
+                mapPath,
+                77,
+                "hash-77",
+                needsInsert: true,
+                needsMarker: false,
+                needsTimestamp: false));
+            Assert.True(database.QueuePendingSynthDbUpdate(
+                mapPath,
+                77,
+                "hash-77",
+                needsInsert: false,
+                needsMarker: true,
+                needsTimestamp: true));
+            Assert.True(await database.Save(force: true), string.Join("; ", _logger.ErrorMessages));
+
+            var reloaded = new LocalDatabase(_logger, _libraryPath, _cachePath);
+            Assert.True(await reloaded.LoadExisting(loadApiCache: false));
+            PendingSynthDbUpdate pending = Assert.Single(reloaded.GetPendingSynthDbUpdatesCopy());
+            Assert.Equal(Path.GetFullPath(mapPath), pending.FilePath);
+            Assert.Equal("map:77", pending.ContentKey);
+            Assert.True(pending.NeedsInsert);
+            Assert.True(pending.NeedsMarker);
+            Assert.True(pending.NeedsTimestamp);
+
+            Assert.Equal(1, reloaded.RemovePendingSynthDbUpdates(new[] { mapPath }));
+            Assert.Empty(reloaded.GetPendingSynthDbUpdatesCopy());
         }
 
         private static HashSet<string> ReadNames(SQLiteConnection connection, string type) =>

@@ -733,6 +733,28 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.15
+
+- Temporary download directories now live under
+  `%LOCALAPPDATA%\SynthRiderzManager\Temp` on Windows instead of the system temp
+  folder. The roaming `%APPDATA%` folder still holds the API cache.
+- On Linux and macOS, scratch downloads use the platform's local application-data
+  directory (`~/.local/share/SynthRiderzManager/Temp` on Linux).
+- Download progress is one live line from the published-page count through the final
+  downloaded/total status. Database saves, SynthDB backups, timestamp fixes, and
+  song-marker updates update that same line instead of leaving separate completion rows.
+- Timestamp repairs now reach the filesystem before SynthDB is backed up or changed. The
+  incremental download pipeline saves the local database once, after timestamps and
+  markers, instead of saving before each SynthDB pass.
+- Downloaded maps are inserted into SynthDB once with their final timestamp and song
+  marker. If the game scanned the files first, the same deferred write updates those rows
+  instead of inserting duplicates.
+- SynthDB writes deferred while Synth Riders is open are recorded in `library.sqlite`.
+  Filesystem timestamps still apply immediately; the next download or `srm fix` retries
+  the queued SynthDB writes.
+- `library.sqlite` saves keep timestamped copies in `SynthRiderzManager/Backups`. At
+  least ten runs and seven days of backups are retained, whichever is longer.
+
 ## Version 1.25.14
 
 - Fixed a Windows console crash when the progress block finished near the bottom of the

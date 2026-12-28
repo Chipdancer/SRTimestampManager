@@ -2992,7 +2992,12 @@ namespace SynthRiderzManager.Content
         /// <param name="sinceTime"></param>
         /// <param name="selectedDifficulties"></param>
         /// <returns>True if successfully downloaded (or attempted but none to download). False on failure (i.e. Z is down)</returns>
-        public async Task<DownloadResult> DownloadSongsSinceTime(DateTimeOffset sinceTime, List<string>? selectedDifficulties, CancellationToken cancellationToken)
+        public async Task<DownloadResult> DownloadSongsSinceTime(
+            DateTimeOffset sinceTime,
+            List<string>? selectedDifficulties,
+            CancellationToken cancellationToken,
+            bool suppressDatabaseSave = false,
+            bool finalizeProgress = true)
         {
             logger.DebugLog(
                 $"Downloading published beatmaps since {sinceTime.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
@@ -3029,7 +3034,10 @@ namespace SynthRiderzManager.Content
                     finalizeProgress: false);
                 if (mapsFromSite == null || cancellationToken.IsCancellationRequested)
                 {
-                    CompleteProgressLog();
+                    if (finalizeProgress)
+                    {
+                        CompleteProgressLog();
+                    }
                     return DownloadResult.failure;
                 }
 
@@ -3038,10 +3046,13 @@ namespace SynthRiderzManager.Content
                 LogProgress(
                     $"{NumberFormatter.FormatCount(customFileManager.db.GetNumberOfMaps())} local beatmaps | " +
                     $"{Pluralize.Count(newMapsFound, "new beatmap")} to download",
-                    1);
+                    0);
                 if (newMapsFound == 0)
                 {
-                    CompleteProgressLog();
+                    if (finalizeProgress)
+                    {
+                        CompleteProgressLog();
+                    }
                     return new DownloadResult(true, 0);
                 }
 
@@ -3053,7 +3064,7 @@ namespace SynthRiderzManager.Content
                     LogProgress(
                         $"Downloading beatmaps: {completedDownloads}/{newMapsFound} | " +
                         $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
-                        2);
+                        0);
                 }
 
                 async Task CompleteOldestDownload()
@@ -3110,16 +3121,22 @@ namespace SynthRiderzManager.Content
                     $"Downloaded {Pluralize.Count(successfulDownloads, "beatmap")} | " +
                     $"Failed {failedDownloads} | " +
                     $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
-                    2);
-                CompleteProgressLog();
-                if (!await customFileManager.db.Save())
+                    0);
+                if (finalizeProgress)
+                {
+                    CompleteProgressLog();
+                }
+                if (!suppressDatabaseSave && !await customFileManager.db.Save())
                 {
                     logger.ErrorLog("Failed to save database after downloads.");
                 }
             }
             catch (System.Exception e)
             {
-                CompleteProgressLog();
+                if (finalizeProgress)
+                {
+                    CompleteProgressLog();
+                }
                 logger.ErrorLog($"Failed to download maps: {e.Message}");
                 return DownloadResult.failure;
             }

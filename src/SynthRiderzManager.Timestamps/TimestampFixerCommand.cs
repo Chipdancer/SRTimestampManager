@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading.Tasks;
 using SynthRiderzManager.Content;
 using SynthRiderzManager.Core;
+using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Timestamps
 {
@@ -128,6 +129,28 @@ namespace SynthRiderzManager.Timestamps
             logger.DebugLog("Updating SynthDB timestamps...");
             await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
             logger.DebugLog("SynthDB timestamp update complete.");
+
+            var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates();
+            if (pendingSynthDbUpdates.Count > 0)
+            {
+                logger.DebugLog(
+                    $"Applying {Pluralize.Count(pendingSynthDbUpdates.Count, "pending SynthDB update")}...");
+                SynthDbUpdateResult pendingResult =
+                    await customFileManager.InsertSynthDbTracksForDownloadedMaps(
+                        customFileManager.GetCachedApiMapMetadataFromCache(),
+                        pendingSynthDbUpdates
+                            .Where(update => update.NeedsInsert || update.NeedsMarker)
+                            .Select(update => update.FilePath),
+                        pendingSynthDbUpdates
+                            .Where(update => update.NeedsTimestamp)
+                            .Select(update => update.FilePath),
+                        cancellationToken: cancellation.Token);
+                if (pendingResult.Success)
+                {
+                    customFileManager.RemovePendingSynthDbUpdates(
+                        pendingSynthDbUpdates.Select(update => update.FilePath));
+                }
+            }
 
             if (fixSongNames)
             {

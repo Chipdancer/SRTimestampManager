@@ -18,6 +18,7 @@ namespace SynthRiderzManager.Core
         public ContentRootState? ContentRoot { get; set; }
         public List<MapVersionRecord> MapVersions { get; set; } = new();
         public List<MapVersionEvent> MapVersionEvents { get; set; } = new();
+        public List<PendingSynthDbUpdate> PendingSynthDbUpdates { get; set; } = new();
         public int SchemaVersion { get; set; }
     }
 
@@ -82,6 +83,11 @@ namespace SynthRiderzManager.Core
                             .Select(ToMapVersionEvent)
                             .ToList()
                         : new List<MapVersionEvent>(),
+                    PendingSynthDbUpdates = TableExists(connection, "synthdb_pending_updates")
+                        ? connection.Query<PendingSynthDbUpdateRow>("SELECT * FROM synthdb_pending_updates")
+                            .Select(ToPendingSynthDbUpdate)
+                            .ToList()
+                        : new List<PendingSynthDbUpdate>(),
                 };
             }
             catch (Exception e)
@@ -111,6 +117,7 @@ namespace SynthRiderzManager.Core
                         connection.Execute("DELETE FROM content_roots");
                         connection.Execute("DELETE FROM map_versions");
                         connection.Execute("DELETE FROM map_version_events");
+                        connection.Execute("DELETE FROM synthdb_pending_updates");
 
                         List<MapRow> maps = snapshot.Maps.Select(ToMapRow).ToList();
                         if (maps.Count > 0)
@@ -138,6 +145,11 @@ namespace SynthRiderzManager.Core
                         if (snapshot.MapVersionEvents.Count > 0)
                         {
                             connection.InsertAll(snapshot.MapVersionEvents.Select(ToMapVersionEventRow));
+                        }
+                        if (snapshot.PendingSynthDbUpdates.Count > 0)
+                        {
+                            connection.InsertAll(
+                                snapshot.PendingSynthDbUpdates.Select(ToPendingSynthDbUpdateRow));
                         }
 
                         connection.Execute(
@@ -518,6 +530,16 @@ namespace SynthRiderzManager.Core
             connection.Execute(
                 "CREATE INDEX IF NOT EXISTS idx_map_version_events_version_id " +
                 "ON map_version_events(version_id)");
+            connection.Execute(
+                "CREATE TABLE IF NOT EXISTS synthdb_pending_updates (" +
+                "file_path TEXT PRIMARY KEY COLLATE NOCASE, " +
+                "content_key TEXT NOT NULL, " +
+                "site_id INTEGER NOT NULL, " +
+                "hash TEXT NOT NULL DEFAULT '', " +
+                "needs_insert INTEGER NOT NULL DEFAULT 0, " +
+                "needs_marker INTEGER NOT NULL DEFAULT 0, " +
+                "needs_timestamp INTEGER NOT NULL DEFAULT 0, " +
+                "queued_at_utc TEXT NOT NULL)");
         }
 
         private static void EnsureApiCacheSchema(SQLiteConnection connection)
@@ -1115,6 +1137,32 @@ namespace SynthRiderzManager.Core
             Reason = row.Reason,
         };
 
+        private static PendingSynthDbUpdateRow ToPendingSynthDbUpdateRow(
+            PendingSynthDbUpdate update) => new()
+            {
+                FilePath = update.FilePath,
+                ContentKey = update.ContentKey,
+                SiteId = update.SiteId,
+                Hash = update.Hash,
+                NeedsInsert = update.NeedsInsert,
+                NeedsMarker = update.NeedsMarker,
+                NeedsTimestamp = update.NeedsTimestamp,
+                QueuedAtUtc = ToDb(update.QueuedAtUtc),
+            };
+
+        private static PendingSynthDbUpdate ToPendingSynthDbUpdate(
+            PendingSynthDbUpdateRow row) => new()
+            {
+                FilePath = row.FilePath,
+                ContentKey = row.ContentKey,
+                SiteId = row.SiteId,
+                Hash = row.Hash,
+                NeedsInsert = row.NeedsInsert,
+                NeedsMarker = row.NeedsMarker,
+                NeedsTimestamp = row.NeedsTimestamp,
+                QueuedAtUtc = FromDb(row.QueuedAtUtc) ?? DateTime.MinValue,
+            };
+
         private static ResolvedTimestampRow ToResolvedTimestampRow(ResolvedTimestampRecord record) => new()
         {
             TimestampKey = record.TimestampKey,
@@ -1579,6 +1627,27 @@ namespace SynthRiderzManager.Core
             public string ChangedAtUtc { get; set; } = "";
             [Column("reason")]
             public string? Reason { get; set; }
+        }
+
+        [Table("synthdb_pending_updates")]
+        private sealed class PendingSynthDbUpdateRow
+        {
+            [PrimaryKey, Column("file_path")]
+            public string FilePath { get; set; } = "";
+            [Column("content_key")]
+            public string ContentKey { get; set; } = "";
+            [Column("site_id")]
+            public int SiteId { get; set; }
+            [Column("hash")]
+            public string Hash { get; set; } = "";
+            [Column("needs_insert")]
+            public bool NeedsInsert { get; set; }
+            [Column("needs_marker")]
+            public bool NeedsMarker { get; set; }
+            [Column("needs_timestamp")]
+            public bool NeedsTimestamp { get; set; }
+            [Column("queued_at_utc")]
+            public string QueuedAtUtc { get; set; } = "";
         }
 
         [Table("resolved_timestamps")]

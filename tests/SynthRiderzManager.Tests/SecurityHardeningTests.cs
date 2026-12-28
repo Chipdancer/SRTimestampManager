@@ -86,6 +86,9 @@ namespace SynthRiderzManager.Tests
             using (var scope = new TempDirectoryScope("srtimestamp-test", _logger))
             {
                 path = scope.Path;
+                Assert.Equal(
+                    FileUtils.GetTempFolder(),
+                    Path.GetDirectoryName(path));
                 Assert.True(Directory.Exists(path));
                 File.WriteAllText(Path.Combine(path, "work.tmp"), "temporary");
             }

@@ -62,7 +62,12 @@ namespace SynthRiderzManager.Content
         /// <param name="cutoffTimeUtc"></param>
         /// <param name="difficultySelections"></param>
         /// <returns></returns>
-        public async Task<DownloadResult> TryDownloadWithFallbacks(DateTime cutoffTimeUtc, List<string>? difficultySelections, CancellationToken cancellationToken)
+        public async Task<DownloadResult> TryDownloadWithFallbacks(
+            DateTime cutoffTimeUtc,
+            List<string>? difficultySelections,
+            CancellationToken cancellationToken,
+            bool suppressDatabaseSave = false,
+            bool finalizeProgress = true)
         {
             if (_customFileManager.DryRun)
             {
@@ -72,7 +77,12 @@ namespace SynthRiderzManager.Content
                 }
 
                 _logger.DebugLog("Dry run: querying Synthriderz listings without downloading maps or using fallbacks");
-                return await _synthriderzRepo.DownloadSongsSinceTime(cutoffTimeUtc, difficultySelections, cancellationToken);
+                return await _synthriderzRepo.DownloadSongsSinceTime(
+                    cutoffTimeUtc,
+                    difficultySelections,
+                    cancellationToken,
+                    suppressDatabaseSave,
+                    finalizeProgress);
             }
 
             var result = DownloadResult.failure;
@@ -81,7 +91,12 @@ namespace SynthRiderzManager.Content
             if (_useSynthriderz)
             {
                 _logger.DebugLog("Attempting to download from Z...");
-                result = await _synthriderzRepo.DownloadSongsSinceTime(cutoffTimeUtc, difficultySelections, cancellationToken);
+                result = await _synthriderzRepo.DownloadSongsSinceTime(
+                    cutoffTimeUtc,
+                    difficultySelections,
+                    cancellationToken,
+                    suppressDatabaseSave,
+                    finalizeProgress);
             }
 
             if ((!result.Success || result.NewMapsFailed > 0) && _useSynplicity)
@@ -93,7 +108,9 @@ namespace SynthRiderzManager.Content
                     await _synplicityRepo.DownloadSongsSinceTime(
                         cutoffTimeUtc,
                         difficultySelections,
-                        cancellationToken));
+                        cancellationToken,
+                        suppressDatabaseSave,
+                        finalizeProgress));
             }
 
             if ((!result.Success || result.NewMapsFailed > 0) && _useTorrent)

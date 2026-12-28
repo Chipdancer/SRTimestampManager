@@ -223,6 +223,60 @@ namespace SynthRiderzManager.Tests
             }
         }
 
+        [Fact]
+        public async Task DownloadSongsSinceTime_UsesOneProgressLineForTheDownload()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            Directory.CreateDirectory(Path.Combine(synthRoot, "CustomSongs"));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                using var server = new TestHttpServer();
+                server.Enqueue(200, "{\"pagecount\":1,\"data\":[{\"id\":31,\"published\":true,\"hash\":\"hash-31\",\"filename\":\"thirty-one.synth\"}]}");
+                server.Enqueue(200, CreatePayload(31, "hash-31"));
+                var progress = new RecordingProgressLogger();
+                var downloadManager = new TestDownloadManager(
+                    progress,
+                    new CustomFileManager(progress),
+                    server.BaseUrl + "download",
+                    server.BaseUrl + "beatmaps");
+
+                await downloadManager.DownloadSongsSinceTime(
+                    DateTimeOffset.UtcNow.AddDays(-1),
+                    null,
+                    CancellationToken.None);
+
+                Assert.DoesNotContain(progress.ProgressRows, row => row.Line != 0);
+                Assert.True(progress.CompletedBlocks >= 1);
+                Assert.Contains(
+                    progress.ProgressRows,
+                    row => row.Message.StartsWith("Downloaded 1 beatmap", StringComparison.Ordinal));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        private sealed class RecordingProgressLogger : ILogHandler, IProgressLogHandler
+        {
+            public List<(string Message, int Line)> ProgressRows { get; } = new();
+            public List<string> DebugMessages { get; } = new();
+            public List<string> ErrorMessages { get; } = new();
+            public int CompletedBlocks { get; private set; }
+
+            public void DebugLog(string message) => DebugMessages.Add(message);
+
+            public void ErrorLog(string message) => ErrorMessages.Add(message);
+
+            public void ProgressLog(string message, int line) => ProgressRows.Add((message, line));
+
+            public void RecordProgressLog(string message) => ProgressRows.Add((message, 0));
+
+            public void CompleteProgressLog() => CompletedBlocks++;
+        }
+
         private static byte[] CreatePayload(int id, string hash, DateTimeOffset? archiveTime = null)
         {
             string path = Path.Combine(Path.GetTempPath(), "srtimestamp-payload-" + Guid.NewGuid().ToString("N"));

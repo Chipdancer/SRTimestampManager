@@ -142,8 +142,34 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             get { return UnityEngine.Application.temporaryCachePath; }
 #else
-            get { return Path.GetTempPath(); }
+            get { return GetTempFolder(); }
 #endif
+        }
+
+        /// <summary>
+        /// Scratch space for downloads. It stays on the local machine, unlike the
+        /// roaming API cache, because downloaded archives can be large.
+        /// </summary>
+        public static string GetTempFolder()
+        {
+            string root;
+            if (!string.IsNullOrWhiteSpace(OverridePersistentFolder))
+            {
+                root = Path.Combine(OverridePersistentFolder, "Temp");
+            }
+            else
+            {
+                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (string.IsNullOrWhiteSpace(localAppData))
+                {
+                    localAppData = Path.GetTempPath();
+                }
+
+                root = Path.Combine(localAppData, "SynthRiderzManager", "Temp");
+            }
+
+            Directory.CreateDirectory(root);
+            return root;
         }
 
         /// <summary>

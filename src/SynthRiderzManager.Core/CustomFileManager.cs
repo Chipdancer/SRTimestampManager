@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -343,6 +344,54 @@ namespace SynthRiderzManager.Core
         }
 
         public string[] GetNewlyAddedMapPaths() => _newlyAddedMapPaths.Keys.ToArray();
+
+        public List<PendingSynthDbUpdate> GetPendingSynthDbUpdates() =>
+            db.GetPendingSynthDbUpdatesCopy();
+
+        public int QueuePendingSynthDbUpdates(
+            IEnumerable<string> filePaths,
+            bool needsInsert,
+            bool needsMarker,
+            bool needsTimestamp)
+        {
+            int queued = 0;
+            foreach (string filePath in filePaths
+                         .Where(path => !string.IsNullOrWhiteSpace(path))
+                         .Select(Path.GetFullPath)
+                         .Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                MapMetadata? localMap = db.GetFromPath(filePath);
+                if (db.QueuePendingSynthDbUpdate(
+                        filePath,
+                        localMap?.id ?? 0,
+                        localMap?.hash,
+                        needsInsert,
+                        needsMarker,
+                        needsTimestamp))
+                {
+                    queued++;
+                }
+            }
+
+            return queued;
+        }
+
+        public int RemovePendingSynthDbUpdates(IEnumerable<string> filePaths) =>
+            db.RemovePendingSynthDbUpdates(filePaths);
+
+        /// <summary>
+        /// Map files whose SynthDB timestamp write did not complete in an earlier run, for
+        /// example because Synth Riders was still open. These are safe to flush before a fix.
+        /// </summary>
+        public string[] GetOutstandingSynthDbMapPaths() => db.GetLocalMapsCopy()
+            .Where(map => File.Exists(map.FilePath))
+            .Where(map => map.Timestamp?.DesiredTimestampUtc != null)
+            .Where(map => map.Timestamp!.SynthDbTimestampUtc == null ||
+                map.Timestamp.State is TimestampStates.Pending or TimestampStates.Tracked or
+                    TimestampStates.SynthDbOnly or TimestampStates.Failed)
+            .Select(map => Path.GetFullPath(map.FilePath))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
 
         public string[] GetCustomMapPaths() => GetSynthriderzMapFiles(FileUtils.CustomSongsPath);
 
@@ -1184,7 +1233,11 @@ namespace SynthRiderzManager.Core
             bool scanUnindexed = false,
             IEnumerable<string>? filePathsToUpdate = null,
             CancellationToken cancellationToken = default,
-            bool skipInitialProcessGuard = false)
+            bool skipInitialProcessGuard = false,
+            bool suppressDatabaseSave = false,
+            bool reportProgress = true,
+            Action<string>? status = null,
+            bool suppressSynthDbWrites = false)
         {
             if (DryRun)
             {
@@ -1301,7 +1354,7 @@ namespace SynthRiderzManager.Core
             int numFromArchives = 0;
             bool timestampStateChanged = false;
             var progressLogger = logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null;
+            bool useLiveProgress = reportProgress && progressLogger != null;
             var timestampTimer = Stopwatch.StartNew();
 
             void ReportStatus()
@@ -1319,17 +1372,18 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            bool updateSucceeded = TryBackupSynthDb();
-            if (updateSucceeded)
+            bool updateSucceeded = true;
+            var pendingTimestampUpdates = new List<(
+                MapMetadata? Map,
+                string? Hash,
+                string FileName,
+                DateTime TimestampUtc,
+                bool FileTimestampApplied,
+                DateTime CheckedAtUtc)>();
+            try
             {
-                try
+                using (var conn = OpenSynthDbForWrite())
                 {
-                    using var conn = OpenSynthDbForWrite();
-                    var cmdUpdateByHash = conn.CreateCommand(
-                        @"UPDATE TracksCache SET date_created = @date_created WHERE leaderboard_hash = @leaderboard_hash AND (date_created IS NULL OR date_created <> @date_created)");
-                    var cmdUpdateByFileName = conn.CreateCommand(
-                        @"UPDATE TracksCache SET date_created = @date_created WHERE file_name = @file_name AND (date_created IS NULL OR date_created <> @date_created)");
-
                     ReportStatus();
                     conn.RunInTransaction(() =>
                     {
@@ -1445,32 +1499,6 @@ namespace SynthRiderzManager.Core
                                 }
                             }
 
-                            int synthDbRows = 0;
-                            string? synthDbKey = null;
-                            if (!string.IsNullOrWhiteSpace(map.hash))
-                            {
-                                cmdUpdateByHash.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
-                                cmdUpdateByHash.Bind("@leaderboard_hash", map.hash);
-                                synthDbRows = cmdUpdateByHash.ExecuteNonQuery();
-                                if (synthDbRows > 0)
-                                {
-                                    synthDbKey = map.hash;
-                                }
-                            }
-
-                            if (synthDbRows == 0)
-                            {
-                                string fileName = Path.GetFileName(map.FilePath);
-                                cmdUpdateByFileName.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
-                                cmdUpdateByFileName.Bind("@file_name", fileName);
-                                synthDbRows = cmdUpdateByFileName.ExecuteNonQuery();
-                                if (synthDbRows > 0)
-                                {
-                                    synthDbKey = fileName;
-                                }
-                            }
-                            numProcessed += synthDbRows;
-
                             DateTime checkedAtUtc = DateTime.UtcNow;
                             DateTime? filesystemTimestampUtc =
                                 FileUtils.TryGetDateModifiedUtc(
@@ -1486,25 +1514,21 @@ namespace SynthRiderzManager.Core
                                 fileTimestampApplied && filesystemMatches
                                     ? checkedAtUtc
                                     : timestampState.FilesystemTimestampSetAtUtc;
-                            timestampState.SynthDbTimestampUtc =
-                                synthDbRows > 0 ? timestamp.Value : null;
-                            timestampState.SynthDbTimestampAppliedAtUtc =
-                                synthDbRows > 0 ? checkedAtUtc : null;
-                            timestampState.SynthDbTable =
-                                synthDbRows > 0 ? "TracksCache" : null;
-                            timestampState.SynthDbColumn =
-                                synthDbRows > 0 ? "date_created" : null;
-                            timestampState.SynthDbKey = synthDbKey;
                             timestampState.LastTimestampCheckUtc = checkedAtUtc;
                             timestampState.State = !canWriteFilesystem
-                                ? (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Tracked)
+                                ? TimestampStates.Tracked
                                 : !fileTimestampApplied
-                                    ? (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Failed)
-                                    : filesystemMatches
-                                        ? TimestampStates.Applied
-                                        : (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Applied);
+                                    ? TimestampStates.Failed
+                                    : TimestampStates.Applied;
                             map.Timestamp = timestampState;
                             timestampStateChanged = true;
+                            pendingTimestampUpdates.Add((
+                                map,
+                                map.hash,
+                                Path.GetFileName(map.FilePath),
+                                timestamp.Value,
+                                fileTimestampApplied,
+                                checkedAtUtc));
 
                             if (scannedCount % 250 == 0)
                             {
@@ -1572,9 +1596,13 @@ namespace SynthRiderzManager.Core
                                     FileUtils.TrySetDateModifiedUtc(filePath, timestamp.Value, logger);
                                 }
 
-                                cmdUpdateByFileName.Bind("@date_created", (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds);
-                                cmdUpdateByFileName.Bind("@file_name", Path.GetFileName(filePath));
-                                numProcessed += cmdUpdateByFileName.ExecuteNonQuery();
+                                pendingTimestampUpdates.Add((
+                                    null,
+                                    apiMap?.hash,
+                                    Path.GetFileName(filePath),
+                                    timestamp.Value,
+                                    true,
+                                    DateTime.UtcNow));
                             }
 
                             if (scannedCount % 250 == 0)
@@ -1607,38 +1635,140 @@ namespace SynthRiderzManager.Core
                         ReportStatus();
                     });
                 }
-                catch (OperationCanceledException)
+
+                if (pendingTimestampUpdates.Count > 0 && !suppressSynthDbWrites)
                 {
-                    updateSucceeded = false;
-                    logger.DebugLog("SynthDB timestamp update cancelled.");
-                }
-                catch (Exception e)
-                {
-                    updateSucceeded = false;
-                    logger.ErrorLog($"Failed to update SynthDB timestamps: {e.Message}");
+                    if (!_synthDbBackupCreated)
+                    {
+                        status?.Invoke("Backing up SynthDB...");
+                    }
+                    if (!TryBackupSynthDb(logSuccess: status == null))
+                    {
+                        updateSucceeded = false;
+                    }
+                    else
+                    {
+                        using var conn = OpenSynthDbForWrite();
+                        var cmdUpdateByHash = conn.CreateCommand(
+                            @"UPDATE TracksCache SET date_created = @date_created WHERE leaderboard_hash = @leaderboard_hash AND (date_created IS NULL OR date_created <> @date_created)");
+                        var cmdUpdateByFileName = conn.CreateCommand(
+                            @"UPDATE TracksCache SET date_created = @date_created WHERE file_name = @file_name AND (date_created IS NULL OR date_created <> @date_created)");
+                        conn.RunInTransaction(() =>
+                        {
+                            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
+                            {
+                                throw new InvalidOperationException("SynthRiders started during the timestamp update.");
+                            }
+
+                            foreach (var pending in pendingTimestampUpdates)
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                int synthDbRows = 0;
+                                string? synthDbKey = null;
+                                int unixSeconds = (int)(pending.TimestampUtc - DateTime.UnixEpoch).TotalSeconds;
+                                if (!string.IsNullOrWhiteSpace(pending.Hash))
+                                {
+                                    cmdUpdateByHash.Bind("@date_created", unixSeconds);
+                                    cmdUpdateByHash.Bind("@leaderboard_hash", pending.Hash);
+                                    synthDbRows = cmdUpdateByHash.ExecuteNonQuery();
+                                    if (synthDbRows > 0)
+                                    {
+                                        synthDbKey = pending.Hash;
+                                    }
+                                }
+
+                                if (synthDbRows == 0)
+                                {
+                                    cmdUpdateByFileName.Bind("@date_created", unixSeconds);
+                                    cmdUpdateByFileName.Bind("@file_name", pending.FileName);
+                                    synthDbRows = cmdUpdateByFileName.ExecuteNonQuery();
+                                    if (synthDbRows > 0)
+                                    {
+                                        synthDbKey = pending.FileName;
+                                    }
+                                }
+
+                                numProcessed += synthDbRows;
+                                if (pending.Map?.Timestamp is not { } timestampState)
+                                {
+                                    continue;
+                                }
+
+                                DateTime? filesystemTimestampUtc =
+                                    FileUtils.TryGetDateModifiedUtc(
+                                        pending.Map.FilePath,
+                                        logger,
+                                        out DateTime currentFilesystemTimestamp)
+                                        ? currentFilesystemTimestamp
+                                        : null;
+                                bool filesystemMatches = filesystemTimestampUtc == pending.TimestampUtc;
+                                timestampState.SynthDbTimestampUtc =
+                                    synthDbRows > 0 ? pending.TimestampUtc : null;
+                                timestampState.SynthDbTimestampAppliedAtUtc =
+                                    synthDbRows > 0 ? pending.CheckedAtUtc : null;
+                                timestampState.SynthDbTable =
+                                    synthDbRows > 0 ? "TracksCache" : null;
+                                timestampState.SynthDbColumn =
+                                    synthDbRows > 0 ? "date_created" : null;
+                                timestampState.SynthDbKey = synthDbKey;
+                                timestampState.State = !canWriteFilesystem
+                                    ? (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Tracked)
+                                    : !pending.FileTimestampApplied
+                                        ? (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Failed)
+                                        : filesystemMatches
+                                            ? TimestampStates.Applied
+                                            : (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Applied);
+                            }
+
+                            if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "commit SynthDB timestamp updates"))
+                            {
+                                throw new InvalidOperationException("SynthRiders started during the timestamp update.");
+                            }
+
+                            cancellationToken.ThrowIfCancellationRequested();
+                            ReportStatus();
+                        });
+                    }
                 }
             }
+            catch (OperationCanceledException)
+            {
+                updateSucceeded = false;
+                logger.DebugLog("SynthDB timestamp update cancelled.");
+            }
+            catch (Exception e)
+            {
+                updateSucceeded = false;
+                logger.ErrorLog($"Failed to update SynthDB timestamps: {e.Message}");
+            }
 
-            if ((staleMapsRemoved > 0 || timestampStateChanged) &&
+            if (!suppressDatabaseSave &&
+                (staleMapsRemoved > 0 || timestampStateChanged) &&
                 !await db.Save(reportProgress: false))
             {
                 logger.ErrorLog("Failed to save local database after timestamp cache or missing-map updates");
             }
 
             timestampTimer.Stop();
-            string timestampSummary =
-                $"{(updateSucceeded ? "Finished" : "Stopped")} updating SynthDB timestamps: " +
-                $"{numProcessed} updated, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
-                $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)";
-            if (useLiveProgress && progressLogger != null)
+            string timestampSummary = suppressSynthDbWrites
+                ? $"{(updateSucceeded ? "Finished" : "Stopped")} applying filesystem timestamps: " +
+                  $"{totalCount} checked, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
+                  $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)"
+                : $"{(updateSucceeded ? "Finished" : "Stopped")} updating SynthDB timestamps: " +
+                  $"{numProcessed} updated, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
+                  $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)";
+            if (reportProgress)
             {
-                progressLogger.ProgressLog(timestampSummary, 0);
-                progressLogger.ProgressLog("", 1);
-                progressLogger.CompleteProgressLog();
-            }
-            else
-            {
-                logger.DebugLog(timestampSummary);
+                if (useLiveProgress && progressLogger != null)
+                {
+                    progressLogger.ProgressLog(timestampSummary, 0);
+                    progressLogger.ProgressLog("", 1);
+                    progressLogger.CompleteProgressLog();
+                }
+                else
+                {
+                    logger.DebugLog(timestampSummary);
+                }
             }
         }
 
@@ -1799,7 +1929,8 @@ namespace SynthRiderzManager.Core
 
         private bool _synthDbBackupCreated;
 
-        private bool TryBackupSynthDb()
+
+        private bool TryBackupSynthDb(bool logSuccess = true)
         {
             if (_synthDbBackupCreated)
             {
@@ -1822,7 +1953,10 @@ namespace SynthRiderzManager.Core
             }
 
             _synthDbBackupCreated = true;
-            logger.DebugLog($"Backed up SynthDB to {PathDisplay.Relative(backupPath)}");
+            if (logSuccess)
+            {
+                logger.DebugLog($"Backed up SynthDB to {PathDisplay.Relative(backupPath)}");
+            }
             return true;
         }
 
@@ -2383,6 +2517,144 @@ namespace SynthRiderzManager.Core
                 reportUnknownSongNames: true,
                 cancellationToken: cancellationToken);
 
+        /// <summary>
+        /// Inserts SynthDB rows for downloaded map files or updates rows the game scanned
+        /// before the deferred write ran. Each write carries the final marker and timestamp.
+        /// </summary>
+        public async Task<SynthDbUpdateResult> InsertSynthDbTracksForDownloadedMaps(
+            IEnumerable<MapItem>? apiMaps,
+            IEnumerable<string> newlyAddedMapPaths,
+            IEnumerable<string>? outstandingMapPaths = null,
+            CancellationToken cancellationToken = default,
+            bool skipInitialProcessGuard = false,
+            bool suppressDatabaseSave = false,
+            bool reportProgress = true,
+            Action<string>? status = null)
+        {
+            if (DryRun)
+            {
+                logger.DebugLog("Dry run: skipping SynthDB track inserts");
+                return new SynthDbUpdateResult(0, 0, 0, true);
+            }
+
+            if (!skipInitialProcessGuard &&
+                !SynthRidersProcessGuard.EnsureNotRunning(logger, "insert downloaded SynthDB tracks"))
+            {
+                return new SynthDbUpdateResult(0, 0, 0, false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var paths = newlyAddedMapPaths
+                .Select(Path.GetFullPath)
+                .Where(File.Exists)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var outstandingPaths = (outstandingMapPaths ?? Enumerable.Empty<string>())
+                .Select(Path.GetFullPath)
+                .Where(File.Exists)
+                .Where(path => !paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (paths.Count == 0 && outstandingPaths.Count == 0)
+            {
+                return new SynthDbUpdateResult(0, 0, 0, true);
+            }
+
+            var mapsById = (apiMaps ?? Enumerable.Empty<MapItem>())
+                .Where(map => map.id > 0)
+                .GroupBy(map => map.id)
+                .ToDictionary(group => group.Key, group => group.ToList());
+            var apiMapsByHash = mapsById.Values
+                .SelectMany(maps => maps)
+                .Where(map => !string.IsNullOrWhiteSpace(map.hash))
+                .GroupBy(map => map.hash!, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+            var apiMapsByFileName = mapsById.Values
+                .SelectMany(maps => maps)
+                .Where(map => !string.IsNullOrWhiteSpace(map.filename))
+                .GroupBy(map => Path.GetFileName(map.filename!), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+            if (!_synthDbBackupCreated)
+            {
+                status?.Invoke("Backing up SynthDB...");
+            }
+            if (!TryBackupSynthDb(logSuccess: status == null))
+            {
+                return new SynthDbUpdateResult(0, 0, 0, false);
+            }
+
+            int inserted = 0;
+            int updated = 0;
+            int timestampsUpdated = 0;
+            bool success = true;
+            try
+            {
+                using var conn = OpenSynthDbForWrite();
+                if (!TableExists(conn, "TracksCache"))
+                {
+                    logger.DebugLog("SynthDB has no TracksCache table; skipping downloaded track inserts.");
+                    return new SynthDbUpdateResult(0, 0, 0, false);
+                }
+
+                conn.RunInTransaction(() =>
+                {
+                    if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "commit downloaded SynthDB track inserts"))
+                    {
+                        throw new InvalidOperationException("SynthRiders started during the SynthDB insert.");
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    SynthDbTrackWriteResult writeResult = InsertDownloadedTracks(
+                        conn,
+                        paths,
+                        mapsById,
+                        apiMapsByHash,
+                        apiMapsByFileName);
+                    inserted = writeResult.Inserted;
+                    updated = writeResult.Updated;
+                    if (outstandingPaths.Count > 0)
+                    {
+                        timestampsUpdated = UpdateSynthDbTrackTimestamps(conn, outstandingPaths);
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                success = false;
+                logger.DebugLog("SynthDB track insert cancelled.");
+            }
+            catch (Exception e)
+            {
+                success = false;
+                logger.ErrorLog($"Failed to insert downloaded SynthDB tracks: {e.Message}");
+            }
+
+            if (reportProgress)
+            {
+                if (logger is IProgressLogHandler progressLogger)
+                {
+                    progressLogger.ProgressLog(
+                        $"SynthDB update complete: {inserted} inserted | {updated} updated | " +
+                        $"{timestampsUpdated} timestamps updated",
+                        0);
+                }
+                else
+                {
+                    logger.DebugLog(
+                        $"SynthDB update complete: {inserted} inserted | {updated} updated | " +
+                        $"{timestampsUpdated} timestamps updated");
+                }
+            }
+            if (!suppressDatabaseSave && !await db.Save())
+            {
+                success = false;
+                logger.ErrorLog("Failed to save local database after SynthDB track inserts.");
+            }
+
+            return new SynthDbUpdateResult(inserted, updated, timestampsUpdated, success);
+        }
+
         public async Task UpdateSynthDBMapSongNames(
             IEnumerable<MapItem>? apiMaps,
             bool updateAllMaps = false,
@@ -2392,7 +2664,10 @@ namespace SynthRiderzManager.Core
             bool repairSongNames = false,
             bool reportUnknownSongNames = false,
             CancellationToken cancellationToken = default,
-            bool skipInitialProcessGuard = false)
+            bool skipInitialProcessGuard = false,
+            bool suppressDatabaseSave = false,
+            bool reportProgress = true,
+            Action<string>? status = null)
         {
             if (DryRun)
             {
@@ -2436,7 +2711,7 @@ namespace SynthRiderzManager.Core
             var unknownSongNames = new List<(string FileName, string? CurrentSongName)>();
             bool markerProgressStarted = false;
             var markerProgressLogger = logger as IProgressLogHandler;
-            bool useLiveMarkerProgress = markerProgressLogger != null;
+            bool useLiveMarkerProgress = reportProgress && markerProgressLogger != null;
             var markerProgressTimer = Stopwatch.StartNew();
 
             void ReportMarkerProgress(bool force = false)
@@ -2454,7 +2729,7 @@ namespace SynthRiderzManager.Core
                     markerProgressLogger.ProgressLog("Updating SynthDB song markers...", 0);
                     markerProgressLogger.ProgressLog(status, 1);
                 }
-                else
+                else if (reportProgress)
                 {
                     logger.DebugLog(status);
                 }
@@ -2508,7 +2783,11 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            if (TryBackupSynthDb())
+            if (!_synthDbBackupCreated)
+            {
+                status?.Invoke("Backing up SynthDB...");
+            }
+            if (TryBackupSynthDb(logSuccess: status == null))
             {
                 try
                 {
@@ -2887,14 +3166,17 @@ namespace SynthRiderzManager.Core
                     string markerSummary =
                         $"SynthDB song-marker update complete: {processedTracks}/{totalTracks} tracks | " +
                         $"Updated {numUpdated} | Deleted {numDeleted}";
-                    if (useLiveMarkerProgress && markerProgressLogger != null)
+                    if (reportProgress)
                     {
-                        markerProgressLogger.ProgressLog(markerSummary, 0);
-                        markerProgressLogger.ProgressLog("", 1);
-                    }
-                    else
-                    {
-                        logger.DebugLog(markerSummary);
+                        if (useLiveMarkerProgress && markerProgressLogger != null)
+                        {
+                            markerProgressLogger.ProgressLog(markerSummary, 0);
+                            markerProgressLogger.ProgressLog("", 1);
+                        }
+                        else
+                        {
+                            logger.DebugLog(markerSummary);
+                        }
                     }
                 }
                 catch (OperationCanceledException)
@@ -2914,10 +3196,193 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            if (cacheChanged && !await db.Save())
+            if (!suppressDatabaseSave && cacheChanged && !await db.Save())
             {
                 logger.ErrorLog("Failed to save API map status cache");
             }
+        }
+
+        private SynthDbTrackWriteResult InsertDownloadedTracks(
+            SQLiteConnection conn,
+            IReadOnlyCollection<string> paths,
+            IReadOnlyDictionary<int, List<MapItem>> mapsById,
+            IReadOnlyDictionary<string, MapItem> apiMapsByHash,
+            IReadOnlyDictionary<string, MapItem> apiMapsByFileName)
+        {
+            int inserted = 0;
+            int updated = 0;
+            foreach (string path in paths)
+            {
+                string fileName = Path.GetFileName(path);
+                int existingRows = conn.ExecuteScalar<int>(
+                    "SELECT COUNT(*) FROM TracksCache WHERE file_name = ? COLLATE NOCASE",
+                    fileName);
+                MapMetadata? localMap = db.GetFromPath(path);
+                SynthArchiveInfo archiveInfo = SynthArchiveReader.Read(path);
+                int mapId = localMap?.id is > 0
+                    ? localMap.id
+                    : archiveInfo.SynthriderzMetadata?.Id is > 0
+                        ? archiveInfo.SynthriderzMetadata.Id
+                        : GetMapIdFromFileName(fileName);
+                string hash = localMap?.hash ?? archiveInfo.SynthriderzMetadata?.Hash ?? "";
+                MapItem? apiMap = null;
+                if (!string.IsNullOrWhiteSpace(hash))
+                {
+                    apiMapsByHash.TryGetValue(hash, out apiMap);
+                }
+                if (apiMap == null && mapId > 0 && mapsById.TryGetValue(mapId, out var mapsForId))
+                {
+                    apiMap = mapsForId.FirstOrDefault();
+                }
+                if (apiMap == null)
+                {
+                    apiMapsByFileName.TryGetValue(fileName, out apiMap);
+                }
+
+                bool isDraft = IsDraftMapFileName(fileName) || localMap?.IsDraft == true;
+                bool hasApiStatus = apiMap != null || localMap?.HasApiStatus == true;
+                bool isPublished = apiMap?.published ?? localMap?.Published ?? true;
+                SongMarkerStatus status = isDraft
+                    ? SongMarkerStatus.Draft
+                    : hasApiStatus && !isPublished
+                        ? SongMarkerStatus.Unpublished
+                        : SongMarkerStatus.Published;
+                MapVersionResolution version = MapVersionResolver.Resolve(
+                    apiMap?.version,
+                    fileName,
+                    isCurrentApiFile: true);
+                bool needsVersion = localMap?.VersionNumber > 1 ||
+                    MapVersionHelper.HasVersionSuffix(fileName) ||
+                    (isDraft && DraftFilenameVersionRegex.IsMatch(fileName));
+                int? markerVersion = status is SongMarkerStatus.Draft or SongMarkerStatus.Unpublished or SongMarkerStatus.Removed &&
+                    needsVersion
+                        ? version.EffectiveVersion ?? MapVersionHelper.GetVersionNumber(fileName)
+                        : null;
+                bool automapper = apiMap?.automapper == true || localMap?.Automapper == true;
+                bool beatSaberConvert = apiMap?.beat_saber_convert == true || localMap?.BeatSaberConvert == true;
+                string marker = new SongMarker(
+                    status,
+                    mapId,
+                    markerVersion,
+                    automapper,
+                    beatSaberConvert).Format();
+                string? title = IsUsableSongName(apiMap?.title)
+                    ? apiMap!.title!.Trim()
+                    : IsUsableSongName(archiveInfo.BeatmapMetadata?.Name)
+                        ? archiveInfo.BeatmapMetadata!.Name!.Trim()
+                        : GetSongNameFromFileName(fileName);
+                title ??= Path.GetFileNameWithoutExtension(fileName);
+                string songName = marker.Length > 0
+                    ? SongMarker.AppendToTitle(title, marker)
+                    : title;
+                DateTime timestamp = localMap?.Timestamp?.DesiredTimestampUtc ?? File.GetLastWriteTimeUtc(path);
+                long dateCreated = (long)(timestamp - DateTime.UnixEpoch).TotalSeconds;
+                object? bpm = ParseSynthDbNumber(apiMap?.bpm ?? archiveInfo.BeatmapMetadata?.Bpm);
+                object? duration = ParseSynthDbNumber(
+                    apiMap?.duration ?? archiveInfo.BeatmapMetadata?.Duration);
+                if (existingRows > 0)
+                {
+                    updated += conn.Execute(
+                        "UPDATE TracksCache SET song_name = ?, author = ?, beatmapper = ?, bpm = ?, " +
+                        "leaderboard_hash = ?, duration = ?, date_created = ? " +
+                        "WHERE file_name = ? COLLATE NOCASE",
+                        songName,
+                        apiMap?.artist ?? archiveInfo.BeatmapMetadata?.Artist ?? "",
+                        apiMap?.mapper ?? archiveInfo.BeatmapMetadata?.Mapper ?? "",
+                        bpm,
+                        hash,
+                        duration,
+                        dateCreated,
+                        fileName) > 0
+                        ? 1
+                        : 0;
+                }
+                else
+                {
+                    conn.Execute(
+                        "INSERT INTO TracksCache (file_name, song_name, author, beatmapper, bpm, leaderboard_hash, duration, date_created) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        fileName,
+                        songName,
+                        apiMap?.artist ?? archiveInfo.BeatmapMetadata?.Artist ?? "",
+                        apiMap?.mapper ?? archiveInfo.BeatmapMetadata?.Mapper ?? "",
+                        bpm,
+                        hash,
+                        duration,
+                        dateCreated);
+                    inserted++;
+                }
+
+                db.SetSongMarkersForFileName(
+                    fileName,
+                    marker.Length > 0 ? new[] { marker.Trim() } : Array.Empty<string>());
+            }
+
+            return new SynthDbTrackWriteResult(inserted, updated);
+        }
+
+        private readonly record struct SynthDbTrackWriteResult(int Inserted, int Updated);
+
+        private int UpdateSynthDbTrackTimestamps(
+            SQLiteConnection conn,
+            IReadOnlyCollection<string> paths)
+        {
+            int updated = 0;
+            var cmdUpdateByHash = conn.CreateCommand(
+                "UPDATE TracksCache SET date_created = @date_created WHERE leaderboard_hash = @leaderboard_hash " +
+                "AND (date_created IS NULL OR date_created <> @date_created)");
+            var cmdUpdateByFileName = conn.CreateCommand(
+                "UPDATE TracksCache SET date_created = @date_created WHERE file_name = @file_name " +
+                "AND (date_created IS NULL OR date_created <> @date_created)");
+            foreach (string path in paths)
+            {
+                MapMetadata? localMap = db.GetFromPath(path);
+                DateTime? timestamp = localMap?.Timestamp?.DesiredTimestampUtc ??
+                    (File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null);
+                if (!timestamp.HasValue || timestamp.Value <= DateTime.UnixEpoch)
+                {
+                    continue;
+                }
+
+                int unixSeconds = (int)(timestamp.Value - DateTime.UnixEpoch).TotalSeconds;
+                int changed = 0;
+                if (!string.IsNullOrWhiteSpace(localMap?.hash))
+                {
+                    cmdUpdateByHash.Bind("@date_created", unixSeconds);
+                    cmdUpdateByHash.Bind("@leaderboard_hash", localMap!.hash);
+                    changed = cmdUpdateByHash.ExecuteNonQuery();
+                }
+                if (changed == 0)
+                {
+                    cmdUpdateByFileName.Bind("@date_created", unixSeconds);
+                    cmdUpdateByFileName.Bind("@file_name", Path.GetFileName(path));
+                    changed = cmdUpdateByFileName.ExecuteNonQuery();
+                }
+                updated += changed;
+            }
+
+            return updated;
+        }
+
+        private static double? ParseSynthDbNumber(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            if (double.TryParse(
+                    value,
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out double parsed))
+            {
+                return parsed;
+            }
+
+            return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out TimeSpan duration)
+                ? duration.TotalSeconds
+                : null;
         }
 
         private Dictionary<string, string> GetLocalMapFilePathsByName(out bool complete)

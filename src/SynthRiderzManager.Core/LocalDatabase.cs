@@ -55,6 +55,9 @@ namespace SynthRiderzManager.Core
         [JsonIgnore]
         private List<MapVersionEvent> mapVersionEvents = new();
 
+        [JsonIgnore]
+        private List<PendingSynthDbUpdate> pendingSynthDbUpdates = new();
+
         [JsonProperty]
         public int SchemaVersion { get; private set; }
 
@@ -73,6 +76,90 @@ namespace SynthRiderzManager.Core
             lock (_sync)
             {
                 return new List<MapMetadata>(localMapMetadata);
+            }
+        }
+
+        public List<PendingSynthDbUpdate> GetPendingSynthDbUpdatesCopy()
+        {
+            lock (_sync)
+            {
+                return pendingSynthDbUpdates
+                    .Select(update => new PendingSynthDbUpdate
+                    {
+                        FilePath = update.FilePath,
+                        ContentKey = update.ContentKey,
+                        SiteId = update.SiteId,
+                        Hash = update.Hash,
+                        NeedsInsert = update.NeedsInsert,
+                        NeedsMarker = update.NeedsMarker,
+                        NeedsTimestamp = update.NeedsTimestamp,
+                        QueuedAtUtc = update.QueuedAtUtc,
+                    })
+                    .ToList();
+            }
+        }
+
+        public bool QueuePendingSynthDbUpdate(
+            string filePath,
+            int siteId,
+            string? hash,
+            bool needsInsert,
+            bool needsMarker,
+            bool needsTimestamp)
+        {
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                return false;
+            }
+
+            string fullPath = Path.GetFullPath(filePath);
+            lock (_sync)
+            {
+                PendingSynthDbUpdate? existing = pendingSynthDbUpdates.FirstOrDefault(update =>
+                    string.Equals(update.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
+                if (existing == null)
+                {
+                    existing = new PendingSynthDbUpdate
+                    {
+                        FilePath = fullPath,
+                        QueuedAtUtc = DateTime.UtcNow,
+                    };
+                    pendingSynthDbUpdates.Add(existing);
+                }
+
+                existing.ContentKey = siteId > 0
+                    ? DownloadPolicy.FormatContentKey(ContentType.Map, siteId)
+                    : existing.ContentKey;
+                existing.SiteId = siteId > 0 ? siteId : existing.SiteId;
+                existing.Hash = string.IsNullOrWhiteSpace(hash) ? existing.Hash : hash;
+                existing.NeedsInsert |= needsInsert;
+                existing.NeedsMarker |= needsMarker;
+                existing.NeedsTimestamp |= needsTimestamp;
+                MarkDirty();
+                return true;
+            }
+        }
+
+        public int RemovePendingSynthDbUpdates(IEnumerable<string> filePaths)
+        {
+            HashSet<string> paths = filePaths
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(Path.GetFullPath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (paths.Count == 0)
+            {
+                return 0;
+            }
+
+            lock (_sync)
+            {
+                int removed = pendingSynthDbUpdates.RemoveAll(update =>
+                    paths.Contains(update.FilePath));
+                if (removed > 0)
+                {
+                    MarkDirty();
+                }
+                return removed;
             }
         }
 
@@ -764,6 +851,9 @@ namespace SynthRiderzManager.Core
         private readonly SemaphoreSlim _saveGate = new(1, 1);
 
         [JsonIgnore]
+        private bool _localDatabaseBackupCreated;
+
+        [JsonIgnore]
         private DateTime _lastSaveLogUtc = DateTime.MinValue;
 
         [JsonIgnore]
@@ -1363,6 +1453,7 @@ namespace SynthRiderzManager.Core
             contentFiles = snapshot.ContentFiles ?? new List<ContentFileRecord>();
             mapVersions = snapshot.MapVersions ?? new List<MapVersionRecord>();
             mapVersionEvents = snapshot.MapVersionEvents ?? new List<MapVersionEvent>();
+            pendingSynthDbUpdates = snapshot.PendingSynthDbUpdates ?? new List<PendingSynthDbUpdate>();
             ContentRoot = snapshot.ContentRoot;
             int storedVersion = snapshot.SchemaVersion;
             SchemaVersion = StateSchema.Migrate(storedVersion);
@@ -1487,6 +1578,12 @@ namespace SynthRiderzManager.Core
                     bool localDirty = force || _isDirty || !File.Exists(GetDbPath());
                     if (localDirty)
                     {
+                        if (!_localDatabaseBackupCreated)
+                        {
+                            _localDatabaseBackupCreated = true;
+                            DatabaseBackup.CreateIfChanged(GetDbPath(), logger);
+                        }
+
                         long dirtyVersion = _dirtyVersion;
                         reportedMapCount = localMapMetadata.Count;
                         reportedSaveStatus = reportProgress && ReportSaveStatus(reportedMapCount);
@@ -1500,6 +1597,7 @@ namespace SynthRiderzManager.Core
                                 ContentRoot = ContentRoot,
                                 MapVersions = new List<MapVersionRecord>(mapVersions),
                                 MapVersionEvents = new List<MapVersionEvent>(mapVersionEvents),
+                                PendingSynthDbUpdates = new List<PendingSynthDbUpdate>(pendingSynthDbUpdates),
                                 SchemaVersion = SchemaVersion,
                             },
                             logger);

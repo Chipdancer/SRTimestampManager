@@ -50,6 +50,112 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task InsertSynthDbTracksForDownloadedMaps_WritesFinalMarkerAndTimestampOnce()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "Archive Song");
+            CreateDownloadSynthDb();
+            var manager = new CustomFileManager(_logger);
+            var desired = new DateTime(2024, 5, 6, 7, 8, 8, DateTimeKind.Utc);
+            manager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath)
+            {
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = desired,
+                    State = TimestampStates.Applied,
+                },
+            }, _logger);
+
+            SynthDbUpdateResult result = await manager.InsertSynthDbTracksForDownloadedMaps(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "API Song",
+                        artist = "Artist",
+                        mapper = "Mapper",
+                        bpm = "120",
+                        duration = "180",
+                        published = true,
+                    },
+                },
+                new[] { mapPath },
+                suppressDatabaseSave: true);
+
+            Assert.Equal(1, result.Inserted);
+            Assert.True(result.Success);
+            Assert.Equal("API Song Z-42", ReadSongName("42-song.synth"));
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            Assert.Equal("Artist", connection.ExecuteScalar<string>(
+                "SELECT author FROM TracksCache WHERE file_name = ?", "42-song.synth"));
+            Assert.Equal("Mapper", connection.ExecuteScalar<string>(
+                "SELECT beatmapper FROM TracksCache WHERE file_name = ?", "42-song.synth"));
+            Assert.Equal((long)(desired - DateTime.UnixEpoch).TotalSeconds, connection.ExecuteScalar<long>(
+                "SELECT date_created FROM TracksCache WHERE file_name = ?", "42-song.synth"));
+            Assert.True(File.Exists(FileUtils.SynthDBPath + ".srm.bak"));
+        }
+
+        [Fact]
+        public async Task InsertSynthDbTracksForDownloadedMaps_UpdatesExistingScannedRow()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "Song");
+            CreateDownloadSynthDb("42-song.synth", "hash-42", "Song U-42", insert: true);
+            var manager = new CustomFileManager(_logger);
+            manager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath), _logger);
+
+            SynthDbUpdateResult result = await manager.InsertSynthDbTracksForDownloadedMaps(
+                new[]
+                {
+                    new MapItem
+                    {
+                        id = 42,
+                        hash = "hash-42",
+                        filename = "42-song.synth",
+                        title = "API Song",
+                        published = true,
+                    },
+                },
+                new[] { mapPath },
+                suppressDatabaseSave: true);
+
+            Assert.Equal(0, result.Inserted);
+            Assert.Equal(1, result.Updated);
+            Assert.Equal("API Song Z-42", ReadSongName("42-song.synth"));
+            Assert.Equal(1, CountTracks());
+        }
+
+        [Fact]
+        public async Task InsertSynthDbTracksForDownloadedMaps_FlushesOutstandingTimestampOnly()
+        {
+            string mapPath = CreateMap("42-song.synth", 42, "hash-42", "Song");
+            CreateDownloadSynthDb("42-song.synth", "hash-42", "Song U-42", insert: true);
+            var manager = new CustomFileManager(_logger);
+            var desired = new DateTime(2024, 6, 7, 8, 9, 10, DateTimeKind.Utc);
+            manager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath)
+            {
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = desired,
+                    State = TimestampStates.Tracked,
+                },
+            }, _logger);
+
+            SynthDbUpdateResult result = await manager.InsertSynthDbTracksForDownloadedMaps(
+                new[] { new MapItem { id = 42, hash = "hash-42", published = true } },
+                Array.Empty<string>(),
+                new[] { mapPath },
+                suppressDatabaseSave: true);
+
+            Assert.Equal(0, result.Inserted);
+            Assert.Equal("Song U-42", ReadSongName("42-song.synth"));
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            Assert.Equal((long)(desired - DateTime.UnixEpoch).TotalSeconds, connection.ExecuteScalar<long>(
+                "SELECT date_created FROM TracksCache WHERE file_name = ?", "42-song.synth"));
+        }
+
+        [Fact]
         public async Task UpdateSynthDBMapSongNames_AddsAutomapperMarker()
         {
             string mapPath = CreateMap("42-song.synth", 42, "hash-42");
@@ -1136,6 +1242,28 @@ namespace SynthRiderzManager.Tests
             byte[] payload = System.Text.Encoding.UTF8.GetBytes(content);
             zip.Write(payload, 0, payload.Length);
             zip.CloseEntry();
+        }
+
+        private static void CreateDownloadSynthDb(
+            string fileName = "unused.synth",
+            string hash = "unused",
+            string songName = "Unused",
+            bool insert = false)
+        {
+            using var connection = new SQLiteConnection(FileUtils.SynthDBPath);
+            connection.Execute(
+                "CREATE TABLE TracksCache (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, file_name TEXT, song_name TEXT, " +
+                "author TEXT, beatmapper TEXT, bpm NUMERIC, image_file TEXT, " +
+                "leaderboard_hash TEXT, notes_count TEXT, duration NUMERIC, date_created INTEGER)");
+            if (insert)
+            {
+                connection.Execute(
+                    "INSERT INTO TracksCache (file_name, leaderboard_hash, song_name) VALUES (?, ?, ?)",
+                    fileName,
+                    hash,
+                    songName);
+            }
         }
 
         private static void CreateSynthDb(string fileName, string hash, string songName)

@@ -730,6 +730,10 @@ runs from a service or a test harness.
 
 Use `.sqlite`, not `.sqldb`.
 
+`library.sqlite` also holds `synthdb_pending_updates`: SynthDB writes that were deferred
+while Synth Riders was open. A later download or fix retries them, updating rows the game
+may have scanned instead of blindly inserting duplicates.
+
 `library.sqlite` and `api-cache.sqlite` are real SQLite databases with typed tables,
 primary keys, indexes, and a backup. They do not store a JSON state document. Quest should use
 `journal_mode=DELETE` or `TRUNCATE` initially on shared storage; test WAL separately before
