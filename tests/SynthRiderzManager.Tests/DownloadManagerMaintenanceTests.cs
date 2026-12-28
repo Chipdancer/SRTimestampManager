@@ -859,10 +859,9 @@ namespace SynthRiderzManager.Tests
             var availability = await manager.GetMapAvailability(new[] { 42 });
 
             Assert.False(availability[42]);
-            Assert.Contains(
+            Assert.DoesNotContain(
                 _logger.DebugMessages,
-                message => message.Contains("Confirmed missing beatmap ID 42") &&
-                           message.Contains("local=none"));
+                message => message.Contains("Confirmed missing beatmap ID 42"));
             Assert.Contains(
                 _logger.DebugMessages,
                 message => message.Contains("already confirmed missing"));

@@ -733,6 +733,12 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.12
+
+- Cached missing beatmap details are no longer printed on every run. The scan still
+  reports the cached count, but only newly confirmed missing beatmaps show their full
+  API and local metadata.
+
 ## Version 1.25.11
 
 - `Loaded ...` messages consistently use `from`; only the `Loaded API cache` or

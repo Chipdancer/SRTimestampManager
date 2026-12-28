@@ -129,9 +129,9 @@ namespace SynthRiderzManager.Content
 
             void ReportMissingIds()
             {
-                foreach (int missingId in availability
-                             .Where(entry => entry.Value == false)
-                             .Select(entry => entry.Key)
+                foreach (int missingId in idsToCheck
+                             .Where(id => availability.TryGetValue(id, out bool? available) &&
+                                          available == false)
                              .OrderBy(id => id))
                 {
                     logger.DebugLog(DescribeMissingBeatmap(missingId));
@@ -1111,7 +1111,10 @@ namespace SynthRiderzManager.Content
                 {
                     cachedMissingCount++;
                 }
-                logger.DebugLog(DescribeMissingBeatmap(id, installedMaps));
+                if (!alreadyCached)
+                {
+                    logger.DebugLog(DescribeMissingBeatmap(id, installedMaps));
+                }
                 if (!customFileManager.DryRun)
                 {
                     customFileManager.db.SetApiMapAvailability(id, isAvailable: false);
@@ -1228,11 +1231,14 @@ namespace SynthRiderzManager.Content
                     {
                         cachedMissingCount++;
                     }
-                    logger.DebugLog(DescribeMissingBeatmap(
-                        result.Id,
-                        existingMapsById.TryGetValue(result.Id, out var localMaps)
-                            ? localMaps
-                            : null));
+                    if (!alreadyCached)
+                    {
+                        logger.DebugLog(DescribeMissingBeatmap(
+                            result.Id,
+                            existingMapsById.TryGetValue(result.Id, out var localMaps)
+                                ? localMaps
+                                : null));
+                    }
                     if (!customFileManager.DryRun &&
                         result.Id > 0 &&
                         (existingMapsById.ContainsKey(result.Id) ||
