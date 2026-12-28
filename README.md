@@ -733,6 +733,14 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.14
+
+- Fixed a Windows console crash when the progress block finished near the bottom of the
+  console buffer. Cursor moves are now clamped to the current buffer and cannot throw.
+- Removed the duplicate verbose download-start line, leaving one local-time message.
+- The download progress block no longer crashes before its final line when the console
+  scrolls during a small download.
+
 ## Version 1.25.13
 
 - Download progress now finishes as one progress block: published page count, local and

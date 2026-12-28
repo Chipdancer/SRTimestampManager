@@ -528,10 +528,6 @@ public class DownloadAllCommand
             {
                 WriteInfo($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
             }
-            else
-            {
-                logger.DebugLog($"Downloading published beatmaps since {cutoffTimeUtc:O} through the listing APIs");
-            }
             result = await mapRepo.TryDownloadWithFallbacks(cutoffTimeUtc, null, cancellationToken);
         }
 

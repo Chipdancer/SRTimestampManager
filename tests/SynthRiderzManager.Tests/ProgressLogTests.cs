@@ -113,6 +113,18 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressLog_DoesNotCrashWhenTheConsoleScrolls()
+        {
+            var console = new FakeConsole { WindowWidth = 80, BufferHeight = 2 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Page 1/1: 1 published beatmap", 0);
+            logger.ProgressLog("5,514 local beatmaps | 1 new beatmap to download", 1);
+            logger.ProgressLog("Downloading beatmaps: 0/1 | 0.0s", 2);
+            logger.CompleteProgressLog();
+        }
+
+        [Fact]
         public void RowLog_AlternatesDownloadedBeatmapShades()
         {
             var console = new FakeConsole { WindowWidth = 120 };
@@ -207,6 +219,7 @@ namespace SynthRiderzManager.Tests
             public List<string> Rows { get; } = new();
             public bool IsOutputRedirected => true;
             public int WindowWidth => 80;
+            public int BufferHeight => int.MaxValue;
             public int CursorTop => 0;
             public void WriteLine() => Rows.Add(string.Empty);
             public void WriteLine(string message) => Rows.Add(message);
@@ -223,6 +236,7 @@ namespace SynthRiderzManager.Tests
 
             public bool IsOutputRedirected => false;
             public int WindowWidth { get; set; } = 80;
+            public int BufferHeight { get; set; } = 1000;
             public int CursorTop { get; private set; }
             private int CursorLeft { get; set; }
             public bool ConcurrentAccessDetected => Volatile.Read(ref _concurrentAccess) != 0;
@@ -258,6 +272,11 @@ namespace SynthRiderzManager.Tests
 
             public void SetCursorPosition(int left, int top)
             {
+                if (top < 0 || top >= BufferHeight)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(top));
+                }
+
                 Enter();
                 try
                 {

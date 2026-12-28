@@ -71,6 +71,7 @@ namespace SynthRiderzManager.Core
     {
         bool IsOutputRedirected { get; }
         int WindowWidth { get; }
+        int BufferHeight { get; }
         int CursorTop { get; }
         void WriteLine();
         void WriteLine(string message);
@@ -82,6 +83,7 @@ namespace SynthRiderzManager.Core
     {
         public bool IsOutputRedirected => Console.IsOutputRedirected;
         public int WindowWidth => Console.WindowWidth;
+        public int BufferHeight => Console.BufferHeight;
         public int CursorTop => Console.CursorTop;
         public void WriteLine() => Console.WriteLine();
         public void WriteLine(string message) => Console.WriteLine(message);
@@ -269,10 +271,10 @@ namespace SynthRiderzManager.Core
                 int lineWidth = GetProgressLineWidth();
                 string displayMessage = FitProgressLine(message, lineWidth);
                 ConsoleColor color = GetProgressLineColor(message, line);
-                _console.SetCursorPosition(0, _progressStartRow + line);
+                SetCursorPositionSafe(_progressStartRow + line);
                 _console.Write(PadProgressLine(displayMessage, lineWidth), color);
                 _progressLines[line] = displayMessage;
-                _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
+                SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
             }
 #endif
         }
@@ -298,7 +300,7 @@ namespace SynthRiderzManager.Core
 
                 EnsureProgressBlockStarted();
                 int lineWidth = GetProgressLineWidth();
-                _console.SetCursorPosition(0, _progressStartRow + line);
+                SetCursorPositionSafe(_progressStartRow + line);
                 int remaining = lineWidth;
                 foreach (ProgressSegment segment in segments)
                 {
@@ -317,7 +319,7 @@ namespace SynthRiderzManager.Core
                 }
 
                 _progressLines[line] = FitProgressLine(plain, lineWidth);
-                _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
+                SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
             }
 #endif
         }
@@ -344,7 +346,7 @@ namespace SynthRiderzManager.Core
         // Caller holds ConsoleLock so the rows and the cursor move as one operation.
         private void RecordProgressLog(string message, ConsoleColor color)
         {
-            _console.SetCursorPosition(0, _progressStartRow);
+            SetCursorPositionSafe(_progressStartRow);
             int lineWidth = GetProgressLineWidth();
             foreach (string line in WrapProgressMessage(message, lineWidth))
             {
@@ -361,7 +363,7 @@ namespace SynthRiderzManager.Core
                 _console.WriteLine();
             }
             _progressStartRow = Math.Max(0, _console.CursorTop - progressHeight);
-            _console.SetCursorPosition(0, _progressStartRow + progressHeight);
+            SetCursorPositionSafe(_progressStartRow + progressHeight);
         }
 #endif
 
@@ -385,7 +387,7 @@ namespace SynthRiderzManager.Core
 
                 if (_progressStartRow >= 0)
                 {
-                    _console.SetCursorPosition(0, _progressStartRow + GetProgressHeight());
+                    SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
                     _progressStartRow = -1;
                     Array.Clear(_progressLines, 0, _progressLines.Length);
                 }
@@ -580,6 +582,23 @@ namespace SynthRiderzManager.Core
                 text.StartsWith("Removed:", StringComparison.OrdinalIgnoreCase)
                 ? ConsoleOutput.InfoColor
                 : ConsoleOutput.ProgressDetailColor;
+        }
+
+        // Windows can scroll or resize the console between progress writes, leaving the
+        // cached row beyond the buffer. Never let a cursor move crash the command.
+        private void SetCursorPositionSafe(int top)
+        {
+            try
+            {
+                top = Math.Clamp(top, 0, Math.Max(0, _console.BufferHeight - 1));
+                _console.SetCursorPosition(0, top);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+            }
+            catch (System.IO.IOException)
+            {
+            }
         }
 
         private void EnsureProgressBlockStarted()
