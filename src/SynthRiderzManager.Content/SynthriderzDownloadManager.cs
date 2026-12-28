@@ -1067,50 +1067,40 @@ namespace SynthRiderzManager.Content
 
             void ReportWalkStatus(int id, bool includeSummary = false)
             {
-                LogProgress($"Probing beatmap ID {id} of {scanLastId}", 0);
                 if (includeSummary)
                 {
+                    CompleteProgressLog();
                     ReportWalkSummary();
+                    return;
+                }
+
+                LogProgress($"Probing beatmap ID {id} of {scanLastId}", 0);
+            }
+
+            void EmitInfo(string message)
+            {
+                if (logger is IInfoLogHandler info)
+                {
+                    info.InfoLog(message);
+                }
+                else
+                {
+                    logger.DebugLog(message);
                 }
             }
 
             void ReportWalkSummary()
             {
-                LogProgress(
-                    new[]
-                    {
-                        Header("Installed: "),
-                        Value($"{skippedCount} "),
-                        Header("Filtered: "),
-                        Value($"{filteredCount} "),
-                        Header("Published: "),
-                        Value($"{publishedCount} "),
-                        Header("Unpublished: "),
-                        Value($"{unpublishedCount} new / {existingUnpublishedCount} existing "),
-                        Header("Draft: "),
-                        Value($"{draftCount} "),
-                        Header("Other: "),
-                        Value($"{unclassifiedCount}"),
-                    },
-                    1);
-                LogProgress(
-                    new[]
-                    {
-                        Header("Removed: "),
-                        Value($"{newlyRemovedCount} new / {removedCount} existing "),
-                        Header("Missing: "),
-                        Value($"{missingCount} total " +
-                              $"({newlyConfirmedMissingCount} new / {cachedMissingCount} cached) "),
-                        customFileManager.DryRun
-                            ? Header("Planned: ")
-                            : Value(""),
-                        customFileManager.DryRun
-                            ? Value($"{plannedCount} ")
-                            : Value(""),
-                        Header("Errors: "),
-                        Value($"{failedCount}"),
-                    },
-                    2);
+                EmitInfo(
+                    $"Installed: {skippedCount} Filtered: {filteredCount} " +
+                    $"Published: {publishedCount} Unpublished: {unpublishedCount} new / " +
+                    $"{existingUnpublishedCount} existing Draft: {draftCount} Other: {unclassifiedCount}");
+                EmitInfo(
+                    $"Removed: {newlyRemovedCount} new / {removedCount} existing " +
+                    $"Missing: {missingCount} total " +
+                    $"({newlyConfirmedMissingCount} new / {cachedMissingCount} cached) " +
+                    (customFileManager.DryRun ? $"Planned: {plannedCount} " : "") +
+                    $"Errors: {failedCount}");
             }
 
             async Task MarkMissingAsync(int id, IReadOnlyCollection<MapMetadata> installedMaps)
@@ -1285,7 +1275,8 @@ namespace SynthRiderzManager.Content
             Filtered,
             Planned,
             Downloaded,
-            Failed
+            Failed,
+            Cancelled
         }
 
         private sealed record IdDownloadResult(
@@ -1316,6 +1307,10 @@ namespace SynthRiderzManager.Content
                         cancellationToken);
                     if (response == null)
                     {
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            return new IdDownloadResult(IdDownloadStatus.Cancelled);
+                        }
                         logger.ErrorLog($"Failed to request beatmap {id}");
                         return new IdDownloadResult(IdDownloadStatus.Failed);
                     }
@@ -1325,6 +1320,10 @@ namespace SynthRiderzManager.Content
                     }
                     if (!response.IsSuccessStatusCode)
                     {
+                        if (cancellationToken.IsCancellationRequested)
+                        {
+                            return new IdDownloadResult(IdDownloadStatus.Cancelled);
+                        }
                         logger.ErrorLog($"Failed to download beatmap {id}: HTTP {(int)response.StatusCode}");
                         return new IdDownloadResult(IdDownloadStatus.Failed);
                     }
@@ -1376,6 +1375,10 @@ namespace SynthRiderzManager.Content
                     cancellationToken);
                 if (!download.Success)
                 {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        return new IdDownloadResult(IdDownloadStatus.Cancelled);
+                    }
                     if (download.StatusCode == HttpStatusCode.NotFound ||
                         download.StatusCode == HttpStatusCode.Gone)
                     {
@@ -1422,8 +1425,16 @@ namespace SynthRiderzManager.Content
                 _downloadedBeatmapIds.TryAdd(id, 0);
                 return new IdDownloadResult(IdDownloadStatus.Downloaded, fileName, map?.published, isDraft, id);
             }
+            catch (OperationCanceledException)
+            {
+                return new IdDownloadResult(IdDownloadStatus.Cancelled);
+            }
             catch (System.Exception e)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return new IdDownloadResult(IdDownloadStatus.Cancelled);
+                }
                 logger.ErrorLog($"Failed to download beatmap {id}: {e.Message}");
                 return new IdDownloadResult(IdDownloadStatus.Failed);
             }
@@ -3015,7 +3026,8 @@ namespace SynthRiderzManager.Content
                     return DownloadResult.failure;
                 }
 
-                logger.DebugLog($"{mapsFromSite.Count} maps found since given time for given difficulties.");
+                logger.DebugLog(
+                    $"{Pluralize.Count(mapsFromSite.Count, "published beatmap")} found since the given time.");
 
                 var mapsToDownload = customFileManager.FilterOutExistingMaps(mapsFromSite);
                 newMapsFound = mapsToDownload.Count;
@@ -3336,7 +3348,7 @@ namespace SynthRiderzManager.Content
             {
                 if (!Console.IsOutputRedirected)
                 {
-                    LogProgress($"Requesting page {pageIndex}/{numPages}", 0);
+                    LogProgress($"Requesting published beatmaps: page {pageIndex}/{numPages}", 0);
                 }
 
                 MapPage? page = await GetMapPage(pageSize, pageIndex, sinceTime, selectedDifficulties, cancellationToken);
@@ -3347,7 +3359,10 @@ namespace SynthRiderzManager.Content
                     return null;
                 }
 
-                LogProgress($"Page {pageIndex}/{numPages} retrieved with {page.data.Count} elements", 0);
+                LogProgress(
+                    $"Page {pageIndex}/{numPages}: " +
+                    $"{Pluralize.Count(page.data.Count, "published beatmap")}",
+                    0);
                 foreach (MapItem item in page.data)
                 {
                     // For now, don't care about existing files, just overwrite them

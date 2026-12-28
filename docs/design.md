@@ -1991,7 +1991,10 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.10 is the current release. Startup paths use `Content Root:`, `%APPDATA%`,
+Version 1.25.11 is the current release. Startup load messages use `from`, report
+accepts a content root anywhere, shared-hash local files are labelled in reports,
+cancelled downloads do not emit errors, and plain download output uses beatmap
+terminology. Startup paths use `Content Root:`, `%APPDATA%`,
 and `<Content Root>`, and IDs above the latest published beatmap ID are ignored rather
 than counted or cached as missing. The installed beatmap scan summary is compact enough
 to avoid mid-word truncation, and missing beatmap diagnostics include the known API and

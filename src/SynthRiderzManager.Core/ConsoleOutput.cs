@@ -188,8 +188,27 @@ namespace SynthRiderzManager.Core
             return BodyColor;
         }
 
-        public static void WriteLogLine(string message) =>
+        private static readonly string[] HeadingPrefixes =
+        {
+            "Loaded API cache",
+            "Loaded local library database",
+            "Content Root:",
+        };
+
+        public static void WriteLogLine(string message)
+        {
+            foreach (string prefix in HeadingPrefixes)
+            {
+                if (message.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    Write(prefix, GetLogColor(prefix));
+                    WriteLine(message.Substring(prefix.Length), BodyColor);
+                    return;
+                }
+            }
+
             WriteLine(message, GetLogColor(message));
+        }
 
         public static void WriteRowLine(
             string message,

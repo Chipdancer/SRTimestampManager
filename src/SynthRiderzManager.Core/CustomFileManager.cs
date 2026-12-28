@@ -447,7 +447,7 @@ namespace SynthRiderzManager.Core
         /// Returns a new list with all maps in the source list that aren't contained in the user's custom song directory already
         public List<MapItem> FilterOutExistingMaps(List<MapItem> maps)
         {
-            logger.DebugLog($"{db.GetNumberOfMaps()} local maps found");
+            logger.DebugLog($"{NumberFormatter.FormatCount(db.GetNumberOfMaps())} local beatmaps found");
             var localMapsById = db.GetLocalMapsCopy()
                 .Where(map => map.id > 0)
                 .GroupBy(map => map.id)

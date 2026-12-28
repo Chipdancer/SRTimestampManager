@@ -942,6 +942,22 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Srm_ReportLabelsSharedHashFiles()
+        {
+            string primary = CreateSynthMap("342-v1.synth", 342, "hash-shared");
+            CreateSynthMap("342-v2.synth", 342, "hash-shared");
+            var database = new LocalDatabase(new TestLogger());
+            database.TryAddMap(new MapMetadata(342, "hash-shared", primary), new TestLogger());
+            Assert.True(await database.Save(force: true));
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342" }));
+
+            Assert.Contains("shared-hash", capture.Out);
+            Assert.Contains("342-v2.synth", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_MapperReportWarnsWhenTheCacheIsOlderThanAWeek()
         {
             var database = new LocalDatabase(new TestLogger());
@@ -1019,8 +1035,16 @@ namespace SynthRiderzManager.Tests
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342" }));
-            Assert.Contains("map:342", capture.Out);
+            Assert.Contains("beatmap:342", capture.Out);
             Assert.Contains("no cached vote history", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", _contentRoot, "map:342" }));
+            Assert.Contains("beatmap:342", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342", _contentRoot }));
+            Assert.Contains("beatmap:342", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "stage:17" }));

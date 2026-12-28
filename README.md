@@ -733,6 +733,22 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.11
+
+- `Loaded ...` messages consistently use `from`; only the `Loaded API cache` or
+  `Loaded local library database` heading is coloured, not the path.
+- `srm report` accepts the content root anywhere, including before or after the
+  content key, and prints a `beatmap:<id>` heading. Local shared-hash files are
+  listed with the same `shared-hash` term used by the installed scan summary.
+- Ctrl+C no longer prints download error lines for requests cancelled in flight.
+- The walk summary is written after the progress block closes, so `Installed:` and
+  `Removed:` are both retained instead of one overwriting the other.
+- Plain `download` output uses beatmap terminology consistently:
+  `0 published beatmaps found since the given time.`,
+  `5,511 local beatmaps found`, and `Saved local database (5,511 beatmaps)`.
+- The installed scan and report wording uses `beatmap`/`beatmaps` instead of
+  `map`/`maps` where it describes content rather than a content key.
+
 ## Version 1.25.10
 
 - Shortened the installed beatmap scan summary so it fits a normal console width instead

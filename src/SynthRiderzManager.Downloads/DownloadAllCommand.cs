@@ -684,7 +684,7 @@ public class DownloadAllCommand
                 : "";
             logger.DebugLog(result.NewMapsFound == 0
                 ? "No new beatmaps found; nothing downloaded."
-                : $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new maps{failedSummary}");
+                : $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new beatmaps{failedSummary}");
         }
 
         if (result.Success && !dryRun && result.NewMapsFailed == 0)
@@ -716,11 +716,11 @@ public class DownloadAllCommand
             }
             else if (!dryRun && result.NewMapsFound == 0)
             {
-                WriteSuccess("Update complete: no new maps found.");
+                WriteSuccess("Update complete: no new beatmaps found.");
             }
             else if (!dryRun)
             {
-                WriteSuccess($"Update complete: {Pluralize.Count(result.NewMapsDownloaded, "new map")} downloaded.");
+                WriteSuccess($"Update complete: {Pluralize.Count(result.NewMapsDownloaded, "new beatmap")} downloaded.");
                 if (result.NewMapsDownloaded > 0)
                 {
                     WriteInfo("Downloads complete.");

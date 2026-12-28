@@ -48,7 +48,7 @@ namespace SynthRiderzManager.Tests
         public void FitProgressLine_PreservesTheEndOfALongMessage()
         {
             const string message =
-                "Loaded local library database at \"C:\\Program Files\\SynthRiders\\" +
+                "Loaded local library database from \"C:\\Program Files\\SynthRiders\\" +
                 "SynthRiderzManager\\library.sqlite\" (0.0s)";
 
             string fitted = ConsoleLogHandler.FitProgressLine(message, 40);

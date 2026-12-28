@@ -1306,7 +1306,7 @@ namespace SynthRiderzManager.Core
             using OperationReporter? operation = logMessages
                 ? new OperationReporter(
                     logger,
-                    $"Loading local library database at \"{displayPath}\"")
+                    $"Loading local library database from \"{displayPath}\"")
                 : null;
             bool loaded = false;
             await _saveGate.WaitAsync();
@@ -1346,9 +1346,9 @@ namespace SynthRiderzManager.Core
             }
 
             operation?.Complete(loaded
-                ? $"Loaded local library database at \"{displayPath}\""
+                ? $"Loaded local library database from \"{displayPath}\""
                 : databaseExists
-                    ? $"Failed to load local library database at \"{displayPath}\""
+                    ? $"Failed to load local library database from \"{displayPath}\""
                     : $"Local library database not found at \"{displayPath}\"");
             if (!loaded && databaseExists)
             {
@@ -1535,13 +1535,13 @@ namespace SynthRiderzManager.Core
         private bool ReportSaveStatus(int mapCount)
         {
 #if UNITY_2021_3_OR_NEWER
-            logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+            logger.DebugLog($"Saving db {Id} ({mapCount} beatmaps)");
             return false;
 #else
             if (logger is IProgressLogHandler progressLogger)
             {
                 progressLogger.ProgressLog(
-                    $"Saving local database ({NumberFormatter.FormatCount(mapCount)} maps)...",
+                    $"Saving local database ({NumberFormatter.FormatCount(mapCount)} beatmaps)...",
                     0);
                 return true;
             }
@@ -1550,7 +1550,7 @@ namespace SynthRiderzManager.Core
             {
                 return false;
             }
-            logger.DebugLog($"Saving db {Id} ({mapCount} maps)");
+            logger.DebugLog($"Saving db {Id} ({mapCount} beatmaps)");
             _lastSaveLogUtc = DateTime.UtcNow;
             return false;
 #endif
@@ -1569,8 +1569,8 @@ namespace SynthRiderzManager.Core
 
             string elapsed = NumberFormatter.FormatDuration(saveTimer?.Elapsed ?? TimeSpan.Zero);
             string message = success
-                ? $"Saved local database ({NumberFormatter.FormatCount(mapCount)} maps) in {elapsed}s."
-                : $"Failed to save local database ({NumberFormatter.FormatCount(mapCount)} maps) after {elapsed}s.";
+                ? $"Saved local database ({NumberFormatter.FormatCount(mapCount)} beatmaps) in {elapsed}s."
+                : $"Failed to save local database ({NumberFormatter.FormatCount(mapCount)} beatmaps) after {elapsed}s.";
             progressLogger.ProgressLog(message, 0);
             progressLogger.CompleteProgressLog();
         }

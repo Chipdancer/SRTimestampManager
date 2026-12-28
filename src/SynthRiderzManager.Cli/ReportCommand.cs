@@ -39,35 +39,75 @@ internal static class ReportCommand
             return 0;
         }
 
-        if (args.Length != 1)
+        string? contentKeyArg = null;
+        string? synthDir = null;
+        var parseErrors = new CliArgumentErrors();
+        foreach (string arg in args)
         {
-            var errors = new CliArgumentErrors();
-            if (args.Length == 0)
+            if (arg.StartsWith("-", StringComparison.Ordinal))
             {
-                errors.MissingRequiredArgument("<type>:<id>");
+                parseErrors.UnknownOption(arg);
             }
-            foreach (string arg in args)
+            else if (DownloadPolicy.TryParseContentKey(arg, out _, out _))
             {
-                if (arg.StartsWith("-", StringComparison.Ordinal))
+                if (contentKeyArg == null)
                 {
-                    errors.UnknownOption(arg);
+                    contentKeyArg = arg;
                 }
-                else if (args.Length > 1)
+                else
                 {
-                    errors.Unexpected(arg);
+                    parseErrors.Unexpected(arg);
                 }
             }
+            else if (ContentRootResolver.LooksLikeDirectory(arg))
+            {
+                if (synthDir == null)
+                {
+                    synthDir = arg;
+                }
+                else
+                {
+                    parseErrors.Unexpected(arg);
+                }
+            }
+            else if (contentKeyArg == null)
+            {
+                contentKeyArg = arg;
+            }
+            else
+            {
+                parseErrors.Unexpected(arg);
+            }
+        }
+
+        if (contentKeyArg == null)
+        {
+            parseErrors.MissingRequiredArgument("<type>:<id>");
+        }
+        if (parseErrors.HasErrors)
+        {
             ConsoleOutput.WriteErrorLine("Invalid arguments.");
-            errors.WriteToStderr();
+            parseErrors.WriteToStderr();
             PrintHelp();
             return 2;
         }
 
-        if (!DownloadPolicy.TryParseContentKey(args[0], out ContentType type, out int id))
+        if (!DownloadPolicy.TryParseContentKey(contentKeyArg!, out ContentType type, out int id))
         {
             ConsoleOutput.WriteErrorLine(
-                $"Invalid value '{args[0]}' for content key; expected <type>:<id>.");
+                $"Invalid value '{contentKeyArg}' for content key; expected <type>:<id>.");
             return 2;
+        }
+
+        if (synthDir != null)
+        {
+            string resolvedSynthDir = ContentRootResolver.Resolve(synthDir);
+            if (!Directory.Exists(resolvedSynthDir))
+            {
+                ConsoleOutput.WriteErrorLine($"Directory '{synthDir}' doesn't exist.");
+                return 2;
+            }
+            FileUtils.OverrideSynthCustomContentDir = resolvedSynthDir;
         }
 
         var logger = new ConsoleLogHandler
@@ -78,7 +118,8 @@ internal static class ReportCommand
         await database.LoadExisting();
 
         string contentKey = DownloadPolicy.FormatContentKey(type, id);
-        ConsoleOutput.WriteLogLine(contentKey);
+        ConsoleOutput.WriteLogLine(
+            type == ContentType.Map ? $"beatmap:{id}" : contentKey);
         ContentTombstone? tombstone = database.GetContentTombstone(type, id);
         if (tombstone != null)
         {
@@ -992,6 +1033,67 @@ internal static class ReportCommand
             ? $"{ContentApiSource.DefaultBaseUrl}/api/beatmappers/{snapshot.MapperId}"
             : $"{MapperAccountUrl(snapshot)}/beatmaps";
 
+    private static void WriteLocalMapRow(
+        string filePath,
+        string status,
+        bool sharedHash,
+        RowColorAlternator rowColors)
+    {
+        string role = sharedHash ? "shared-hash" : "primary";
+        ConsoleOutput.WriteRowLine(
+            $"    {status,-9} {role,-11}  {PathDisplay.Relative(filePath)}",
+            rowColors);
+    }
+
+    private static IEnumerable<MapMetadata> FindSharedHashFiles(
+        int id,
+        IReadOnlyCollection<MapMetadata> maps,
+        HashSet<string> knownPaths)
+    {
+        string root = FileUtils.CustomSongsPath;
+        if (!Directory.Exists(root))
+        {
+            yield break;
+        }
+
+        var hashes = maps
+            .Select(map => map.hash)
+            .Where(hash => !string.IsNullOrWhiteSpace(hash))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (hashes.Count == 0)
+        {
+            yield break;
+        }
+
+        foreach (string filePath in Directory.EnumerateFiles(root, "*.synth", SearchOption.AllDirectories))
+        {
+            string fullPath = Path.GetFullPath(filePath);
+            if (knownPaths.Contains(fullPath))
+            {
+                continue;
+            }
+
+            SynthriderzMetadata? metadata;
+            try
+            {
+                metadata = SynthArchiveReader.Read(fullPath).SynthriderzMetadata;
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+            if (metadata != null &&
+                !string.IsNullOrWhiteSpace(metadata.Hash) &&
+                hashes.Contains(metadata.Hash))
+            {
+                yield return new MapMetadata(
+                    metadata.Id,
+                    metadata.Hash ?? string.Empty,
+                    fullPath);
+            }
+        }
+    }
+
     private static void WriteLocalFiles(
         LocalDatabase database,
         ContentType type,
@@ -1009,13 +1111,25 @@ internal static class ReportCommand
             }
 
             var rowColors = new RowColorAlternator();
+            var primaryHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var knownPaths = new HashSet<string>(
+                maps.Select(map => Path.GetFullPath(map.FilePath)),
+                StringComparer.OrdinalIgnoreCase);
             for (int index = 0; index < maps.Count; index++)
             {
-                string status = File.Exists(maps[index].FilePath) ? "installed" : "missing";
-                string primary = index == 0 ? "primary" : "       ";
-                ConsoleOutput.WriteRowLine(
-                    $"    {status,-9} {primary}  {PathDisplay.Relative(maps[index].FilePath)}",
+                string hash = maps[index].hash ?? string.Empty;
+                bool sharedHash = index > 0 && primaryHashes.Contains(hash);
+                primaryHashes.Add(hash);
+                WriteLocalMapRow(
+                    maps[index].FilePath,
+                    File.Exists(maps[index].FilePath) ? "installed" : "missing",
+                    sharedHash,
                     rowColors);
+            }
+
+            foreach (MapMetadata sharedMap in FindSharedHashFiles(id, maps, knownPaths))
+            {
+                WriteLocalMapRow(sharedMap.FilePath, "installed", sharedHash: true, rowColors);
             }
             return;
         }
@@ -1050,7 +1164,7 @@ internal static class ReportCommand
             "srm report - inspect cached site history and local content.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm report <type>:<id> [--synth-password <value>|--synth-password-file <path>]");
+        ConsoleOutput.WriteHelpLine("  srm report <type>:<id> [directory] [--synth-password <value>|--synth-password-file <path>]");
         ConsoleOutput.WriteHelpLine("  srm report --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
