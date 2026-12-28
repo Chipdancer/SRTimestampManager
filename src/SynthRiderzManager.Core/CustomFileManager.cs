@@ -24,6 +24,7 @@ namespace SynthRiderzManager.Core
         // Metadata is a small JSON object; reject zip entries that would expand into an
         // unbounded allocation before any parsing happens.
         private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
+        private readonly RowColorAlternator _rowColors = new();
 
         private sealed class SynthDbMetadataTrackRow
         {
@@ -444,10 +445,21 @@ namespace SynthRiderzManager.Core
             return Array.Empty<string>();
         }
 
+        private void LogRow(string message)
+        {
+            if (logger is IRowLogHandler rowLogger)
+            {
+                rowLogger.RowLog(message, _rowColors, ConsoleOutput.GetLogColor(message));
+            }
+            else
+            {
+                logger.DebugLog(message);
+            }
+        }
+
         /// Returns a new list with all maps in the source list that aren't contained in the user's custom song directory already
         public List<MapItem> FilterOutExistingMaps(List<MapItem> maps)
         {
-            logger.DebugLog($"{NumberFormatter.FormatCount(db.GetNumberOfMaps())} local beatmaps found");
             var localMapsById = db.GetLocalMapsCopy()
                 .Where(map => map.id > 0)
                 .GroupBy(map => map.id)
@@ -484,7 +496,6 @@ namespace SynthRiderzManager.Core
                         ? null
                         : Path.GetFullPath(Path.Combine(FileUtils.CustomSongsPath, expectedFileName));
                     bool expectedFileExists = expectedFilePath != null && File.Exists(expectedFilePath);
-                    var expectedPathMap = expectedFilePath == null ? null : db.GetFromPath(expectedFilePath);
                     string reasons = string.Join(
                         "; ",
                         new[]
@@ -501,13 +512,30 @@ namespace SynthRiderzManager.Core
                         : string.Join(", ", existingMaps.Select(existingMap =>
                             $"'{Path.GetFileName(existingMap.FilePath)}' hash='{existingMap.hash}'"));
 
-                    logger.DebugLog(
-                        $"Download candidate ID {mapItem.id} '{mapItem.title}': {reasons}. " +
-                        $"API filename='{mapItem.filename}', API hash='{mapItem.hash}'. " +
-                        $"Installed versions for ID: {installedVersions}. " +
-                        $"Matching API hash file: {(matchingHashMap == null ? "none" : Path.GetFileName(matchingHashMap.FilePath))}. " +
-                        $"API-named file exists on disk: {expectedFileExists}. " +
-                        $"Local DB record at API path: {(expectedPathMap == null ? "none" : $"ID {expectedPathMap.id}, hash='{expectedPathMap.hash}'")}");
+                    var details = new List<string> { $"Queued beatmap: ID {mapItem.id}" };
+                    if (!string.IsNullOrWhiteSpace(mapItem.title))
+                    {
+                        details.Add($"Title: {mapItem.title}");
+                    }
+                    if (!string.IsNullOrWhiteSpace(mapItem.artist))
+                    {
+                        details.Add($"Artist: {mapItem.artist}");
+                    }
+                    if (!string.IsNullOrWhiteSpace(mapItem.mapper))
+                    {
+                        details.Add($"Mapper: {mapItem.mapper}");
+                    }
+                    details.Add($"File: {Path.GetFileName(mapItem.filename ?? "")}");
+                    details.Add(reasons);
+                    if (!string.Equals(installedVersions, "none", StringComparison.Ordinal))
+                    {
+                        details.Add($"Installed: {installedVersions}");
+                    }
+                    if (expectedFileExists)
+                    {
+                        details.Add("API-named file exists on disk");
+                    }
+                    LogRow(string.Join(" | ", details));
                     mapsToDownload.Add(mapItem);
                 }
             }
@@ -705,8 +733,8 @@ namespace SynthRiderzManager.Core
             // Remove all db entries that are no longer on the local file system.
             db.RemoveMissingHashes(localHashes);
 
-            // Save to db for next run
-            if (!await db.Save(true))
+            // Save to db for next run only when the scan changed something.
+            if (!await db.Save())
             {
                 logger.ErrorLog("Failed to save db");
                 // ignore for now; we still loaded everything fine
@@ -1029,7 +1057,7 @@ namespace SynthRiderzManager.Core
                     : null;
             }
             var progressLogger = logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
+            bool useLiveProgress = progressLogger != null;
             var progressTimer = Stopwatch.StartNew();
             List<string> mapPaths = GetAllCustomMapPaths().ToList();
             int total = mapPaths.Count;
@@ -1273,7 +1301,8 @@ namespace SynthRiderzManager.Core
             int numFromArchives = 0;
             bool timestampStateChanged = false;
             var progressLogger = logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
+            bool useLiveProgress = progressLogger != null;
+            var timestampTimer = Stopwatch.StartNew();
 
             void ReportStatus()
             {
@@ -1588,25 +1617,29 @@ namespace SynthRiderzManager.Core
                     updateSucceeded = false;
                     logger.ErrorLog($"Failed to update SynthDB timestamps: {e.Message}");
                 }
-                finally
-                {
-                    if (useLiveProgress && progressLogger != null)
-                    {
-                        progressLogger.CompleteProgressLog();
-                    }
-                }
             }
 
             if ((staleMapsRemoved > 0 || timestampStateChanged) &&
-                !await db.Save())
+                !await db.Save(reportProgress: false))
             {
                 logger.ErrorLog("Failed to save local database after timestamp cache or missing-map updates");
             }
 
-            logger.DebugLog(
+            timestampTimer.Stop();
+            string timestampSummary =
                 $"{(updateSucceeded ? "Finished" : "Stopped")} updating SynthDB timestamps: " +
                 $"{numProcessed} updated, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
-                $"missing {missingCount}");
+                $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)";
+            if (useLiveProgress && progressLogger != null)
+            {
+                progressLogger.ProgressLog(timestampSummary, 0);
+                progressLogger.ProgressLog("", 1);
+                progressLogger.CompleteProgressLog();
+            }
+            else
+            {
+                logger.DebugLog(timestampSummary);
+            }
         }
 
         private sealed class SynthDbContentTimestampRow
@@ -2403,7 +2436,7 @@ namespace SynthRiderzManager.Core
             var unknownSongNames = new List<(string FileName, string? CurrentSongName)>();
             bool markerProgressStarted = false;
             var markerProgressLogger = logger as IProgressLogHandler;
-            bool useLiveMarkerProgress = markerProgressLogger != null && !Console.IsOutputRedirected;
+            bool useLiveMarkerProgress = markerProgressLogger != null;
             var markerProgressTimer = Stopwatch.StartNew();
 
             void ReportMarkerProgress(bool force = false)
@@ -2835,7 +2868,6 @@ namespace SynthRiderzManager.Core
                         cancellationToken.ThrowIfCancellationRequested();
                     });
 
-                    logger.DebugLog($"Updated SynthDB song markers for {Pluralize.Count(numUpdated, "map")}");
                     if (reportUnknownSongNames && unknownSongNames.Count > 0)
                     {
                         logger.DebugLog(
@@ -2852,16 +2884,17 @@ namespace SynthRiderzManager.Core
                         logger.DebugLog(
                             $"Deleted {Pluralize.Count(numDeleted, "SynthDB track")} whose files are no longer present.");
                     }
+                    string markerSummary =
+                        $"SynthDB song-marker update complete: {processedTracks}/{totalTracks} tracks | " +
+                        $"Updated {numUpdated} | Deleted {numDeleted}";
                     if (useLiveMarkerProgress && markerProgressLogger != null)
                     {
-                        markerProgressLogger.ProgressLog(
-                            $"SynthDB song-marker update complete: {processedTracks}/{totalTracks} tracks | Updated {numUpdated}",
-                            0);
+                        markerProgressLogger.ProgressLog(markerSummary, 0);
                         markerProgressLogger.ProgressLog("", 1);
                     }
                     else
                     {
-                        ReportMarkerProgress(force: true);
+                        logger.DebugLog(markerSummary);
                     }
                 }
                 catch (OperationCanceledException)

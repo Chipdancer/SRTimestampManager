@@ -22,6 +22,7 @@ namespace SynthRiderzManager.Core
                 FileUtils.TempPath,
                 $"{prefix}-{Guid.NewGuid():N}");
             Directory.CreateDirectory(Path);
+            _logger?.DebugLog($"Using temporary download directory at {Path}");
         }
 
         public void Dispose()

@@ -179,8 +179,8 @@ internal static class OverrideCommand
                 await database.Save();
             }
             ConsoleOutput.WriteLogLine(removed
-                ? $"Cleared override for {DownloadPolicy.FormatContentKey(type, id)}."
-                : $"No override exists for {DownloadPolicy.FormatContentKey(type, id)}.");
+                ? $"Cleared override for {DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
+                : $"No override exists for {DownloadPolicy.FormatContentKeyForDisplay(type, id)}.");
             return 0;
         }
 
@@ -196,7 +196,7 @@ internal static class OverrideCommand
         });
         await database.Save();
         ConsoleOutput.WriteLogLine(
-            $"Saved override for {DownloadPolicy.FormatContentKey(type, id)}" +
+            $"Saved override for {DownloadPolicy.FormatContentKeyForDisplay(type, id)}" +
             (title == null ? "" : $" title '{title.Trim()}'") +
             (artist == null ? "" : $" artist '{artist.Trim()}'") +
             (mapper == null ? "" : $" mapper '{mapper.Trim()}'") +
@@ -244,7 +244,7 @@ internal static class OverrideCommand
         foreach (SynthDbMetadataReview review in reviews)
         {
             ConsoleOutput.WriteLogLine(
-                $"{DownloadPolicy.FormatContentKey(review.ContentType, review.ContentId)} " +
+                $"{DownloadPolicy.FormatContentKeyForDisplay(review.ContentType, review.ContentId)} " +
                 $"{review.FileName}");
             var changeRows = new RowColorAlternator();
             foreach (SynthDbMetadataChange change in review.Changes)

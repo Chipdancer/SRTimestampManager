@@ -1472,7 +1472,7 @@ namespace SynthRiderzManager.Core
 
         /// Saves db state to file
         /// Returns true if successful, false if not
-        public async Task<bool> Save(bool force = false)
+        public async Task<bool> Save(bool force = false, bool reportProgress = true)
         {
             await _saveGate.WaitAsync();
             bool reportedSaveStatus = false;
@@ -1489,7 +1489,7 @@ namespace SynthRiderzManager.Core
                     {
                         long dirtyVersion = _dirtyVersion;
                         reportedMapCount = localMapMetadata.Count;
-                        reportedSaveStatus = ReportSaveStatus(reportedMapCount);
+                        reportedSaveStatus = reportProgress && ReportSaveStatus(reportedMapCount);
                         saveTimer = Stopwatch.StartNew();
                         writeSucceeded = SqliteDatabaseStore.WriteLibrary(
                             GetDbPath(),

@@ -634,7 +634,7 @@ public class DownloadAllCommand
         {
             if (!dryRun)
             {
-                await customFileManager.db.Save(true);
+                await customFileManager.db.Save();
             }
             var installer = new CdnRepositoryInstaller(
                 new CdnCatalog(),
@@ -695,7 +695,7 @@ public class DownloadAllCommand
 
         if (result.Success && dryRun)
         {
-            string message = $"Dry run complete: {Pluralize.Count(result.NewMapsFound, "map")} would be downloaded.";
+            string message = $"Dry run complete: {Pluralize.Count(result.NewMapsFound, "beatmap")} would be downloaded.";
             if (verbose)
             {
                 logger.DebugLog(message);
@@ -711,7 +711,7 @@ public class DownloadAllCommand
             if (!result.Success)
             {
                 WriteError(
-                    $"Run did not complete successfully: {Pluralize.Count(result.NewMapsDownloaded, "new map")} downloaded, " +
+                    $"Run did not complete successfully: {Pluralize.Count(result.NewMapsDownloaded, "new beatmap")} downloaded, " +
                     $"{result.NewMapsFailed} failed. Review the errors above.");
             }
             else if (!dryRun && result.NewMapsFound == 0)
@@ -839,7 +839,7 @@ public class DownloadAllCommand
         ConsoleOutput.WriteHelpSection("Policy");
         WriteHelpLine("--allow-uploader <id> [--types <list>]");
         WriteHelpLine("  Allow one blocked uploader for this run, optionally for selected content types.");
-        WriteHelpLine("--allow-content <map|stage|avatar|playlist>:<id>");
+        WriteHelpLine("--allow-content <beatmap|stage|avatar|playlist>:<id>");
         WriteHelpLine("  Allow one blocked content item for this run.");
         WriteHelpLine("--override-policy --reason \"text\"");
         WriteHelpLine("  Bypass policy for this run and record why.");

@@ -118,8 +118,7 @@ internal static class ReportCommand
         await database.LoadExisting();
 
         string contentKey = DownloadPolicy.FormatContentKey(type, id);
-        ConsoleOutput.WriteLogLine(
-            type == ContentType.Map ? $"beatmap:{id}" : contentKey);
+        ConsoleOutput.WriteLogLine(DownloadPolicy.FormatContentKeyForDisplay(type, id));
         ContentTombstone? tombstone = database.GetContentTombstone(type, id);
         if (tombstone != null)
         {
@@ -370,6 +369,7 @@ internal static class ReportCommand
         bool verbose = false;
         bool onlySpecified = false;
         string? synthDir = null;
+        var selectedTypes = new HashSet<ContentType>(Enum.GetValues<ContentType>());
         var errors = new CliArgumentErrors();
         var selectedCategories = new HashSet<AvailabilityCategory>(
             Enum.GetValues<AvailabilityCategory>());
@@ -384,6 +384,26 @@ internal static class ReportCommand
             if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
             {
                 verbose = true;
+                continue;
+            }
+            if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+            {
+                string? typeValue = arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase)
+                    ? arg["--type=".Length..]
+                    : index + 1 < args.Length ? args[++index] : null;
+                if (typeValue == null)
+                {
+                    errors.MissingValue("--type", "beatmap, stage, avatar, playlist, or all");
+                }
+                else if (!TryParseContentTypes(typeValue, out HashSet<ContentType> types))
+                {
+                    errors.InvalidValue(typeValue, "--type", "beatmap, stage, avatar, playlist, or all");
+                }
+                else
+                {
+                    selectedTypes = types;
+                }
                 continue;
             }
             if (TryReadCategoryOption(arg, args, ref index, "--only", out string? onlyValue) ||
@@ -455,7 +475,7 @@ internal static class ReportCommand
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
 
-        if (refresh)
+        if (refresh && selectedTypes.Contains(ContentType.Map))
         {
             var customFileManager = new CustomFileManager(logger);
             var downloadManager = new SynthriderzDownloadManager(logger, customFileManager);
@@ -504,47 +524,154 @@ internal static class ReportCommand
             Console.WriteLine();
         }
 
-        MapAvailabilityReport report;
-        try
+        if (selectedTypes.Contains(ContentType.Map))
         {
-            report = MapAvailabilityReport.Scan(FileUtils.CustomSongsPath, database);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            ConsoleOutput.WriteErrorLine(
-                $"Custom songs directory not found: {FileUtils.CustomSongsPath}");
-            return 1;
+            MapAvailabilityReport report;
+            try
+            {
+                report = MapAvailabilityReport.Scan(FileUtils.CustomSongsPath, database);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                ConsoleOutput.WriteErrorLine(
+                    $"Custom songs directory not found: {FileUtils.CustomSongsPath}");
+                return 1;
+            }
+
+            ConsoleOutput.WriteLogLine($"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
+            Console.WriteLine();
+            if (selectedCategories.Count == 0)
+            {
+                ConsoleOutput.WriteLogLine("No availability categories selected.");
+                return 0;
+            }
+
+            ConsoleOutput.WriteLogLine($"Content Root: {FileUtils.SynthCustomContentDir}");
+            string songsFolder = Path.TrimEndingDirectorySeparator(FileUtils.CustomSongsPath);
+            string songsFolderLabel = Path.GetFileName(songsFolder) + Path.DirectorySeparatorChar;
+            Console.WriteLine();
+            foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
+            {
+                if (!selectedCategories.Contains(definition.Category))
+                {
+                    continue;
+                }
+
+                List<MapAvailabilityEntry> entries = definition.Select(report)
+                    .OrderBy(entry => entry.SiteId.HasValue ? 0 : 1)
+                    .ThenBy(entry => entry.SiteId ?? int.MaxValue)
+                    .ThenBy(entry => entry.FileName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                ConsoleOutput.WriteLogLine($"{definition.Heading}: {NumberFormatter.FormatCount(entries.Count)} ({songsFolderLabel})");
+                WriteAvailabilityEntries(entries, songsFolder);
+                Console.WriteLine();
+            }
         }
 
-        ConsoleOutput.WriteLogLine($"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
-        Console.WriteLine();
-        if (selectedCategories.Count == 0)
+        foreach (ContentType type in selectedTypes.Where(type => type != ContentType.Map))
         {
-            ConsoleOutput.WriteLogLine("No availability categories selected.");
-            return 0;
+            WriteContentTypeSummary(type, database);
         }
+        return 0;
+    }
 
-        ConsoleOutput.WriteLogLine($"Content Root: {FileUtils.SynthCustomContentDir}");
-        string songsFolder = Path.TrimEndingDirectorySeparator(FileUtils.CustomSongsPath);
-        string songsFolderLabel = Path.GetFileName(songsFolder) + Path.DirectorySeparatorChar;
-        Console.WriteLine();
-        foreach (AvailabilityCategoryDefinition definition in AvailabilityCategories)
+    private static bool TryParseContentTypes(string value, out HashSet<ContentType> types)
+    {
+        types = new HashSet<ContentType>();
+        foreach (string token in value.Split(
+            new[] { ',', ';' },
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            if (!selectedCategories.Contains(definition.Category))
+            if (token.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                types.UnionWith(Enum.GetValues<ContentType>());
+                continue;
+            }
+            if (!DownloadPolicy.TryParseContentType(token, out ContentType type))
+            {
+                return false;
+            }
+            types.Add(type);
+        }
+        return types.Count > 0;
+    }
+
+    private static void WriteContentTypeSummary(ContentType type, LocalDatabase database)
+    {
+        string folder = type switch
+        {
+            ContentType.Stage => FileUtils.CustomStagesPath,
+            ContentType.Avatar => FileUtils.CustomAvatarsPath,
+            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
+            _ => FileUtils.CustomSongsPath,
+        };
+        List<ContentFileRecord> files = database.GetAllContentFilesCopy()
+            .Where(file => file.ContentType == type)
+            .OrderBy(file => file.ContentId)
+            .ThenBy(file => file.FilePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        Dictionary<int, ContentMetadataSnapshot> metadata = database.GetContentMetadataCopy()
+            .Where(snapshot => snapshot.ContentType == type)
+            .GroupBy(snapshot => snapshot.SiteId)
+            .ToDictionary(group => group.Key, group => group.First());
+
+        int published = 0;
+        int unpublished = 0;
+        int drafts = 0;
+        int removed = 0;
+        int unknown = 0;
+        var itemIds = new HashSet<int>();
+        foreach (ContentFileRecord file in files)
+        {
+            if (!itemIds.Add(file.ContentId))
             {
                 continue;
             }
-
-            List<MapAvailabilityEntry> entries = definition.Select(report)
-                .OrderBy(entry => entry.SiteId.HasValue ? 0 : 1)
-                .ThenBy(entry => entry.SiteId ?? int.MaxValue)
-                .ThenBy(entry => entry.FileName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            ConsoleOutput.WriteLogLine($"{definition.Heading}: {NumberFormatter.FormatCount(entries.Count)} ({songsFolderLabel})");
-            WriteAvailabilityEntries(entries, songsFolder);
-            Console.WriteLine();
+            if (database.IsContentRemoved(type, file.ContentId))
+            {
+                removed++;
+            }
+            else if (!metadata.TryGetValue(file.ContentId, out ContentMetadataSnapshot? snapshot))
+            {
+                unknown++;
+            }
+            else if (snapshot.IsDraft)
+            {
+                drafts++;
+            }
+            else if (snapshot.Published)
+            {
+                published++;
+            }
+            else
+            {
+                unpublished++;
+            }
         }
-        return 0;
+
+        string typeName = DownloadPolicy.FormatContentTypeName(type);
+        string folderLabel = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) +
+            Path.DirectorySeparatorChar;
+        ConsoleOutput.WriteLogLine(
+            $"{char.ToUpperInvariant(typeName[0])}{typeName[1..]}: " +
+            $"{Pluralize.Count(itemIds.Count, "item")}, {Pluralize.Count(files.Count, "file")} ({folderLabel})");
+        ConsoleOutput.WriteLogLine(
+            $"  published: {published} | unpublished: {unpublished} | drafts: {drafts} | " +
+            $"removed: {removed} | unknown: {unknown}");
+        var rowColors = new RowColorAlternator();
+        foreach (ContentFileRecord file in files)
+        {
+            string state = database.IsContentRemoved(type, file.ContentId)
+                ? "removed"
+                : metadata.TryGetValue(file.ContentId, out ContentMetadataSnapshot? snapshot)
+                    ? snapshot.IsDraft ? "draft" : snapshot.Published ? "published" : "unpublished"
+                    : "unknown";
+            ConsoleOutput.WriteRowLine(
+                $"  {DownloadPolicy.FormatContentKeyForDisplay(type, file.ContentId)} " +
+                $"{state,-11} {Path.GetFileName(file.FilePath)}",
+                rowColors);
+        }
+        Console.WriteLine();
     }
 
     private static bool TryReadCategoryOption(
@@ -1176,13 +1303,13 @@ internal static class ReportCommand
         ConsoleOutput.WriteHelpSection("Subcommands");
         ConsoleOutput.WriteHelpLine("  srm report <type>:<id>");
         ConsoleOutput.WriteHelpLine("  srm report mapper [username|user-id] [--refresh]");
-        ConsoleOutput.WriteHelpLine("  srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm report summary [--type <types>] [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Availability categories for `srm report summary --only/--exclude`:");
         WriteAvailabilityCategoryHelp();
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
-        ConsoleOutput.WriteHelpLine("  srm report map:342");
+        ConsoleOutput.WriteHelpLine("  srm report beatmap:342");
         ConsoleOutput.WriteHelpLine("  srm report stage:17");
         ConsoleOutput.WriteHelpLine("  srm report mapper --refresh");
         ConsoleOutput.WriteHelpLine("  srm report summary --only removed,unpublished");
@@ -1208,9 +1335,14 @@ internal static class ReportCommand
     {
         ConsoleOutput.WriteHelpSection("Usage");
         ConsoleOutput.WriteHelpLine(
-            "  srm report summary [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
+            "  srm report summary [--type <types>] [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
         Console.WriteLine();
-        ConsoleOutput.WriteHelpLine("Scans the current CustomSongs folder and reports availability categories separately.");
+        ConsoleOutput.WriteHelpLine(
+            "Scans installed content for the selected types. Beatmaps report availability categories;");
+        ConsoleOutput.WriteHelpLine(
+            "stages, avatars, and playlists report published, draft, removed, and unknown counts.");
+        ConsoleOutput.WriteHelpLine(
+            "--type accepts beatmap, stage, avatar, playlist, or all (comma-separated; default all).");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Availability categories for --only/--exclude:");
         WriteAvailabilityCategoryHelp();

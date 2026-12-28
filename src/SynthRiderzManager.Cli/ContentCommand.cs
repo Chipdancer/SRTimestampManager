@@ -430,11 +430,11 @@ internal static class ContentCommand
         int contentId = 0;
         if (contentKey == null)
         {
-            errors.MissingRequiredArgument("<map|stage|avatar|playlist>:<id>");
+            errors.MissingRequiredArgument("<beatmap|stage|avatar|playlist>:<id>");
         }
         else if (!DownloadPolicy.TryParseContentKey(contentKey, out contentType, out contentId))
         {
-            errors.InvalidValue(contentKey, "content key", "<map|stage|avatar|playlist>:<id>");
+            errors.InvalidValue(contentKey, "content key", "<beatmap|stage|avatar|playlist>:<id>");
         }
 
         if (errors.HasErrors)
@@ -507,7 +507,7 @@ internal static class ContentCommand
     private static void PrintRecheckHelp()
     {
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm content recheck <map|stage|avatar|playlist>:<id> [directory] [--verbose]");
+        ConsoleOutput.WriteHelpLine("  srm content recheck <beatmap|stage|avatar|playlist>:<id> [directory] [--verbose]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Clears a confirmed-removed tombstone and checks the item again.");
         ConsoleOutput.WriteHelpLine("Maps are probed immediately; other content types are checked by the next download.");

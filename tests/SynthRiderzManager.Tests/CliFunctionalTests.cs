@@ -669,7 +669,7 @@ namespace SynthRiderzManager.Tests
             {
                 "policy", "block", "content", "map:342", "--reason", "broken",
             }));
-            Assert.Contains("Blocked map:342", capture.Out);
+            Assert.Contains("Blocked beatmap:342", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "policy", "unblock", "uploader", "7" }));
@@ -677,7 +677,7 @@ namespace SynthRiderzManager.Tests
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "policy", "unblock", "content", "map:342" }));
-            Assert.Contains("Unblocked map:342", capture.Out);
+            Assert.Contains("Unblocked beatmap:342", capture.Out);
         }
 
         [Fact]
@@ -711,7 +711,7 @@ namespace SynthRiderzManager.Tests
                 _contentRoot, "policy", "block", "content", "map:42",
                 "--reason", "library block",
             }));
-            Assert.Contains("Blocked map:42.", capture.Out);
+            Assert.Contains("Blocked beatmap:42.", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "policy", "show" }));
@@ -1037,6 +1037,10 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "map:342" }));
             Assert.Contains("beatmap:342", capture.Out);
             Assert.Contains("no cached vote history", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "report", "beatmap:342" }));
+            Assert.Contains("beatmap:342", capture.Out);
 
             capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", _contentRoot, "map:342" }));
@@ -1752,11 +1756,28 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("Scanned 14 current beatmaps.", capture.Out);
 
             capture.Clear();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--type", "stage" }));
+            Assert.Contains("Stage: 0 items", capture.Out);
+            Assert.DoesNotContain("Scanned 14 current beatmaps.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(
+                0,
+                await Program.RunAsync(
+                    new[] { "report", "summary", "--type", "beatmap" }));
+            Assert.Contains("Scanned 14 current beatmaps.", capture.Out);
+            Assert.DoesNotContain("Stage: 0 items", capture.Out);
+
+            capture.Clear();
             Assert.Equal(0, await Program.RunAsync(new[] { "report", "summary", "--help" }));
             Assert.Contains("srm report summary", capture.Out);
             Assert.Contains("--verbose", capture.Out);
             Assert.Contains("--only", capture.Out);
             Assert.Contains("--exclude", capture.Out);
+            Assert.Contains("--type", capture.Out);
             Assert.Contains("removed-drafts", capture.Out);
             Assert.Contains("never-on-site", capture.Out);
         }

@@ -733,6 +733,22 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.25.13
+
+- Download progress now finishes as one progress block: published page count, local and
+  new beatmap counts, then a live downloaded/total tracker with elapsed time. The final
+  line reports downloaded, failed, and total elapsed time without repeating completion
+  messages or printing a waiting line.
+- Candidate analysis and queueing are one alternating `Queued beatmap` row per beatmap.
+  Temporary download directories are logged once by the shared scope for every download
+  mode.
+- SynthDB timestamp and song-marker updates finish through the progress handler with a
+  single summary line. Database saving is included in the timestamp update timing.
+- `srm report summary` covers every content type and accepts
+  `--type beatmap|stage|avatar|playlist|all`. `beatmap` is accepted in content keys and
+  used consistently in user-facing output and help.
+- Installed scans and download flows save the library only when something changed.
+
 ## Version 1.25.12
 
 - Cached missing beatmap details are no longer printed on every run. The scan still

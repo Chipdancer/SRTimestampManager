@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -769,23 +770,23 @@ namespace SynthRiderzManager.Content
                 var mapsToDownload = customFileManager.FilterOutExistingMaps(
                     maps.Where(map => map.published).ToList());
                 int newMapsFound = mapsToDownload.Count;
-                logger.DebugLog(
-                    $"{Pluralize.Count(newMapsFound, "new beatmap")} found in ID range {firstId}-{lastId}");
+                if (newMapsFound == 0)
+                {
+                    logger.DebugLog(
+                        $"No new beatmaps found in ID range {firstId}-{lastId}");
+                    return new DownloadResult(true, 0);
+                }
 
+                var downloadTimer = Stopwatch.StartNew();
                 int completedDownloads = 0;
                 int successfulDownloads = 0;
                 int failedDownloads = 0;
                 void ReportDownloadProgress()
                 {
-                    if (newMapsFound == 0)
-                    {
-                        return;
-                    }
-
                     LogProgress(
-                        $"Downloading beatmaps: {completedDownloads}/{newMapsFound}",
+                        $"Downloading beatmaps: {completedDownloads}/{newMapsFound} | " +
+                        $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
                         0);
-                    LogProgress($"Failed downloads: {failedDownloads}", 1);
                 }
 
                 async Task CompleteOldestDownload()
@@ -808,7 +809,6 @@ namespace SynthRiderzManager.Content
                 ReportDownloadProgress();
                 foreach (MapItem map in mapsToDownload)
                 {
-                    LogRow(FormatBeatmap(map, "Queued"));
                     downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
 
@@ -832,18 +832,14 @@ namespace SynthRiderzManager.Content
                     await CompleteOldestDownload();
                 }
 
-                await customFileManager.db.Save(true);
-                if (newMapsFound > 0)
-                {
-                    LogProgress(
-                        $"Beatmap downloads complete: {successfulDownloads} downloaded, {failedDownloads} failed",
-                        0);
-                    if (!Console.IsOutputRedirected)
-                    {
-                        LogProgress("", 1);
-                    }
-                }
+                downloadTimer.Stop();
+                LogProgress(
+                    $"Downloaded {Pluralize.Count(successfulDownloads, "beatmap")} | " +
+                    $"Failed {failedDownloads} | " +
+                    $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
+                    0);
                 CompleteProgressLog();
+                await customFileManager.db.Save();
                 return new DownloadResult(
                     failedDownloads == 0,
                     newMapsFound,
@@ -1048,7 +1044,7 @@ namespace SynthRiderzManager.Content
             if (!customFileManager.DryRun)
             {
                 RefreshLocalDatabaseHashes();
-                if (!await customFileManager.db.Save(true))
+                if (!await customFileManager.db.Save())
                 {
                     logger.ErrorLog("Failed to save database after walking beatmap IDs");
                     failedCount++;
@@ -2998,7 +2994,8 @@ namespace SynthRiderzManager.Content
         /// <returns>True if successfully downloaded (or attempted but none to download). False on failure (i.e. Z is down)</returns>
         public async Task<DownloadResult> DownloadSongsSinceTime(DateTimeOffset sinceTime, List<string>? selectedDifficulties, CancellationToken cancellationToken)
         {
-            logger.DebugLog($"Getting maps after time {sinceTime.ToLocalTime()}...");
+            logger.DebugLog(
+                $"Downloading published beatmaps since {sinceTime.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
 
             if (customFileManager.DryRun)
             {
@@ -3018,7 +3015,6 @@ namespace SynthRiderzManager.Content
 
             using var tempScope = new TempDirectoryScope("Download", logger);
             var tempDir = tempScope.Path;
-            logger.DebugLog($"Using temporary download directory at {tempDir}");
 
             int newMapsFound = 0;
             int successfulDownloads = 0;
@@ -3026,35 +3022,38 @@ namespace SynthRiderzManager.Content
             var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
             try
             {
-                List<MapItem>? mapsFromSite = await GetMapsSinceTimeForDifficulties(sinceTime, selectedDifficulties, cancellationToken);
+                List<MapItem>? mapsFromSite = await GetMapsSinceTimeForDifficulties(
+                    sinceTime,
+                    selectedDifficulties,
+                    cancellationToken,
+                    finalizeProgress: false);
                 if (mapsFromSite == null || cancellationToken.IsCancellationRequested)
                 {
+                    CompleteProgressLog();
                     return DownloadResult.failure;
                 }
 
-                logger.DebugLog(
-                    $"{Pluralize.Count(mapsFromSite.Count, "published beatmap")} found since the given time.");
-
                 var mapsToDownload = customFileManager.FilterOutExistingMaps(mapsFromSite);
                 newMapsFound = mapsToDownload.Count;
-                logger.DebugLog(
-                    $"{Pluralize.Count(newMapsFound, "new beatmap")} to download...");
+                LogProgress(
+                    $"{NumberFormatter.FormatCount(customFileManager.db.GetNumberOfMaps())} local beatmaps | " +
+                    $"{Pluralize.Count(newMapsFound, "new beatmap")} to download",
+                    1);
+                if (newMapsFound == 0)
+                {
+                    CompleteProgressLog();
+                    return new DownloadResult(true, 0);
+                }
 
+                var downloadTimer = Stopwatch.StartNew();
                 int completedDownloads = 0;
 
                 void ReportDownloadProgress()
                 {
-                    if (newMapsFound == 0)
-                    {
-                        return;
-                    }
-
                     LogProgress(
-                        $"Downloading beatmaps: {completedDownloads}/{newMapsFound}",
-                        0);
-                    LogProgress(
-                        $"Downloaded {successfulDownloads} | Failed {failedDownloads}",
-                        1);
+                        $"Downloading beatmaps: {completedDownloads}/{newMapsFound} | " +
+                        $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
+                        2);
                 }
 
                 async Task CompleteOldestDownload()
@@ -3078,8 +3077,6 @@ namespace SynthRiderzManager.Content
                 ReportDownloadProgress();
                 foreach (MapItem map in mapsToDownload)
                 {
-                    LogRow(FormatBeatmap(map, "Queued"));
-
                     downloadTasks.Enqueue((map, DownloadMap(map, tempDir, cancellationToken)));
                     count++;
 
@@ -3103,28 +3100,22 @@ namespace SynthRiderzManager.Content
                     }
                 }
 
-                // Wait for last downloads
                 while (downloadTasks.Count > 0)
                 {
                     await CompleteOldestDownload();
                 }
 
-                logger.DebugLog("Waiting for last downloads... Done waiting.");
-                if (!await customFileManager.db.Save(true))
+                downloadTimer.Stop();
+                LogProgress(
+                    $"Downloaded {Pluralize.Count(successfulDownloads, "beatmap")} | " +
+                    $"Failed {failedDownloads} | " +
+                    $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
+                    2);
+                CompleteProgressLog();
+                if (!await customFileManager.db.Save())
                 {
                     logger.ErrorLog("Failed to save database after downloads.");
                 }
-                if (newMapsFound > 0)
-                {
-                    LogProgress(
-                        $"Beatmap downloads complete: {successfulDownloads} downloaded, {failedDownloads} failed",
-                        0);
-                    if (!Console.IsOutputRedirected)
-                    {
-                        LogProgress("", 1);
-                    }
-                }
-                CompleteProgressLog();
             }
             catch (System.Exception e)
             {
@@ -3342,7 +3333,11 @@ namespace SynthRiderzManager.Content
         /// <param name="selectedDifficulties"></param>
         /// <param name="cancellationToken"></param>
         /// <returns></returns>
-        public async Task<List<MapItem>?> GetMapsSinceTimeForDifficulties(DateTimeOffset sinceTime, List<string>? selectedDifficulties, CancellationToken cancellationToken = default)
+        public async Task<List<MapItem>?> GetMapsSinceTimeForDifficulties(
+            DateTimeOffset sinceTime,
+            List<string>? selectedDifficulties,
+            CancellationToken cancellationToken = default,
+            bool finalizeProgress = true)
         {
             var maps = new List<MapItem>();
 
@@ -3365,15 +3360,15 @@ namespace SynthRiderzManager.Content
                     return null;
                 }
 
-                LogProgress(
-                    $"Page {pageIndex}/{numPages}: " +
-                    $"{Pluralize.Count(page.data.Count, "published beatmap")}",
-                    0);
                 foreach (MapItem item in page.data)
                 {
                     // For now, don't care about existing files, just overwrite them
                     maps.Add(item);
                 }
+                LogProgress(
+                    $"Page {pageIndex}/{numPages}: " +
+                    $"{Pluralize.Count(maps.Count, "published beatmap")}",
+                    0);
 
                 // Set total page count from responses
                 numPages = page.pagecount;
@@ -3382,7 +3377,10 @@ namespace SynthRiderzManager.Content
             }
             while (pageIndex <= numPages && !cancellationToken.IsCancellationRequested);
 
-            CompleteProgressLog();
+            if (finalizeProgress)
+            {
+                CompleteProgressLog();
+            }
             return maps;
         }
 

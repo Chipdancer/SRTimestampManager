@@ -231,7 +231,7 @@ internal static class PolicyCommand
         {
             string reason = string.IsNullOrWhiteSpace(entry.Reason) ? "" : $"; reason: {entry.Reason}";
             ConsoleOutput.WriteLogLine(
-                $"  {DownloadPolicy.FormatContentKey(entry.ContentType, entry.ContentId)}{reason}");
+                $"  {DownloadPolicy.FormatContentKeyForDisplay(entry.ContentType, entry.ContentId)}{reason}");
         }
     }
 
@@ -330,7 +330,7 @@ internal static class PolicyCommand
         {
             if (!DownloadPolicy.TryParseContentKey(args[2], out ContentType type, out int id))
             {
-                return Invalid("Content block needs <map|stage|avatar|playlist>:<id>.");
+                return Invalid("Content block needs <beatmap|stage|avatar|playlist>:<id>.");
             }
             changed = block
                 ? store.BlockContent(type, id, reason)
@@ -340,7 +340,7 @@ internal static class PolicyCommand
                 return 1;
             }
             ConsoleOutput.WriteLogLine(changed
-                ? $"{(block ? "Blocked" : "Unblocked")} {DownloadPolicy.FormatContentKey(type, id)}."
+                ? $"{(block ? "Blocked" : "Unblocked")} {DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
                 : "No policy change.");
             return 0;
         }
@@ -642,7 +642,7 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpSection("Examples");
         ConsoleOutput.WriteHelpLine("  srm policy show [directory]");
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
-        ConsoleOutput.WriteHelpLine("  srm policy block content map:342 --reason \"removed\"");
+        ConsoleOutput.WriteHelpLine("  srm policy block content beatmap:342 --reason \"removed\"");
         ConsoleOutput.WriteHelpLine("  srm policy set --min-upvotes 10 --require-star-mapper true");
         ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");
         ConsoleOutput.WriteHelpLine("  srm policy set --stage-platform quest --stage-template current");

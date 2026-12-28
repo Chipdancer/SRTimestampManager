@@ -213,7 +213,7 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  srm fix \"C:\\Program Files (x86)\\Steam\\steamapps\\common\\SynthRiders\\SynthRidersUC\"");
         ConsoleOutput.WriteHelpLine("  srm policy block uploader 123 --types maps --reason \"broken\"");
         ConsoleOutput.WriteHelpLine("  srm policy set --skip-converts true --skip-automapper true");
-        ConsoleOutput.WriteHelpLine("  srm report map:342");
+        ConsoleOutput.WriteHelpLine("  srm report beatmap:342");
         ConsoleOutput.WriteHelpLine("  srm report summary");
         ConsoleOutput.WriteHelpLine("  srm help download");
         ConsoleOutput.WriteHelpLine("  srm help report");

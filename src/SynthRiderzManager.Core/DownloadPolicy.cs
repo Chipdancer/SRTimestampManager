@@ -330,8 +330,16 @@ namespace SynthRiderzManager.Core
             return new PolicyDecision(reasons.Count == 0, false, overridden, reasons);
         }
 
+        /// <summary>Stable key used for persistence and lookups.</summary>
         public static string FormatContentKey(ContentType type, int id) =>
             $"{type.ToString().ToLowerInvariant()}:{id}";
+
+        public static string FormatContentTypeName(ContentType type) =>
+            type == ContentType.Map ? "beatmap" : type.ToString().ToLowerInvariant();
+
+        /// <summary>User-facing key; beatmaps use the same term as the API and help.</summary>
+        public static string FormatContentKeyForDisplay(ContentType type, int id) =>
+            $"{FormatContentTypeName(type)}:{id}";
 
         public static bool TryParseContentKey(
             string? value,
@@ -365,7 +373,7 @@ namespace SynthRiderzManager.Core
             }
 
             string normalized = value.Trim().TrimEnd('s').ToLowerInvariant();
-            if (normalized == "map")
+            if (normalized is "map" or "beatmap")
             {
                 type = ContentType.Map;
                 return true;
@@ -481,7 +489,7 @@ namespace SynthRiderzManager.Core
                         out ContentType type,
                         out int id))
                 {
-                    error = "--allow-content needs <map|stage|avatar|playlist>:<id>.";
+                    error = "--allow-content needs <beatmap|stage|avatar|playlist>:<id>.";
                     return true;
                 }
                 options.AllowedContentKeys.Add(DownloadPolicy.FormatContentKey(type, id));
@@ -495,7 +503,7 @@ namespace SynthRiderzManager.Core
                         out ContentType type,
                         out int id))
                 {
-                    error = "--allow-content needs <map|stage|avatar|playlist>:<id>.";
+                    error = "--allow-content needs <beatmap|stage|avatar|playlist>:<id>.";
                     return true;
                 }
                 options.AllowedContentKeys.Add(DownloadPolicy.FormatContentKey(type, id));
