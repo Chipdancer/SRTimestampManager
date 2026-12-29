@@ -624,11 +624,14 @@ public class DownloadAllCommand
         bool deferSynthDbTimestampWrites = !scanAll && !refreshTimestamps;
         int queuedSynthDbUpdates = 0;
         var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates();
-        string[] pendingInsertMapPaths = pendingSynthDbUpdates
+        List<PendingSynthDbUpdate> pendingMapUpdates = pendingSynthDbUpdates
+            .Where(update => update.ContentType == ContentType.Map)
+            .ToList();
+        string[] pendingInsertMapPaths = pendingMapUpdates
             .Where(update => update.NeedsInsert || update.NeedsMarker)
             .Select(update => update.FilePath)
             .ToArray();
-        string[] pendingTimestampMapPaths = pendingSynthDbUpdates
+        string[] pendingTimestampMapPaths = pendingMapUpdates
             .Where(update => update.NeedsTimestamp)
             .Select(update => update.FilePath)
             .ToArray();
@@ -681,7 +684,7 @@ public class DownloadAllCommand
             if (synthDbResult.Success)
             {
                 customFileManager.RemovePendingSynthDbUpdates(
-                    pendingSynthDbUpdates.Select(update => update.FilePath));
+                    pendingMapUpdates.Select(update => update.FilePath));
             }
             else
             {
@@ -708,6 +711,16 @@ public class DownloadAllCommand
             {
                 PostStatus("Queued SynthDB updates until Synth Riders closes.");
             }
+        }
+
+        if (!dryRun && canWriteSynthDb)
+        {
+            await customFileManager.ApplyPendingSynthDbUpdates(
+                apiMaps,
+                cancellationToken: cancellationToken,
+                suppressDatabaseSave: true,
+                reportProgress: false,
+                status: PostStatus);
         }
 
         if (allVersions && cdnEndId.HasValue && result.Success)

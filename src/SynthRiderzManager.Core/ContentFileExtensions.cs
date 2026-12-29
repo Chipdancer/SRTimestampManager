@@ -11,22 +11,11 @@ namespace SynthRiderzManager.Core
     /// </summary>
     public static class ContentFileExtensions
     {
-        private static readonly IReadOnlyDictionary<ContentType, string[]> Allowed =
-            new Dictionary<ContentType, string[]>
-            {
-                [ContentType.Stage] = new[] { ".stage", ".stagequest", ".spinstage", ".spinstagequest", ".stagedroid" },
-                [ContentType.Avatar] = new[] { ".vrm", ".avatar", ".avtr" },
-                [ContentType.Playlist] = new[] { ".playlist" },
-            };
-
         public static IReadOnlyList<string> For(ContentType type) =>
-            Allowed.TryGetValue(type, out string[]? extensions)
-                ? extensions
-                : Array.Empty<string>();
+            ContentTypeCatalog.Get(type).FileExtensions;
 
         public static bool IsAllowed(ContentType type, string fileName) =>
-            Allowed.TryGetValue(type, out string[]? extensions) &&
-            extensions.Any(extension =>
+            ContentTypeCatalog.Get(type).FileExtensions.Any(extension =>
                 fileName.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
 
         public static bool IsAllowedPath(ContentType type, string filePath) =>

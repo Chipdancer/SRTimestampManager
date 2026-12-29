@@ -17,8 +17,9 @@ namespace SynthRiderzManager.Core
         /// 6: cached MD5, length, and file modification time for content files.
         /// 7: immutable resolved timestamps and local API metadata overrides.
         /// 8: pending SynthDB writes deferred while the game was open.
+        /// 9: pending SynthDB writes carry the content type, not just map files.
         /// </summary>
-        public const int CurrentVersion = 8;
+        public const int CurrentVersion = 9;
 
         public static int Migrate(int storedVersion) =>
             storedVersion < CurrentVersion ? CurrentVersion : storedVersion;

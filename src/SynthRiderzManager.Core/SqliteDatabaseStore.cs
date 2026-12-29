@@ -540,6 +540,7 @@ namespace SynthRiderzManager.Core
                 "needs_marker INTEGER NOT NULL DEFAULT 0, " +
                 "needs_timestamp INTEGER NOT NULL DEFAULT 0, " +
                 "queued_at_utc TEXT NOT NULL)");
+            EnsureColumn(connection, "synthdb_pending_updates", "content_type", "TEXT NOT NULL DEFAULT 'Map'");
         }
 
         private static void EnsureApiCacheSchema(SQLiteConnection connection)
@@ -1141,6 +1142,7 @@ namespace SynthRiderzManager.Core
             PendingSynthDbUpdate update) => new()
             {
                 FilePath = update.FilePath,
+                ContentType = update.ContentType.ToString(),
                 ContentKey = update.ContentKey,
                 SiteId = update.SiteId,
                 Hash = update.Hash,
@@ -1154,6 +1156,9 @@ namespace SynthRiderzManager.Core
             PendingSynthDbUpdateRow row) => new()
             {
                 FilePath = row.FilePath,
+                ContentType = Enum.TryParse(row.ContentType, ignoreCase: true, out ContentType contentType)
+                    ? contentType
+                    : ContentType.Map,
                 ContentKey = row.ContentKey,
                 SiteId = row.SiteId,
                 Hash = row.Hash,
@@ -1634,6 +1639,8 @@ namespace SynthRiderzManager.Core
         {
             [PrimaryKey, Column("file_path")]
             public string FilePath { get; set; } = "";
+            [Column("content_type")]
+            public string ContentType { get; set; } = "Map";
             [Column("content_key")]
             public string ContentKey { get; set; } = "";
             [Column("site_id")]

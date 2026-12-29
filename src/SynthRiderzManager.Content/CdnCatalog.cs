@@ -28,21 +28,11 @@ namespace SynthRiderzManager.Content
         private static readonly XNamespace S3Namespace = "http://s3.amazonaws.com/doc/2006-03-01/";
 
         private static readonly IReadOnlyDictionary<ContentType, CdnContentSpec> ContentSpecs =
-            new Dictionary<ContentType, CdnContentSpec>
-            {
-                [ContentType.Map] = new(
-                    "beatmaps",
-                    new[] { ".synth" }),
-                [ContentType.Stage] = new(
-                    "models/stages",
-                    new[] { ".stage", ".stagequest", ".spinstage", ".spinstagequest", ".stagedroid" }),
-                [ContentType.Avatar] = new(
-                    "models/avatars",
-                    new[] { ".vrm", ".avatar", ".avtr" }),
-                [ContentType.Playlist] = new(
-                    "playlists",
-                    new[] { ".playlist" }),
-            };
+            ContentTypeCatalog.All.ToDictionary(
+                descriptor => descriptor.Type,
+                descriptor => new CdnContentSpec(
+                    descriptor.CdnPrefix,
+                    descriptor.FileExtensions.ToArray()));
 
         public CdnCatalog(string? baseUrl = null, string? localMirrorRoot = null)
         {
@@ -352,9 +342,7 @@ namespace SynthRiderzManager.Content
         }
 
         private static bool IsAllowedLocalFile(ContentType contentType, string fileName) =>
-            contentType == ContentType.Map
-                ? fileName.EndsWith(".synth", StringComparison.OrdinalIgnoreCase)
-                : ContentFileExtensions.IsAllowed(contentType, fileName);
+            ContentFileExtensions.IsAllowed(contentType, fileName);
 
         private static CdnContentSpec GetSpec(ContentType contentType) =>
             ContentSpecs.TryGetValue(contentType, out CdnContentSpec? spec)

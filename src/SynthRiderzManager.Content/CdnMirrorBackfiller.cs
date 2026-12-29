@@ -99,14 +99,7 @@ namespace SynthRiderzManager.Content
                     "The library and mirror directories must be different.");
             }
 
-            foreach (string contentDirectory in new[]
-                     {
-                         Path.Combine(libraryRoot, "CustomSongs"),
-                         Path.Combine(libraryRoot, "CustomStages"),
-                         Path.Combine(libraryRoot, "CustomAvatars"),
-                         Path.Combine(libraryRoot, "Avatars"),
-                         Path.Combine(libraryRoot, "CustomPlaylists"),
-                     })
+            foreach (string contentDirectory in ContentTypeCatalog.GetLibraryDirectoryCandidates(libraryRoot))
             {
                 if (Directory.Exists(contentDirectory) &&
                     FileUtils.IsPathInside(contentDirectory, mirrorRoot))
@@ -418,14 +411,7 @@ namespace SynthRiderzManager.Content
             ContentType contentType,
             string libraryRoot)
         {
-            string directory = contentType switch
-            {
-                ContentType.Map => Path.Combine(libraryRoot, "CustomSongs"),
-                ContentType.Stage => FileUtils.CustomStagesPath,
-                ContentType.Avatar => FileUtils.CustomAvatarsPath,
-                ContentType.Playlist => FileUtils.CustomPlaylistsPath,
-                _ => throw new ArgumentOutOfRangeException(nameof(contentType), contentType, null),
-            };
+            string directory = ContentTypeCatalog.GetLibraryDirectory(contentType, libraryRoot);
             if (!Directory.Exists(directory))
             {
                 yield break;
@@ -553,26 +539,20 @@ namespace SynthRiderzManager.Content
             bool onlyLocalFileForId)
         {
             string localName = Path.GetFileName(sourcePath);
-            string? metadataName = contentType switch
-            {
-                ContentType.Map => FirstNonEmpty(
-                    metadata?.CdnFileName,
-                    metadata?.Filename),
-                ContentType.Stage => FirstNonEmpty(
-                    metadata?.CdnFileName,
-                    metadata?.Filename),
-                _ => metadata == null
+            ContentTypeDescriptor descriptor = ContentTypeCatalog.Get(contentType);
+            string? metadataName = descriptor.UsesArchiveLayout || descriptor.UsesStageLayout
+                ? FirstNonEmpty(metadata?.CdnFileName, metadata?.Filename)
+                : metadata == null
                     ? null
                     : ContentFileNameBuilder.Build(
                         contentType,
                         metadata,
                         metadata.FilenameOriginal ??
                             metadata.Filename ??
-                            localName),
-            };
+                            localName);
 
             string chosen = localName;
-            if (contentType == ContentType.Map)
+            if (descriptor.UsesArchiveLayout)
             {
                 if (!LooksLikeMapName(localName, contentId) &&
                     !string.IsNullOrWhiteSpace(metadataName))
@@ -580,7 +560,7 @@ namespace SynthRiderzManager.Content
                     chosen = metadataName!;
                 }
             }
-            else if (contentType == ContentType.Stage)
+            else if (descriptor.UsesStageLayout)
             {
                 if (metadata != null &&
                     (onlyLocalFileForId || ContainsWhitespace(localName)))
@@ -607,7 +587,7 @@ namespace SynthRiderzManager.Content
             int contentId,
             string fallbackName)
         {
-            if (contentType == ContentType.Map)
+            if (ContentTypeCatalog.Get(contentType).UsesArchiveLayout)
             {
                 return SanitizeMapFileName(fileName) ??
                        SanitizeMapFileName(fallbackName);

@@ -317,6 +317,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("timestamp_json", mapColumns);
             Assert.Contains("timestamp_json", ReadColumnNames(verification, "content_files"));
             Assert.Contains("synthdb_pending_updates", ReadNames(verification, "table"));
+            Assert.Contains("content_type", ReadColumnNames(verification, "synthdb_pending_updates"));
             Assert.Equal(1, verification.ExecuteScalar<int>("SELECT COUNT(*) FROM maps WHERE site_id = 77"));
             Assert.True(File.Exists(_libraryPath + ".bak"));
         }
@@ -347,13 +348,40 @@ namespace SynthRiderzManager.Tests
             Assert.True(await reloaded.LoadExisting(loadApiCache: false));
             PendingSynthDbUpdate pending = Assert.Single(reloaded.GetPendingSynthDbUpdatesCopy());
             Assert.Equal(Path.GetFullPath(mapPath), pending.FilePath);
+            Assert.Equal(ContentType.Map, pending.ContentType);
             Assert.Equal("map:77", pending.ContentKey);
             Assert.True(pending.NeedsInsert);
             Assert.True(pending.NeedsMarker);
             Assert.True(pending.NeedsTimestamp);
 
-            Assert.Equal(1, reloaded.RemovePendingSynthDbUpdates(new[] { mapPath }));
-            Assert.Empty(reloaded.GetPendingSynthDbUpdatesCopy());
+            string stagePath = Path.Combine(_contentRoot, "CustomStages", "5-stage.stage");
+            reloaded.RecordContentFile(new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+            });
+            Assert.True(reloaded.QueuePendingSynthDbUpdate(
+                stagePath,
+                5,
+                hash: null,
+                needsInsert: false,
+                needsMarker: false,
+                needsTimestamp: true,
+                contentType: ContentType.Stage));
+            Assert.True(await reloaded.Save(force: true), string.Join("; ", _logger.ErrorMessages));
+
+            var stageReload = new LocalDatabase(_logger, _libraryPath, _cachePath);
+            Assert.True(await stageReload.LoadExisting(loadApiCache: false));
+            PendingSynthDbUpdate stagePending = Assert.Single(
+                stageReload.GetPendingSynthDbUpdatesCopy(),
+                update => update.ContentType == ContentType.Stage);
+            Assert.Equal("stage:5", stagePending.ContentKey);
+            Assert.True(stagePending.NeedsTimestamp);
+
+            Assert.Equal(2, stageReload.RemovePendingSynthDbUpdates(new[] { mapPath, stagePath }));
+            Assert.Empty(stageReload.GetPendingSynthDbUpdatesCopy());
         }
 
         private static HashSet<string> ReadNames(SQLiteConnection connection, string type) =>

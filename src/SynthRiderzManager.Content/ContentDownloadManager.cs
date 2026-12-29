@@ -71,30 +71,16 @@ namespace SynthRiderzManager.Content
             StagePlatformSelection legacyStagePlatforms = StagePlatformSelection.None,
             StageTemplateSelection? stageTemplates = null)
         {
-            if (type == ContentType.Map)
+            if (ContentTypeCatalog.Get(type).UsesArchiveLayout)
             {
                 throw new ArgumentException("Maps use the map download path", nameof(type));
             }
 
-            List<ContentItem>? items = type switch
-            {
-                ContentType.Stage => (await _contentApiSource.GetItemsAsync<StageItem>(
-                    type,
-                    _logger,
-                    cancellationToken,
-                    timeoutSec))?.Cast<ContentItem>().ToList(),
-                ContentType.Avatar => (await _contentApiSource.GetItemsAsync<AvatarItem>(
-                    type,
-                    _logger,
-                    cancellationToken,
-                    timeoutSec))?.Cast<ContentItem>().ToList(),
-                ContentType.Playlist => (await _contentApiSource.GetItemsAsync<PlaylistItem>(
-                    type,
-                    _logger,
-                    cancellationToken,
-                    timeoutSec))?.Cast<ContentItem>().ToList(),
-                _ => null,
-            };
+            List<ContentItem>? items = await _contentApiSource.GetContentItemsAsync(
+                type,
+                _logger,
+                cancellationToken,
+                timeoutSec);
             if (items == null)
             {
                 return new ContentDownloadResult(false, 0, 0, 1, 0, 0, 0);
@@ -355,7 +341,7 @@ namespace SynthRiderzManager.Content
             StagePlatformSelection legacyStagePlatforms,
             StageTemplateSelection? stageTemplates)
         {
-            if (type != ContentType.Stage || item is not StageItem stage)
+            if (!ContentTypeCatalog.Get(type).UsesStageLayout || item is not StageItem stage)
             {
                 Uri? itemUri = GetDownloadUri(type, item);
                 return itemUri == null
@@ -653,7 +639,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 bool apiLegacy = target.Item is StageItem stageItem && stageItem.legacy;
-                if (type == ContentType.Stage &&
+                if (ContentTypeCatalog.Get(type).UsesStageLayout &&
                     !StageVariantPolicy.IsAllowed(
                         targetDirectory,
                         fileName,
@@ -840,7 +826,7 @@ namespace SynthRiderzManager.Content
             if (extension.Length > 0 &&
                 !ContentFileExtensions.IsAllowed(type, "file" + extension))
             {
-                if (type == ContentType.Stage)
+                if (ContentTypeCatalog.Get(type).UsesStageLayout)
                 {
                     return null;
                 }
@@ -866,7 +852,7 @@ namespace SynthRiderzManager.Content
             ContentItem item,
             string fileName)
         {
-            if (type != ContentType.Stage)
+            if (!ContentTypeCatalog.Get(type).UsesStageLayout)
             {
                 return;
             }
@@ -908,7 +894,7 @@ namespace SynthRiderzManager.Content
             update.DownloadOrigin ??= "api";
             update.FirstDownloadSha256 ??= sha256;
             update.FirstDownloadedAtUtc ??= DateTime.UtcNow;
-            if (type == ContentType.Stage)
+            if (ContentTypeCatalog.Get(type).UsesStageLayout)
             {
                 StageFileParts parts = StageFileIdentity.Parse(fileName, item.version);
                 update.StageVersion = parts.Version;
@@ -1008,7 +994,7 @@ namespace SynthRiderzManager.Content
                 .Where(file => File.Exists(file.FilePath) &&
                     FileUtils.IsPathInside(targetDirectory, file.FilePath))
                 .Where(file => StagePlatformMatches(file.FilePath, item, stagePlatform))
-                .Where(file => type != ContentType.Stage ||
+                .Where(file => !ContentTypeCatalog.Get(type).UsesStageLayout ||
                     StageVariantPolicy.IsAllowed(targetDirectory, file.FilePath, apiLegacy))
                 .OrderByDescending(file => file.IsPrimary)
                 .ThenBy(file => file.FirstSeenAtUtc)
@@ -1023,10 +1009,10 @@ namespace SynthRiderzManager.Content
                 File.Exists(primary.FilePath) &&
                 FileUtils.IsPathInside(targetDirectory, primary.FilePath) &&
                 StagePlatformMatches(primary.FilePath, item, stagePlatform) &&
-                (type != ContentType.Stage ||
+                (!ContentTypeCatalog.Get(type).UsesStageLayout ||
                     StageVariantPolicy.IsAllowed(targetDirectory, primary.FilePath, apiLegacy)))
             {
-                bool sameLength = type == ContentType.Stage &&
+                bool sameLength = ContentTypeCatalog.Get(type).UsesStageLayout &&
                     targetLength > 0 &&
                     primary.Length == targetLength;
                 return sameLength
@@ -1038,7 +1024,7 @@ namespace SynthRiderzManager.Content
                 .Where(file => File.Exists(file.FilePath) &&
                     FileUtils.IsPathInside(targetDirectory, file.FilePath))
                 .Where(file => StagePlatformMatches(file.FilePath, item, stagePlatform))
-                .Where(file => type != ContentType.Stage ||
+                .Where(file => !ContentTypeCatalog.Get(type).UsesStageLayout ||
                     StageVariantPolicy.IsAllowed(targetDirectory, file.FilePath, apiLegacy))
                 .OrderByDescending(file => file.IsPrimary)
                 .ThenBy(file => file.FirstSeenAtUtc)
@@ -1080,19 +1066,14 @@ namespace SynthRiderzManager.Content
             int FileVersion,
             string? Mode);
 
-        public static string GetTargetDirectory(ContentType type) => type switch
-        {
-            ContentType.Stage => FileUtils.CustomStagesPath,
-            ContentType.Avatar => FileUtils.CustomAvatarsPath,
-            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
-        };
+        public static string GetTargetDirectory(ContentType type) =>
+            FileUtils.GetContentDirectory(type);
 
         public static string? GetSafeContentFileName(ContentType type, string? fileName, int id)
         {
             if (string.IsNullOrWhiteSpace(fileName))
             {
-                return $"{type.ToString().ToLowerInvariant()}-{id}{DefaultExtension(type)}";
+                return $"{ContentTypeCatalog.Get(type).DisplayNameLower}-{id}{DefaultExtension(type)}";
             }
 
             string? safeName = CleanFileName(fileName);
@@ -1119,13 +1100,8 @@ namespace SynthRiderzManager.Content
                     ?? GetSafeContentFileName(ContentType.Playlist, null, id);
         }
 
-        private static string DefaultExtension(ContentType type) => type switch
-        {
-            ContentType.Stage => ".stage",
-            ContentType.Avatar => ".vrm",
-            ContentType.Playlist => ".playlist",
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
-        };
+        private static string DefaultExtension(ContentType type) =>
+            ContentTypeCatalog.Get(type).DefaultExtension;
 
         private static string? CleanFileName(string fileName)
         {

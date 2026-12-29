@@ -206,7 +206,7 @@ namespace SynthRiderzManager.Core
                             $"Matched renamed {contentType.ToString().ToLowerInvariant()} " +
                             $"{match.ContentId}: " +
                             $"{Path.GetFileName(oldPath)} -> {Path.GetFileName(fullPath)}");
-                        if (contentType == ContentType.Stage &&
+                        if (ContentTypeCatalog.Get(contentType).UsesStageLayout &&
                             logger is IWarningLogHandler warnings)
                         {
                             warnings.WarningLog(
@@ -260,7 +260,7 @@ namespace SynthRiderzManager.Core
                         continue;
                     }
 
-                    if (contentType == ContentType.Stage)
+                    if (ContentTypeCatalog.Get(contentType).UsesStageLayout)
                     {
                         string fileName = Path.GetFileName(fullPath);
                         ContentMetadataSnapshot? stageMatch =
@@ -352,7 +352,7 @@ namespace SynthRiderzManager.Core
                 progressLogger?.CompleteProgressLog();
             }
 
-            int removed = contentType == ContentType.Stage && !dryRun
+            int removed = ContentTypeCatalog.Get(contentType).UsesStageLayout && !dryRun
                 ? RemoveIdenticalStageDuplicates(
                     database,
                     fullDirectory,

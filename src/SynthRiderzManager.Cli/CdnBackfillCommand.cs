@@ -247,14 +247,8 @@ internal static class CdnBackfillCommand
             : Path.Combine(library, relative[..separator]);
     }
 
-    private static string GetSectionTitle(ContentType contentType) => contentType switch
-    {
-        ContentType.Map => "Custom songs",
-        ContentType.Stage => "Custom stages",
-        ContentType.Avatar => "Custom avatars",
-        ContentType.Playlist => "Custom playlists",
-        _ => contentType.ToString(),
-    };
+    private static string GetSectionTitle(ContentType contentType) =>
+        ContentTypeCatalog.Get(contentType).LibraryTitle;
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||

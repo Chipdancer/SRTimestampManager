@@ -1009,9 +1009,10 @@ namespace SynthRiderzManager.Tests
             };
             var manager = new CustomFileManager(_logger);
 
-            int updated = manager.UpdateSynthDbContentTimestamps(new[] { record });
+            SynthDbUpdateResult result = manager.UpdateSynthDbContentTimestamps(new[] { record });
 
-            Assert.Equal(1, updated);
+            Assert.Equal(1, result.TimestampsUpdated);
+            Assert.True(result.Success);
             Assert.Equal(expected, record.Timestamp!.SynthDbTimestampUtc);
             Assert.Equal("StagesCache", record.Timestamp.SynthDbTable);
             Assert.Equal("date_created", record.Timestamp.SynthDbColumn);
@@ -1021,6 +1022,99 @@ namespace SynthRiderzManager.Tests
                 (long)(expected - DateTime.UnixEpoch).TotalSeconds,
                 read.ExecuteScalar<long>("SELECT date_created FROM StagesCache WHERE id = 1"));
             Assert.True(File.Exists(FileUtils.SynthDBPath + ".srm.bak"));
+        }
+
+        [Fact]
+        public async Task ApplyPendingSynthDbUpdates_WritesPendingStageTimestamp()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE StagesCache (id INTEGER PRIMARY KEY, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO StagesCache (id, file_name, date_created) VALUES (1, ?, NULL)",
+                    "CustomStages/Test.stage");
+            }
+
+            DateTime expected = new(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc);
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState { DesiredTimestampUtc = expected },
+            };
+            var manager = new CustomFileManager(_logger);
+            manager.db.RecordContentFile(record);
+            Assert.True(manager.db.QueuePendingSynthDbUpdate(
+                stagePath,
+                5,
+                hash: null,
+                needsInsert: false,
+                needsMarker: false,
+                needsTimestamp: true,
+                contentType: ContentType.Stage));
+
+            int cleared = await manager.ApplyPendingSynthDbUpdates(
+                Array.Empty<MapItem>(),
+                suppressDatabaseSave: true);
+
+            Assert.Equal(1, cleared);
+            Assert.Empty(manager.db.GetPendingSynthDbUpdatesCopy());
+            using var read = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);
+            Assert.Equal(
+                (long)(expected - DateTime.UnixEpoch).TotalSeconds,
+                read.ExecuteScalar<long>("SELECT date_created FROM StagesCache WHERE id = 1"));
+            ContentFileRecord saved = Assert.Single(manager.db.GetAllContentFilesCopy());
+            Assert.Equal("StagesCache", saved.Timestamp!.SynthDbTable);
+            Assert.Equal(expected, saved.Timestamp.SynthDbTimestampUtc);
+        }
+
+        [Fact]
+        public void UpdateSynthDbContentTimestamps_MissingTableKeepsTrackedAndClearsPending()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (id INTEGER PRIMARY KEY, file_name TEXT, date_created INTEGER)");
+            }
+
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState
+                {
+                    DesiredTimestampUtc = new DateTime(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc),
+                },
+            };
+            var manager = new CustomFileManager(_logger);
+            manager.db.RecordContentFile(record);
+            Assert.True(manager.db.QueuePendingSynthDbUpdate(
+                stagePath,
+                5,
+                hash: null,
+                needsInsert: false,
+                needsMarker: false,
+                needsTimestamp: true,
+                contentType: ContentType.Stage));
+
+            SynthDbUpdateResult result = manager.UpdateSynthDbContentTimestamps(new[] { record });
+
+            Assert.True(result.Success);
+            Assert.Equal(0, result.TimestampsUpdated);
+            Assert.Empty(manager.db.GetPendingSynthDbUpdatesCopy());
         }
 
         [Fact]
@@ -1051,10 +1145,11 @@ namespace SynthRiderzManager.Tests
                 Timestamp = new TimestampState { DesiredTimestampUtc = expected },
             };
 
-            int updated = new CustomFileManager(_logger)
+            SynthDbUpdateResult result = new CustomFileManager(_logger)
                 .UpdateSynthDbContentTimestamps(new[] { record });
 
-            Assert.Equal(0, updated);
+            Assert.Equal(0, result.TimestampsUpdated);
+            Assert.True(result.Success);
             Assert.Equal(expected, record.Timestamp!.SynthDbTimestampUtc);
             Assert.Equal("StagesCache", record.Timestamp.SynthDbTable);
             Assert.Equal("CustomStages/Test.stage", record.Timestamp.SynthDbKey);
@@ -1084,10 +1179,11 @@ namespace SynthRiderzManager.Tests
                 },
             };
 
-            int updated = new CustomFileManager(_logger)
+            SynthDbUpdateResult result = new CustomFileManager(_logger)
                 .UpdateSynthDbContentTimestamps(new[] { record });
 
-            Assert.Equal(0, updated);
+            Assert.Equal(0, result.TimestampsUpdated);
+            Assert.True(result.Success);
             Assert.Null(record.Timestamp!.SynthDbTimestampUtc);
             Assert.Null(record.Timestamp.SynthDbTable);
             Assert.Null(record.Timestamp.SynthDbKey);
@@ -1135,9 +1231,10 @@ namespace SynthRiderzManager.Tests
                 },
             };
 
-            int updated = manager.UpdateSynthDbContentTimestamps(new[] { record });
+            SynthDbUpdateResult result = manager.UpdateSynthDbContentTimestamps(new[] { record });
 
-            Assert.Equal(0, updated);
+            Assert.Equal(0, result.TimestampsUpdated);
+            Assert.True(result.Success);
             Assert.Contains(
                 _logger.DebugMessages,
                 message => message.Contains("stage 5") &&
@@ -1176,10 +1273,11 @@ namespace SynthRiderzManager.Tests
                 },
             };
 
-            int updated = new CustomFileManager(_logger)
+            SynthDbUpdateResult result = new CustomFileManager(_logger)
                 .UpdateSynthDbContentTimestamps(new[] { record });
 
-            Assert.Equal(0, updated);
+            Assert.Equal(0, result.TimestampsUpdated);
+            Assert.False(result.Success);
             Assert.Null(record.Timestamp!.SynthDbTimestampUtc);
             Assert.Null(record.Timestamp.SynthDbTable);
             using var read = new SQLiteConnection(FileUtils.SynthDBPath, SQLiteOpenFlags.ReadOnly);

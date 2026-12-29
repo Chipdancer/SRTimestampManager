@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Core
 {
@@ -29,8 +30,10 @@ namespace SynthRiderzManager.Core
                 return StageContentLayout.Modern;
             }
 
-            bool hasModernAvatars = Directory.Exists(Path.Combine(root, "CustomAvatars"));
-            bool hasClassicAvatars = Directory.Exists(Path.Combine(root, "Avatars"));
+            ContentTypeDescriptor avatars = ContentTypeCatalog.Get(ContentType.Avatar);
+            bool hasModernAvatars = Directory.Exists(Path.Combine(root, avatars.LibraryDirectory));
+            bool hasClassicAvatars = !string.IsNullOrWhiteSpace(avatars.AlternateLibraryDirectory) &&
+                Directory.Exists(Path.Combine(root, avatars.AlternateLibraryDirectory));
             if (hasModernAvatars && !hasClassicAvatars)
             {
                 return StageContentLayout.Modern;
@@ -46,7 +49,8 @@ namespace SynthRiderzManager.Core
             string fullPath = Path.GetFullPath(path)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             string name = Path.GetFileName(fullPath);
-            return string.Equals(name, "CustomStages", StringComparison.OrdinalIgnoreCase)
+            string stagesFolder = ContentTypeCatalog.Get(ContentType.Stage).LibraryDirectory;
+            return string.Equals(name, stagesFolder, StringComparison.OrdinalIgnoreCase)
                 ? Path.GetDirectoryName(fullPath) ?? fullPath
                 : fullPath;
         }

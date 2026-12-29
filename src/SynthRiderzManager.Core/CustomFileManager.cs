@@ -1785,37 +1785,50 @@ namespace SynthRiderzManager.Core
         }
 
         /// <summary>
-        /// Writes content timestamps to the SynthDB tables that exist for them. Stages use
-        /// StagesCache; avatars and playlists have no approved table, so they stay tracked only.
+        /// Writes content timestamps to the SynthDB table named by the content type.
+        /// Types without an approved table stay tracked locally.
         /// </summary>
-        public int UpdateSynthDbContentTimestamps(
+        public SynthDbUpdateResult UpdateSynthDbContentTimestamps(
             IEnumerable<ContentFileRecord> contentFiles,
             CancellationToken cancellationToken = default)
         {
             if (DryRun)
             {
-                return 0;
+                return new SynthDbUpdateResult(0, 0, 0, true);
             }
 
             List<ContentFileRecord> candidates = contentFiles
                 .Where(file =>
-                    file.ContentType == ContentType.Stage &&
+                    ContentTypeCatalog.UsesSynthDbTimestamps(file.ContentType) &&
                     file.Timestamp?.DesiredTimestampUtc.HasValue == true &&
                     File.Exists(file.FilePath))
                 .ToList();
             if (candidates.Count == 0)
             {
-                return 0;
+                return new SynthDbUpdateResult(0, 0, 0, true);
+            }
+
+            string table = ContentTypeCatalog.Get(candidates[0].ContentType).SynthDbTimestampTable!;
+            if (candidates.Any(file =>
+                    !string.Equals(
+                        ContentTypeCatalog.Get(file.ContentType).SynthDbTimestampTable,
+                        table,
+                        StringComparison.Ordinal)))
+            {
+                logger.ErrorLog("Refusing to mix content types in one SynthDB timestamp update.");
+                return new SynthDbUpdateResult(0, 0, 0, false);
             }
 
             if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB content timestamps"))
             {
-                return 0;
+                QueuePendingSynthDbTimestampUpdates(candidates);
+                return new SynthDbUpdateResult(0, 0, 0, false);
             }
 
             if (!TryBackupSynthDb())
             {
-                return 0;
+                QueuePendingSynthDbTimestampUpdates(candidates);
+                return new SynthDbUpdateResult(0, 0, 0, false);
             }
 
             int updated = 0;
@@ -1823,15 +1836,16 @@ namespace SynthRiderzManager.Core
             try
             {
                 using var conn = OpenSynthDbForWrite();
-                if (!TableExists(conn, "StagesCache"))
+                if (!TableExists(conn, table))
                 {
                     logger.DebugLog(
-                        "SynthDB has no StagesCache table; stage timestamps stay tracked without a SynthDB write.");
-                    return 0;
+                        $"SynthDB has no {table} table; content timestamps stay tracked without a SynthDB write.");
+                    db.RemovePendingSynthDbUpdates(candidates.Select(file => file.FilePath));
+                    return new SynthDbUpdateResult(0, 0, 0, true);
                 }
 
                 List<SynthDbContentTimestampRow> rows = conn.Query<SynthDbContentTimestampRow>(
-                    "SELECT id, file_name, date_created FROM StagesCache");
+                    $"SELECT id, file_name, date_created FROM {table}");
                 var rowsByName = new Dictionary<string, SynthDbContentTimestampRow>(
                     StringComparer.OrdinalIgnoreCase);
                 foreach (SynthDbContentTimestampRow row in rows)
@@ -1846,7 +1860,7 @@ namespace SynthRiderzManager.Core
                 }
 
                 var command = conn.CreateCommand(
-                    "UPDATE StagesCache SET date_created = @date_created " +
+                    $"UPDATE {table} SET date_created = @date_created " +
                     "WHERE id = @id AND (date_created IS NULL OR date_created <> @date_created)");
                 conn.RunInTransaction(() =>
                 {
@@ -1873,9 +1887,10 @@ namespace SynthRiderzManager.Core
                                 _ => "template unknown",
                             };
                             logger.DebugLog(
-                                $"No StagesCache row for {fullName} " +
-                                $"(stage {file.ContentId}, creator {creator}, {template}); " +
-                                "stage timestamp stays tracked only.");
+                                $"No {table} row for {fullName} " +
+                                $"({ContentTypeCatalog.Get(file.ContentType).DisplayNameLower} " +
+                                $"{file.ContentId}, creator {creator}, {template}); " +
+                                "timestamp stays tracked only.");
                             continue;
                         }
 
@@ -1903,12 +1918,13 @@ namespace SynthRiderzManager.Core
             catch (Exception e)
             {
                 logger.ErrorLog($"Failed to update SynthDB content timestamps: {e.Message}");
-                return 0;
+                QueuePendingSynthDbTimestampUpdates(candidates);
+                return new SynthDbUpdateResult(0, 0, 0, false);
             }
 
             foreach (var entry in applied)
             {
-                entry.File.Timestamp!.SynthDbTable = "StagesCache";
+                entry.File.Timestamp!.SynthDbTable = table;
                 entry.File.Timestamp.SynthDbColumn = "date_created";
                 entry.File.Timestamp.SynthDbKey = entry.Key;
                 entry.File.Timestamp.SynthDbTimestampUtc = entry.Desired;
@@ -1919,7 +1935,27 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            return updated;
+            foreach (var entry in applied)
+            {
+                db.RecordContentFile(entry.File);
+            }
+            db.RemovePendingSynthDbUpdates(candidates.Select(file => file.FilePath));
+            return new SynthDbUpdateResult(0, 0, updated, true);
+        }
+
+        private void QueuePendingSynthDbTimestampUpdates(IEnumerable<ContentFileRecord> files)
+        {
+            foreach (ContentFileRecord file in files)
+            {
+                db.QueuePendingSynthDbUpdate(
+                    file.FilePath,
+                    file.ContentId,
+                    hash: null,
+                    needsInsert: false,
+                    needsMarker: false,
+                    needsTimestamp: true,
+                    contentType: file.ContentType);
+            }
         }
 
         private static bool TableExists(SQLiteConnection connection, string tableName) =>
@@ -2653,6 +2689,101 @@ namespace SynthRiderzManager.Core
             }
 
             return new SynthDbUpdateResult(inserted, updated, timestampsUpdated, success);
+        }
+
+        /// <summary>
+        /// Replays deferred SynthDB writes from <c>library.sqlite</c>. Map rows keep their
+        /// upsert rules; other content types apply the timestamp table in their descriptor.
+        /// </summary>
+        public async Task<int> ApplyPendingSynthDbUpdates(
+            IEnumerable<MapItem>? apiMaps = null,
+            CancellationToken cancellationToken = default,
+            bool suppressDatabaseSave = false,
+            bool reportProgress = true,
+            Action<string>? status = null)
+        {
+            List<PendingSynthDbUpdate> pending = db.GetPendingSynthDbUpdatesCopy();
+            if (pending.Count == 0)
+            {
+                return 0;
+            }
+
+            int cleared = 0;
+            List<PendingSynthDbUpdate> mapPending = pending
+                .Where(update => update.ContentType == ContentType.Map)
+                .ToList();
+            if (mapPending.Count > 0)
+            {
+                SynthDbUpdateResult mapResult = await InsertSynthDbTracksForDownloadedMaps(
+                    apiMaps,
+                    mapPending
+                        .Where(update => update.NeedsInsert || update.NeedsMarker)
+                        .Select(update => update.FilePath),
+                    mapPending
+                        .Where(update => update.NeedsTimestamp)
+                        .Select(update => update.FilePath),
+                    cancellationToken: cancellationToken,
+                    suppressDatabaseSave: true,
+                    reportProgress: false,
+                    status: status);
+                if (mapResult.Success)
+                {
+                    cleared += db.RemovePendingSynthDbUpdates(
+                        mapPending.Select(update => update.FilePath));
+                }
+            }
+
+            List<PendingSynthDbUpdate> contentPending = pending
+                .Where(update =>
+                    !ContentTypeCatalog.Get(update.ContentType).UsesArchiveLayout &&
+                    ContentTypeCatalog.UsesSynthDbTimestamps(update.ContentType))
+                .ToList();
+            if (contentPending.Count > 0)
+            {
+                List<ContentFileRecord> files = db.GetAllContentFilesCopy();
+                var filesByPath = files
+                    .Where(file => !string.IsNullOrWhiteSpace(file.FilePath))
+                    .GroupBy(file => Path.GetFullPath(file.FilePath), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+                var records = new List<ContentFileRecord>();
+                var obsolete = new List<string>();
+                foreach (PendingSynthDbUpdate update in contentPending)
+                {
+                    string path = Path.GetFullPath(update.FilePath);
+                    if (!File.Exists(path) || !filesByPath.TryGetValue(path, out ContentFileRecord? file))
+                    {
+                        obsolete.Add(update.FilePath);
+                        continue;
+                    }
+                    records.Add(file);
+                }
+                if (obsolete.Count > 0)
+                {
+                    cleared += db.RemovePendingSynthDbUpdates(obsolete);
+                }
+                if (records.Count > 0)
+                {
+                    SynthDbUpdateResult contentResult = UpdateSynthDbContentTimestamps(
+                        records,
+                        cancellationToken);
+                    if (contentResult.Success)
+                    {
+                        cleared += records.Count;
+                        db.RemovePendingSynthDbUpdates(records.Select(file => file.FilePath));
+                    }
+                }
+            }
+
+            if (reportProgress && cleared > 0)
+            {
+                logger.DebugLog(
+                    $"Applied {Pluralize.Count(cleared, "pending SynthDB update")}.");
+            }
+            if (!suppressDatabaseSave && cleared > 0 && !await db.Save(reportProgress: false))
+            {
+                logger.ErrorLog("Failed to save local database after applying pending SynthDB updates.");
+            }
+            return cleared;
         }
 
         public async Task UpdateSynthDBMapSongNames(

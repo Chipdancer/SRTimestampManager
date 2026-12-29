@@ -96,6 +96,7 @@ live in `docs/testing.md`.
 | D82 | Downloaded stage files use the title, optional release version, creator, site ID, and template label | Fixed |
 | D83 | Stage platform and template defaults come from the content root, policy, then explicit flags; `--all` selects every variant unless overridden | Fixed |
 | D84 | Database cleanup reports each removed entry, the total removed, and elapsed time | Fixed |
+| D85 | One content-type descriptor owns API, CDN, library, naming, and SynthDB capabilities; pending SynthDB writes are content-type aware | Fixed |
 
 ## Implementation status
 
@@ -133,7 +134,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D20 | Quest 2D panel and foreground service | Deferred | Quest work is deferred by D53 |
 | D21 | Quest service owns the queue | Deferred | Quest work is deferred by D53 |
 | D22 | Quest live mode never writes SynthDB | Deferred | Quest work is deferred by D53 |
-| D23 | Deferred SynthDB queue and reconciliation | Deferred | Quest work is deferred by D53 |
+| D23 | Deferred SynthDB queue and reconciliation | Implemented desktop; Quest deferred | `PendingSynthDbUpdate`, `ApplyPendingSynthDbUpdates`, `library.sqlite` schema v9; Quest work is deferred by D53 |
 | D24 | Quest native notifications | Deferred | Quest work is deferred by D53 |
 | D25 | Quest auto-launch and auto-download | Deferred | Quest work is deferred by D53 |
 | D26 | Unknown game state means no auto-launch | Deferred | Quest work is deferred by D53 |
@@ -185,6 +186,17 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D72 | Hash-first content identity and rename preservation | Implemented | `LocalDatabase` hash index, `ContentFileReconciler`, `ContentDownloadManager`, `CdnContentInstaller`, `CustomFileManager.FilterOutExistingMaps`, `ContentFileReconcilerTests`, `ContentDownloadManagerTests`, `CdnContentInstallerTests`, `FileManagerUnitTests`; renames keep records and filenames, unknown files stay unmanaged, duplicates are reported, and a renamed map is not downloaded again |
 | D73 | Library-to-mirror backfill | Implemented | `CdnMirrorBackfiller`, `srm cdn backfill`, `CdnMirrorBackfillTests`; local-only copy of missing assets into bucket paths |
 | D74 | Local-mirror install | Implemented | `CdnCatalog.ForLocalMirror`, `LocalCdnStatusProvider`, `srm cdn install --source`, `CdnLocalMirrorTests`; installs maps, stages, avatars, and playlists without the CDN or API |
+| D75 | Stage installs follow the target layout | Implemented | `CdnContentInstaller`, `StageVariantPolicy`, `CdnContentInstallerTests` |
+| D76 | Stable Z-style filenames and first-download provenance | Implemented | `ContentFileNameBuilder`, `CdnContentInstaller`, `ContentDownloadManager`, filename tests |
+| D77 | Cached API metadata and API only for missing IDs or files | Implemented | `ContentDownloadManager`, `ContentMetadataSnapshot`, content download tests |
+| D78 | Cooperative cancellation without an unhandled exception | Implemented | `ConsoleCancellationScope`, `CliFunctionalTests`, cancellation tests |
+| D79 | Hash- or stage-identity reconciliation | Implemented | `ContentFileReconciler`, `ContentFileReconcilerTests` |
+| D80 | Current and legacy stage file selection | Implemented | `ContentDownloadManager`, `CdnContentInstaller`, stage selection tests |
+| D81 | Stage reconciliation and duplicate cleanup | Implemented | `ContentFileReconciler`, `CdnContentInstallerTests` |
+| D82 | Stage title, release version, creator, site ID, and template label | Implemented | `ContentFileNameBuilder`, `ContentFileNameBuilderTests` |
+| D83 | Stage platform and template defaults | Implemented | `StageLibraryProfile`, `StagePlatformSelection`, `StageTemplateSelection`, `ContentCommand` |
+| D84 | Database cleanup reporting | Implemented | `OperationReporter`, database cleanup tests |
+| D85 | One content-type descriptor and content-type-aware deferred writes | Implemented | `ContentTypeCatalog`, `ContentTypeDescriptor`, `ContentTypeCatalogTests`, `CustomFileManagerMarkerTests`, `SqliteSchemaTests`; one profile owns API, CDN, folder, filename, capability, and SynthDB facts; pending stage timestamps replay through `ApplyPendingSynthDbUpdates` |
 
 ## 1. Product and CLI
 
@@ -1894,6 +1906,37 @@ Remaining P2 work:
   until it has a harness or an explicit manual gate.
 
 
+### D85 — One content-type profile and content-type-aware deferred writes
+
+Every content type has one `ContentTypeDescriptor` in `ContentTypeCatalog`. It is the
+single place that records the API segment, CDN bucket prefix, live-library folder and
+classic alias, display and section names, default extension, accepted extensions, and the
+capabilities the pipeline uses to choose a route. A type that keeps one file per version
+uses the archive layout; stages use the stage layout; types that are listed directly in
+the CDN bucket set the CDN-listing capability; the descriptor also names the SynthDB
+timestamp table when one exists.
+
+Callers resolve these values through the catalog. `FileUtils.GetContentDirectory`,
+`ContentFileExtensions`, `ContentFileNamesBuilder`, `ContentApiSource`,
+`CdnContentPaths`, `CdnCatalog`, the content download and install managers, and the CLI
+path and capability checks no longer keep parallel type switches for the same facts.
+Type-specific behavior that is not a shared fact stays explicit: map Z naming, stage
+platform variants and template labels, paged map responses, and the API model type for
+each bare-array collection.
+
+Deferred SynthDB writes are content-type aware. `synthdb_pending_updates` records the
+content type beside the path, content key, site ID, hash, and the insert, marker, and
+timestamp flags. `CustomFileManager.ApplyPendingSynthDbUpdates` replays map rows through
+the map upsert path and replays other types through the timestamp table named by their
+descriptor. A stage timestamp that cannot be written while Synth Riders is open is queued
+by `UpdateSynthDbContentTimestamps`; the next download or `srm fix` applies it. Pending
+rows are cleared only after a successful write. `library.sqlite` schema version 9 adds the
+content-type column and migrates in place.
+
+Adding a content type now means adding one descriptor, one API model and collection
+mapping when the response shape differs, and tests for its paths and SynthDB behavior. It
+does not mean adding another folder, prefix, extension, or timestamp-table switch.
+
 ### D55 — Stage, avatar, and playlist downloads
 
 Content downloads use the same `download` verb as beatmaps:
@@ -1995,7 +2038,10 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.25.11 is the current release. Startup load messages use `from`, report
+Version 1.26.0 is the current release. It introduces the shared content-type catalog
+and content-type-aware deferred SynthDB writes, including stage timestamp retries.
+Version 1.25.15 added incremental finalization, deferred map writes in `library.sqlite`,
+and timestamped database backups. Version 1.25.11 added startup load messages using `from`, report
 accepts a content root anywhere, shared-hash local files are labelled in reports,
 cancelled downloads do not emit errors, and plain download output uses beatmap
 terminology. Startup paths use `Content Root:`, `%APPDATA%`,

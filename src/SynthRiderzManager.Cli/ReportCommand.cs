@@ -598,13 +598,7 @@ internal static class ReportCommand
 
     private static void WriteContentTypeSummary(ContentType type, LocalDatabase database)
     {
-        string folder = type switch
-        {
-            ContentType.Stage => FileUtils.CustomStagesPath,
-            ContentType.Avatar => FileUtils.CustomAvatarsPath,
-            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
-            _ => FileUtils.CustomSongsPath,
-        };
+        string folder = FileUtils.GetContentDirectory(type);
         List<ContentFileRecord> files = database.GetAllContentFilesCopy()
             .Where(file => file.ContentType == type)
             .OrderBy(file => file.ContentId)

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Core
 {
@@ -60,7 +61,7 @@ namespace SynthRiderzManager.Core
 
             string stagesDirectory = Path.Combine(
                 StageVariantPolicy.ResolveContentRoot(path),
-                "CustomStages");
+                ContentTypeCatalog.Get(ContentType.Stage).LibraryDirectory);
             if (Directory.Exists(stagesDirectory))
             {
                 string[] files = Directory.GetFiles(stagesDirectory);

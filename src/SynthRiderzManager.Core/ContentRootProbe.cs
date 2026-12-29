@@ -35,8 +35,11 @@ namespace SynthRiderzManager.Core
 
         private static string DetectLayout(string rootPath)
         {
-            bool hasClassicAvatars = Directory.Exists(Path.Combine(rootPath, "Avatars"));
-            bool hasModernAvatars = Directory.Exists(Path.Combine(rootPath, "CustomAvatars"));
+            ContentTypeDescriptor avatars = ContentTypeCatalog.Get(ContentType.Avatar);
+            bool hasModernAvatars = Directory.Exists(
+                Path.Combine(rootPath, avatars.LibraryDirectory));
+            bool hasClassicAvatars = !string.IsNullOrWhiteSpace(avatars.AlternateLibraryDirectory) &&
+                Directory.Exists(Path.Combine(rootPath, avatars.AlternateLibraryDirectory));
             return hasClassicAvatars && !hasModernAvatars ? "classic" : "modern";
         }
 

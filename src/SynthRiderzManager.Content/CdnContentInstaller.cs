@@ -72,7 +72,7 @@ namespace SynthRiderzManager.Content
             CdnContentInstallOptions options,
             CancellationToken cancellationToken = default)
         {
-            if (options.ContentType == ContentType.Map)
+            if (ContentTypeCatalog.Get(options.ContentType).UsesArchiveLayout)
             {
                 throw new ArgumentException("Maps use CdnRepositoryInstaller.", nameof(options));
             }
@@ -123,7 +123,7 @@ namespace SynthRiderzManager.Content
                 options.LatestVersionOnly,
                 options.ContentType);
             int stageLayoutSkipped = 0;
-            if (options.ContentType == ContentType.Stage)
+            if (ContentTypeCatalog.Get(options.ContentType).UsesStageLayout)
             {
                 Dictionary<int, string[]> stageFilesById = filtered
                     .GroupBy(file => file.ContentId)
@@ -369,15 +369,15 @@ namespace SynthRiderzManager.Content
                 }
             }
 
+            if (contentRecords.Count > 0)
+            {
+                _files.UpdateSynthDbContentTimestamps(contentRecords, cancellationToken);
+            }
+
             if (!await _files.db.Save(true))
             {
                 _logger.ErrorLog("Failed to save the local database after the CDN content install.");
                 failed++;
-            }
-
-            if (contentRecords.Count > 0)
-            {
-                _files.UpdateSynthDbContentTimestamps(contentRecords, cancellationToken);
             }
 
             return new CdnContentInstallResult(
@@ -794,7 +794,7 @@ namespace SynthRiderzManager.Content
                 FirstDownloadedAtUtc = DateTime.UtcNow,
                 Timestamp = timestampState,
             };
-            if (file.ContentType == ContentType.Stage)
+            if (ContentTypeCatalog.Get(file.ContentType).UsesStageLayout)
             {
                 StageFileParts parts = StageFileIdentity.Parse(
                     file.FileName,

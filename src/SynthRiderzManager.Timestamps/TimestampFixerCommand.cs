@@ -130,27 +130,32 @@ namespace SynthRiderzManager.Timestamps
             await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
             logger.DebugLog("SynthDB timestamp update complete.");
 
+            List<ContentFileRecord> contentFiles = customFileManager.db.GetAllContentFilesCopy()
+                .Where(file => ContentTypeCatalog.UsesSynthDbTimestamps(file.ContentType))
+                .ToList();
+            if (contentFiles.Count > 0)
+            {
+                SynthDbUpdateResult contentResult =
+                    customFileManager.UpdateSynthDbContentTimestamps(
+                        contentFiles,
+                        cancellation.Token);
+                logger.DebugLog(
+                    contentResult.Success
+                        ? "Content timestamp update complete."
+                        : "Content timestamp update deferred.");
+            }
+
             var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates();
             if (pendingSynthDbUpdates.Count > 0)
             {
                 logger.DebugLog(
                     $"Applying {Pluralize.Count(pendingSynthDbUpdates.Count, "pending SynthDB update")}...");
-                SynthDbUpdateResult pendingResult =
-                    await customFileManager.InsertSynthDbTracksForDownloadedMaps(
-                        customFileManager.GetCachedApiMapMetadataFromCache(),
-                        pendingSynthDbUpdates
-                            .Where(update => update.NeedsInsert || update.NeedsMarker)
-                            .Select(update => update.FilePath),
-                        pendingSynthDbUpdates
-                            .Where(update => update.NeedsTimestamp)
-                            .Select(update => update.FilePath),
-                        cancellationToken: cancellation.Token);
-                if (pendingResult.Success)
-                {
-                    customFileManager.RemovePendingSynthDbUpdates(
-                        pendingSynthDbUpdates.Select(update => update.FilePath));
-                }
+                await customFileManager.ApplyPendingSynthDbUpdates(
+                    customFileManager.GetCachedApiMapMetadataFromCache(),
+                    cancellation.Token);
             }
+
+            await customFileManager.db.Save(reportProgress: false);
 
             if (fixSongNames)
             {

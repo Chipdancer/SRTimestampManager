@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Core
 {
@@ -79,7 +80,7 @@ namespace SynthRiderzManager.Core
 
             if (string.Equals(
                     Path.GetFileName(fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                    "CustomSongs",
+                    ContentTypeCatalog.Get(ContentType.Map).LibraryDirectory,
                     StringComparison.OrdinalIgnoreCase))
             {
                 string? parent = Path.GetDirectoryName(fullPath);
@@ -93,6 +94,8 @@ namespace SynthRiderzManager.Core
         }
 
         private static bool HasCustomSongs(string rootPath) =>
-            Directory.Exists(Path.Combine(rootPath, "CustomSongs"));
+            Directory.Exists(Path.Combine(
+                rootPath,
+                ContentTypeCatalog.Get(ContentType.Map).LibraryDirectory));
     }
 }

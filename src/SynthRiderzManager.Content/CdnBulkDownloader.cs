@@ -210,7 +210,7 @@ namespace SynthRiderzManager.Content
                 }
             }
 
-            if (options.ContentType == ContentType.Map)
+            if (ContentTypeCatalog.Get(options.ContentType).UsesArchiveLayout)
             {
                 int duplicatesRemoved = RemoveIdenticalDuplicateFiles(outputRoot, selected);
                 if (duplicatesRemoved > 0)
@@ -511,7 +511,7 @@ namespace SynthRiderzManager.Content
                         int highestVersion = group.Max(file => file.VersionNumber);
                         IEnumerable<CdnContentFile> newest = group.Where(
                             file => file.VersionNumber == highestVersion);
-                        return contentType == ContentType.Map
+                        return ContentTypeCatalog.Get(contentType).UsesArchiveLayout
                             ? newest
                                 .OrderByDescending(file => file.LastModifiedUtc)
                                 .ThenBy(file => file.FileName, StringComparer.OrdinalIgnoreCase)

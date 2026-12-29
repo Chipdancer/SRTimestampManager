@@ -9,6 +9,7 @@ namespace SynthRiderzManager.Core.Models
     public sealed class PendingSynthDbUpdate
     {
         public string FilePath { get; set; } = "";
+        public ContentType ContentType { get; set; } = ContentType.Map;
         public string ContentKey { get; set; } = "";
         public int SiteId { get; set; }
         public string Hash { get; set; } = "";

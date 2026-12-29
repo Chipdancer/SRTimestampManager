@@ -144,7 +144,9 @@ srm download --type <beatmap|stage|avatar|playlist>[,...] [directory] [options]
 Content downloads use the bare-array Synthriderz collections (`/api/models/stages`,
 `/api/models/avatars`, and `/api/playlists`). Only published items are downloaded unless
 `--all` is given. Files go to `CustomStages`, `CustomAvatars` (or the classic `Avatars`
-folder), and `CustomPlaylists`. Each file is written to a partial temporary name and moved
+folder), and `CustomPlaylists`. Those folders, endpoints, extensions, and route
+capabilities come from `ContentTypeCatalog`, the single profile for every content type.
+Each file is written to a partial temporary name and moved
 into place only after the download completes. A response filename is reduced to a safe
 basename, and unsupported extensions are rejected. New avatar and playlist downloads use
 Z-style names such as `<id>-<Name>-<Owner>.vrm` and `<id>-<Name>-<Owner>.playlist`; the
@@ -732,6 +734,25 @@ srm fix --archive-drafts
   no longer reports those files as unmanaged.
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
+
+## Version 1.26.0
+
+- Added `ContentTypeCatalog` and `ContentTypeDescriptor`, one profile per content type for
+  the API endpoint, CDN prefix, live-library folder and classic alias, display and section
+  names, default and accepted extensions, route capabilities, and SynthDB timestamp table.
+- Content downloads, CDN mirroring and installation, backfill, filename building,
+  reconciliation, and CLI path checks now resolve those facts through the catalog instead
+  of keeping parallel type switches.
+- Deferred SynthDB writes now record the content type. `library.sqlite` schema version 9
+  migrates in place and keeps the existing map path while allowing stage timestamp
+  updates to be queued.
+- Stage timestamps that cannot be written while Synth Riders is open now wait in
+  `synthdb_pending_updates`. The next download or `srm fix` applies them, and pending rows
+  are cleared only after a successful write.
+- Content downloads and CDN installs save the local database after timestamp work, so
+  pending stage updates and timestamp provenance survive the run.
+- Added catalog consistency, content-type pending-state, schema migration, and stage
+  pending-replay tests.
 
 ## Version 1.25.15
 

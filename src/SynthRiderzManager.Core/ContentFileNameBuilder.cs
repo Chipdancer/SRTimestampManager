@@ -27,14 +27,14 @@ namespace SynthRiderzManager.Core
             bool? includeStageVersion = null,
             StageTemplateVersion stageTemplate = StageTemplateVersion.Unknown)
         {
-            if (type == ContentType.Map)
+            if (ContentTypeCatalog.Get(type).UsesArchiveLayout)
             {
                 throw new ArgumentException("Map filenames come from the Z API.", nameof(type));
             }
 
             string normalizedSource = NormalizeSourceFileName(sourceFileName);
             string extension = ChooseExtension(type, normalizedSource);
-            if (type == ContentType.Stage)
+            if (ContentTypeCatalog.Get(type).UsesStageLayout)
             {
                 return BuildStage(
                     id,
@@ -58,12 +58,7 @@ namespace SynthRiderzManager.Core
             }
 
             string authorKey = Slug(author);
-            return type switch
-            {
-                ContentType.Avatar => Join(id, nameKey, authorKey) + extension,
-                ContentType.Playlist => Join(id, nameKey, authorKey) + extension,
-                _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
-            };
+            return Join(id, nameKey, authorKey) + extension;
         }
 
         public static string Build(
@@ -275,21 +270,10 @@ namespace SynthRiderzManager.Core
                 return extension;
             }
 
-            return type switch
-            {
-                ContentType.Stage => ".stage",
-                ContentType.Avatar => ".vrm",
-                ContentType.Playlist => ".playlist",
-                _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type"),
-            };
+            return ContentTypeCatalog.Get(type).DefaultExtension;
         }
 
-        private static string DefaultName(ContentType type) => type switch
-        {
-            ContentType.Stage => "stage",
-            ContentType.Avatar => "avatar",
-            ContentType.Playlist => "playlist",
-            _ => "content",
-        };
+        private static string DefaultName(ContentType type) =>
+            ContentTypeCatalog.Get(type).DisplayNameLower;
     }
 }

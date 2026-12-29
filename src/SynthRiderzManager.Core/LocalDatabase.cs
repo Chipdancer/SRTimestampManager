@@ -87,6 +87,7 @@ namespace SynthRiderzManager.Core
                     .Select(update => new PendingSynthDbUpdate
                     {
                         FilePath = update.FilePath,
+                        ContentType = update.ContentType,
                         ContentKey = update.ContentKey,
                         SiteId = update.SiteId,
                         Hash = update.Hash,
@@ -105,7 +106,8 @@ namespace SynthRiderzManager.Core
             string? hash,
             bool needsInsert,
             bool needsMarker,
-            bool needsTimestamp)
+            bool needsTimestamp,
+            ContentType contentType = ContentType.Map)
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -127,8 +129,9 @@ namespace SynthRiderzManager.Core
                     pendingSynthDbUpdates.Add(existing);
                 }
 
+                existing.ContentType = contentType;
                 existing.ContentKey = siteId > 0
-                    ? DownloadPolicy.FormatContentKey(ContentType.Map, siteId)
+                    ? DownloadPolicy.FormatContentKey(contentType, siteId)
                     : existing.ContentKey;
                 existing.SiteId = siteId > 0 ? siteId : existing.SiteId;
                 existing.Hash = string.IsNullOrWhiteSpace(hash) ? existing.Hash : hash;

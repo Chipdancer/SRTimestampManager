@@ -307,6 +307,7 @@ internal static class ContentCommand
         {
             DryRun = dryRun,
         };
+        customFileManager.db = database;
         StageLibraryProfile inferredStages =
             StageLibraryProfile.Infer(FileUtils.SynthCustomContentDir);
         StagePlatformSelection resolvedPlatforms;

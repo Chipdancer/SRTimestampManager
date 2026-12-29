@@ -28,15 +28,6 @@ namespace SynthRiderzManager.Content
     {
         public const string DefaultBaseUrl = "https://synthriderz.com";
 
-        private static readonly IReadOnlyDictionary<ContentType, string> EndpointSegments =
-            new Dictionary<ContentType, string>
-            {
-                [ContentType.Map] = "beatmaps",
-                [ContentType.Stage] = "models/stages",
-                [ContentType.Avatar] = "models/avatars",
-                [ContentType.Playlist] = "playlists",
-            };
-
         public ContentApiSource(string? baseUrl = null)
         {
             BaseUrl = (string.IsNullOrWhiteSpace(baseUrl) ? DefaultBaseUrl : baseUrl)
@@ -57,11 +48,10 @@ namespace SynthRiderzManager.Content
         public Uri GetMapperCollectionUri() => new($"{BaseUrl}/api/beatmappers");
 
         public static string GetEndpointSegment(ContentType type) =>
-            EndpointSegments.TryGetValue(type, out var segment)
-                ? segment
-                : throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown content type");
+            ContentTypeCatalog.Get(type).ApiSegment;
 
-        public static bool UsesPagedEnvelope(ContentType type) => type == ContentType.Map;
+        public static bool UsesPagedEnvelope(ContentType type) =>
+            ContentTypeCatalog.Get(type).ApiUsesPagedEnvelope;
 
         public async Task<List<T>?> GetItemsAsync<T>(
             ContentType type,
@@ -75,7 +65,7 @@ namespace SynthRiderzManager.Content
                 throw new ArgumentException($"{type} uses a paged envelope", nameof(type));
             }
 
-            var requestUri = type == ContentType.Stage
+            var requestUri = ContentTypeCatalog.Get(type).ApiUsesJoinFiles
                 ? new Uri($"{GetCollectionUrl(type)}?join=files&join=files.file")
                 : GetCollectionUri(type);
             string? rawItems = await HttpUtils.Instance.GetStringAsync(
@@ -98,6 +88,24 @@ namespace SynthRiderzManager.Content
                 logger.ErrorLog($"Failed to deserialize {type} items: {e.Message}");
                 return null;
             }
+        }
+
+        public async Task<List<ContentItem>?> GetContentItemsAsync(
+            ContentType type,
+            ILogHandler logger,
+            CancellationToken cancellationToken,
+            int timeoutSec = 3)
+        {
+            return type switch
+            {
+                ContentType.Stage => (await GetItemsAsync<StageItem>(
+                    type, logger, cancellationToken, timeoutSec))?.Cast<ContentItem>().ToList(),
+                ContentType.Avatar => (await GetItemsAsync<AvatarItem>(
+                    type, logger, cancellationToken, timeoutSec))?.Cast<ContentItem>().ToList(),
+                ContentType.Playlist => (await GetItemsAsync<PlaylistItem>(
+                    type, logger, cancellationToken, timeoutSec))?.Cast<ContentItem>().ToList(),
+                _ => throw new ArgumentException("Maps use the paged map download path", nameof(type)),
+            };
         }
 
         public Task<ContentItemResult<T>> GetItemAsync<T>(

@@ -89,7 +89,7 @@ internal static class CdnCommand
 
         if (install)
         {
-            if (contentType == ContentType.Map)
+            if (ContentTypeCatalog.Get(contentType).UsesArchiveLayout)
             {
                 return await RunInstallAsync(
                     directory,
@@ -107,7 +107,7 @@ internal static class CdnCommand
                     sourceDirectory);
             }
 
-            if (contentType == ContentType.Stage || sourceDirectory != null)
+            if (ContentTypeCatalog.Get(contentType).UsesCdnListing || sourceDirectory != null)
             {
                 return await RunCdnContentInstallAsync(
                     contentType,
@@ -164,7 +164,7 @@ internal static class CdnCommand
         var logger = new ConsoleLogHandler { Verbose = verbose };
         using var cancellation = ConsoleCancellationScope.Create();
         CdnDownloadResult result;
-        if (contentType is ContentType.Avatar or ContentType.Playlist)
+        if (!ContentTypeCatalog.Get(contentType).UsesCdnListing)
         {
             var apiCache = new LocalDatabase(logger);
             await apiCache.LoadApiCacheExisting(logMessages: false);
@@ -501,13 +501,7 @@ internal static class CdnCommand
                 ContentRootResolver.Resolve(libraryDirectory);
         }
 
-        string targetDirectory = contentType switch
-        {
-            ContentType.Stage => FileUtils.CustomStagesPath,
-            ContentType.Avatar => FileUtils.CustomAvatarsPath,
-            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
-            _ => throw new ArgumentOutOfRangeException(nameof(contentType)),
-        };
+        string targetDirectory = FileUtils.GetContentDirectory(contentType);
         if (File.Exists(targetDirectory))
         {
             ConsoleOutput.WriteErrorLine($"Content path is a file: {targetDirectory}");
@@ -660,12 +654,7 @@ internal static class CdnCommand
                 ContentRootResolver.Resolve(libraryDirectory);
         }
 
-        string targetDirectory = contentType switch
-        {
-            ContentType.Avatar => FileUtils.CustomAvatarsPath,
-            ContentType.Playlist => FileUtils.CustomPlaylistsPath,
-            _ => throw new ArgumentOutOfRangeException(nameof(contentType)),
-        };
+        string targetDirectory = FileUtils.GetContentDirectory(contentType);
         if (File.Exists(targetDirectory))
         {
             ConsoleOutput.WriteErrorLine($"Content path is a file: {targetDirectory}");

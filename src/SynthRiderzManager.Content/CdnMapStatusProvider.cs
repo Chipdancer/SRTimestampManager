@@ -92,7 +92,7 @@ namespace SynthRiderzManager.Content
                 return new Dictionary<int, CdnContentStatus>();
             }
 
-            return contentType == ContentType.Map
+            return ContentTypeCatalog.Get(contentType).UsesArchiveLayout
                 ? await GetMapStatusesAsync(ids, cancellationToken)
                 : await GetContentStatusesAsync(contentType, ids, cancellationToken);
         }

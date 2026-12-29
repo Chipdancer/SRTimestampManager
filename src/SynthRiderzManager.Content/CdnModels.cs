@@ -1,4 +1,5 @@
 using System;
+using SynthRiderzManager.Core;
 using SynthRiderzManager.Core.Models;
 
 namespace SynthRiderzManager.Content
@@ -63,14 +64,8 @@ namespace SynthRiderzManager.Content
 
     public static class CdnContentPaths
     {
-        public static string GetBucketPrefix(ContentType contentType) => contentType switch
-        {
-            ContentType.Map => "beatmaps",
-            ContentType.Stage => "models/stages",
-            ContentType.Avatar => "models/avatars",
-            ContentType.Playlist => "playlists",
-            _ => throw new ArgumentOutOfRangeException(nameof(contentType), contentType, null),
-        };
+        public static string GetBucketPrefix(ContentType contentType) =>
+            ContentTypeCatalog.Get(contentType).CdnPrefix;
     }
 
     public enum CdnFileDownloadOutcome

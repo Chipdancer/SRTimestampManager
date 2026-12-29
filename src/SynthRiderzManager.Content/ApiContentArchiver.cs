@@ -37,7 +37,7 @@ namespace SynthRiderzManager.Content
             CdnDownloadOptions options,
             CancellationToken cancellationToken = default)
         {
-            if (contentType is ContentType.Map or ContentType.Stage)
+            if (ContentTypeCatalog.Get(contentType).UsesCdnListing)
             {
                 throw new ArgumentException(
                     "Maps and stages use the CDN object listing.",

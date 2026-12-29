@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using SynthRiderzManager.Core.Models;
 using Newtonsoft.Json;
 #if !UNITY_6000_2_OR_NEWER
 using MemoryPack;
@@ -125,15 +126,17 @@ namespace SynthRiderzManager.Core
             }
         }
 
-        public static string CustomSongsPath => Path.Join(SynthCustomContentDir, "CustomSongs");
-        public static string CustomStagesPath => Path.Join(SynthCustomContentDir, "CustomStages");
-        public static string CustomPlaylistsPath => Path.Join(SynthCustomContentDir, "CustomPlaylists");
-
+        public static string CustomSongsPath =>
+            ContentTypeCatalog.GetLibraryDirectory(ContentType.Map, SynthCustomContentDir);
+        public static string CustomStagesPath =>
+            ContentTypeCatalog.GetLibraryDirectory(ContentType.Stage, SynthCustomContentDir);
+        public static string CustomPlaylistsPath =>
+            ContentTypeCatalog.GetLibraryDirectory(ContentType.Playlist, SynthCustomContentDir);
         public static string CustomAvatarsPath =>
-            !Directory.Exists(Path.Join(SynthCustomContentDir, "CustomAvatars")) &&
-            Directory.Exists(Path.Join(SynthCustomContentDir, "Avatars"))
-                ? Path.Join(SynthCustomContentDir, "Avatars")
-                : Path.Join(SynthCustomContentDir, "CustomAvatars");
+            ContentTypeCatalog.GetLibraryDirectory(ContentType.Avatar, SynthCustomContentDir);
+
+        public static string GetContentDirectory(ContentType type) =>
+            ContentTypeCatalog.GetLibraryDirectory(type, SynthCustomContentDir);
 
         public static string SynthDBPath => Path.GetFullPath(Path.Join(SynthCustomContentDir, "SynthDB"));
 
