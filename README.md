@@ -741,6 +741,18 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.5
+
+- Added one timestamped log per run under the platform local application-data folder:
+  `%LOCALAPPDATA%\SynthRiderzManager\Logs\` on Windows,
+  `~/.local/share/SynthRiderzManager/Logs/` on Linux, and the platform equivalent on
+  macOS. Logs are named `srm-YYYY-MM-DD_HHmmss.log`; retention keeps at most the newest
+  10 logs and removes logs older than 30 days.
+- Every `srm` run now starts with `SynthRiderzManager <version>`, and `--debug` enables
+  verbose logs while appending every progress update instead of overwriting the live row.
+- Centralized platform-aware application-data path resolution and path labels, including
+  help output for shared state and log locations.
+
 ## Version 1.26.4
 
 - Zero-download runs keep the summary row
