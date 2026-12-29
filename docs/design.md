@@ -200,6 +200,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract. All CLI, content, download, database, archive, and retry clients use it; no direct progress or row-rendering APIs remain. |
 | D87 | Version banner and append-only debug output | Implemented | `Program`, `ConsoleLogHandler`, `ProgressLogTests`, `CliFunctionalTests`; every invocation prints `SynthRiderzManager <version>` first, and `--debug` enables verbose logs while appending progress updates instead of rewriting rows. |
 | D88 | Timestamped rolling file logs | Implemented | `FileLogWriter`, `FileUtils.GetLogFolder`, `PathDisplay`, `FileLogWriterTests`; one `srm-YYYY-MM-DD_HHmmss.log` per run under local application data, retaining at most the newest 10 logs and removing logs older than 30 days. |
+| D89 | Explicit log levels in verbose and debug output | Implemented | `ConsoleLogHandler`, `ConsoleOutput`, `ProgressLogTests`; verbose and debug lines carry `[INFO]`, `[DEBUG]`, `[WARN]`, or `[ERROR]`, debug progress rows label status and detail separately, and append-only debug rows alternate the base and dark shade for their level. |
 
 ## 1. Product and CLI
 
@@ -2042,12 +2043,13 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.6 is the current release. It formats scan, probe, and walk-summary counts
-with the current locale, skips timestamp finalization when there is no timestamp work,
-and stops append-only `--debug` output from repeating completed phase rows; the first
-probed ID is reported once. It keeps the 1.26.5 `SynthRiderzManager <version>` startup
-banner, `--debug` append-only progress output, and timestamped rolling logs under the
-platform local application-data folder. The 1.26.1 progress model remains: one
+Version 1.26.7 is the current release. It adds explicit `[INFO]`, `[DEBUG]`, `[WARN]`,
+and `[ERROR]` labels to verbose and debug output, labels debug progress status and detail
+rows separately, and alternates the base and dark shade for each level. It keeps the
+1.26.6 locale-aware counts, zero-work timestamp suppression, and single-reporting phase
+behavior; the 1.26.5 `SynthRiderzManager <version>` startup banner, `--debug` append-only
+progress output, and timestamped rolling logs under the platform local application-data
+folder. The 1.26.1 progress model remains: one
 `ProgressReporter` handles operations, loops, and finalization, and routes every remaining
 progress and permanent row client through it. Zero-download runs keep their local-beatmap
 summary visible with the cutoff included, while timestamp finalization uses a new progress

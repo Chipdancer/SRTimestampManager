@@ -1,6 +1,6 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Help is available with `--help`, `-h`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Verbose and debug logs prefix their lines with `[INFO]`, `[DEBUG]`, `[WARN]`, or `[ERROR]`, and debug progress rows alternate the base and dark shade for their level. Help is available with `--help`, `-h`, or `srm help [command]`.
 
 ## Repository layout
 
@@ -740,6 +740,13 @@ srm fix --archive-drafts
   no longer reports those files as unmanaged.
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
+
+## Version 1.26.7
+
+- `--verbose` and `--debug` now label each log line with `[INFO]`, `[DEBUG]`,
+  `[WARN]`, or `[ERROR]`, so status, diagnostics, warnings, and errors are distinct.
+- `--debug` progress rows use `[INFO]` for status and `[DEBUG]` for detail, and
+  alternate the base and dark shade for their level instead of repeating one color.
 
 ## Version 1.26.6
 
