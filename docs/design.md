@@ -2042,9 +2042,12 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.5 is the current release. It adds a `SynthRiderzManager <version>` startup
+Version 1.26.6 is the current release. It formats scan, probe, and walk-summary counts
+with the current locale, skips timestamp finalization when there is no timestamp work,
+and stops append-only `--debug` output from repeating completed phase rows; the first
+probed ID is reported once. It keeps the 1.26.5 `SynthRiderzManager <version>` startup
 banner, `--debug` append-only progress output, and timestamped rolling logs under the
-platform local application-data folder. It keeps the 1.26.1 progress model, where one
+platform local application-data folder. The 1.26.1 progress model remains: one
 `ProgressReporter` handles operations, loops, and finalization, and routes every remaining
 progress and permanent row client through it. Zero-download runs keep their local-beatmap
 summary visible with the cutoff included, while timestamp finalization uses a new progress

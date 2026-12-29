@@ -741,6 +741,15 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.6
+
+- Scan, probe, and walk-summary counts now use the current locale consistently, so
+  `5559` is shown as `5,559` in an en-US locale.
+- Download finalization no longer reports `Updating timestamps for 0 beatmaps...` when
+  there is no timestamp work to do.
+- `--debug` no longer repeats a completed phase row, and the first probed beatmap ID is
+  reported once instead of twice.
+
 ## Version 1.26.5
 
 - Added one timestamped log per run under the platform local application-data folder:
