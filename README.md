@@ -735,6 +735,22 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.3
+
+- Routed all progress and permanent row output through `ProgressReporter`. Removed the
+  remaining `ConsoleOutput.WriteProgress`, `WriteProgressDetail`, and `WriteRowLine`
+  bypasses, and moved CLI result lists, archive summaries, CDN backfill, API archiving,
+  mapper refresh, and download milestones onto the shared reporter.
+- Added `ProgressReporter.Error` for permanent error rows, made `ArchiveSummary` always
+  create a reporter, and added regression coverage for reporter errors and fallback output.
+- Database cleanup now completes with `No database entries removed from the local library
+  (0.0s)` or `Removed N database entries from the local library (0.0s)` instead of
+  appending `None removed` to the scan title.
+- Temporary download directories are announced only when download work is found, using
+  `Temporary download directory: <path>` with the label highlighted.
+- Walk summaries now overwrite the final `Probing beatmap ID ...` row instead of leaving
+  it above the completed summary.
+
 ## Version 1.26.2
 
 - Fixed content-root path abbreviation taking precedence over `%LOCALAPPDATA%`, so
