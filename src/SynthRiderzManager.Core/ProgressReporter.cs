@@ -22,6 +22,7 @@ namespace SynthRiderzManager.Core
         private readonly RowColorAlternator _verboseRowColors = new();
         private readonly bool _live;
         private readonly bool _infoWhenNotLive;
+        private readonly bool _verboseRows;
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private string? _title;
         private string? _phase;
@@ -31,7 +32,8 @@ namespace SynthRiderzManager.Core
         public ProgressReporter(
             ILogHandler logger,
             bool liveProgress = true,
-            bool infoWhenNotLive = false)
+            bool infoWhenNotLive = false,
+            bool verboseRows = false)
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _progress = logger as IProgressLogHandler;
@@ -44,6 +46,7 @@ namespace SynthRiderzManager.Core
             _rows = logger as IRowLogHandler;
             _live = liveProgress && _progress != null;
             _infoWhenNotLive = infoWhenNotLive;
+            _verboseRows = verboseRows;
         }
 
         public bool IsLive => _live;
@@ -56,6 +59,13 @@ namespace SynthRiderzManager.Core
         {
             _title = title;
             _timer.Restart();
+            if (_verboseRows)
+            {
+                _logger.DebugLog(
+                    title.EndsWith("...", StringComparison.Ordinal) ? title : $"{title}...");
+                return;
+            }
+
             if (_live)
             {
                 _hasDetail = true;
@@ -269,6 +279,16 @@ namespace SynthRiderzManager.Core
             if (includeElapsed)
             {
                 summary += $" ({NumberFormatter.FormatDuration(_timer.Elapsed)}s)";
+            }
+
+            if (_verboseRows)
+            {
+                if (_live)
+                {
+                    _progress!.CompleteProgressLog();
+                }
+                _logger.DebugLog(summary);
+                return;
             }
 
             if (_live)

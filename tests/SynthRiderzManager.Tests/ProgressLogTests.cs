@@ -71,6 +71,42 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void VerboseRows_StartAndCompleteUseInfoPrefixesAndElapsed()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger, verboseRows: true);
+            try
+            {
+                ConsoleLogHandler.DebugMode = true;
+                progress.Start("Saving local database...");
+                progress.Complete("Saved local database", includeElapsed: true);
+            }
+            finally
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+
+            IReadOnlyList<string> rows = console.Rows;
+            Assert.Contains(rows, row => row.Contains("[INFO] Saving local database..."));
+            Assert.Contains(rows, row => row.Contains("[INFO] Saved local database") && row.Contains("s)"));
+        }
+
+        [Fact]
+        public void VerboseRows_AreSilentWithoutVerbose()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger, verboseRows: true);
+
+            progress.Start("Saving local database...");
+            progress.Complete("Saved local database", includeElapsed: true);
+
+            Assert.DoesNotContain(console.Rows, row => row.Contains("Saving local database"));
+            Assert.DoesNotContain(console.Rows, row => row.Contains("Saved local database"));
+        }
+
+        [Fact]
         public void ProgressReporter_ErrorWritesAPermanentErrorRow()
         {
             var console = new FakeConsole { WindowWidth = 100 };

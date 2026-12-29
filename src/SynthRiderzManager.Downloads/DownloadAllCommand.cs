@@ -480,10 +480,7 @@ public class DownloadAllCommand
 
         if (scanAll)
         {
-            if (!verbose)
-            {
-                progress.Status("Checking the latest published beatmap ID...");
-            }
+            progress.Status("Checking the latest published beatmap ID...");
             latestPublishedBeatmapId = await synthriderzRepo.GetLatestPublishedBeatmapId(cancellationToken);
             if (latestPublishedBeatmapId.HasValue)
             {
@@ -527,10 +524,7 @@ public class DownloadAllCommand
                 PublishedMapPeriod.AllTime => DateTime.UnixEpoch,
                 _ => GetIncrementalCutoff(customFileManager.db.GetLastDownloadedTime())
             };
-            if (!verbose)
-            {
-                progress.Status($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
-            }
+            progress.Status($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
             result = await mapRepo.TryDownloadWithFallbacks(
                 cutoffTimeUtc,
                 null,
@@ -549,16 +543,20 @@ public class DownloadAllCommand
 
         // The published-at listing contains newly published status changes; avoid re-fetching every cached unpublished ID.
         var apiMaps = customFileManager.GetCachedApiMapMetadata();
-        if (!verbose && apiMaps.Count > 0)
+        if (apiMaps.Count > 0)
         {
             progress.Status($"Processing metadata for {Pluralize.Count(apiMaps.Count, "beatmap")}...");
         }
+        progress.Status("Resolving duplicate hash conflicts...");
         await synthriderzRepo.ResolveDuplicateHashConflicts(cancellationToken);
         if (moveOldVersions)
         {
+            progress.Status("Archiving superseded installed versions...");
             await synthriderzRepo.ArchiveSupersededInstalledVersions(apiMaps);
         }
+        progress.Status("Synchronizing unpublished copies...");
         await synthriderzRepo.SyncUnpublishedCopies(apiMaps);
+        progress.Status("Synchronizing private copies...");
         await synthriderzRepo.SyncPrivateCopies(apiMaps);
         if (scanAll)
         {
@@ -582,6 +580,7 @@ public class DownloadAllCommand
             synthriderzRepo.RemoveIdenticalArchivedVersions();
         }
 
+        progress.Status("Removing identical duplicate map copies...");
         int removedIdenticalCopies = await synthriderzRepo.RemoveIdenticalMapCopies();
         if (removedIdenticalCopies > 0)
         {
@@ -598,12 +597,11 @@ public class DownloadAllCommand
         {
             progress.Status($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
         }
-        var finalizationProgress = new ProgressReporter(
-            logger,
-            liveProgress: verbose && !Console.IsOutputRedirected);
-        void PostStatus(string message) => finalizationProgress.Phase(message);
-        void PostDetail(string message) => finalizationProgress.Detail(message);
-        void CompletePostStatus(string message) => finalizationProgress.Complete(message);
+        ProgressReporter CreateFinalizationProgress() =>
+            new(
+                logger,
+                liveProgress: verbose && !Console.IsOutputRedirected,
+                verboseRows: true);
 
         bool canWriteSynthDb = dryRun || SynthRidersProcessGuard.EnsureNotRunning(
             logger,
@@ -638,9 +636,11 @@ public class DownloadAllCommand
                 .ToArray();
         if (!dryRun && (refreshTimestamps || timestampMapPaths.Length > 0))
         {
-            PostStatus(refreshTimestamps
+            using var timestampProgress = CreateFinalizationProgress();
+            timestampProgress.Start(refreshTimestamps
                 ? "Updating timestamps for installed beatmaps..."
                 : $"Updating timestamps for {Pluralize.Count(timestampMapPaths.Length, "beatmap")}...");
+            string? timestampSummary = null;
             await customFileManager.UpdateSynthDBTimestamps(
                 apiMaps,
                 scanUnindexed: true,
@@ -649,16 +649,32 @@ public class DownloadAllCommand
                 skipInitialProcessGuard: true,
                 suppressDatabaseSave: true,
                 reportProgress: false,
-                status: PostStatus,
+                status: timestampProgress.Status,
                 suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb,
-                progressStatus: PostDetail);
+                progressStatus: message =>
+                {
+                    timestampSummary = message;
+                    timestampProgress.Detail(message);
+                });
+            timestampProgress.Complete(
+                timestampSummary ?? "Timestamp update complete",
+                includeElapsed: timestampSummary == null);
         }
         if (!dryRun && canWriteSynthDb)
         {
-            if (timestampMapPaths.Length > 0 && deferSynthDbTimestampWrites)
+            bool hasSynthDbInsertWork = newlyAddedMapPaths.Length > 0 ||
+                pendingInsertMapPaths.Length > 0 ||
+                outstandingMapPaths.Length > 0;
+            using var insertProgress = CreateFinalizationProgress();
+            if (hasSynthDbInsertWork)
             {
-                PostStatus("Adding new SynthDB tracks...");
+                insertProgress.Start("Adding new SynthDB tracks...");
             }
+            else
+            {
+                insertProgress.SuppressCompletion();
+            }
+            string? insertSummary = null;
             SynthDbUpdateResult synthDbResult =
                 await customFileManager.InsertSynthDbTracksForDownloadedMaps(
                     apiMaps,
@@ -668,8 +684,20 @@ public class DownloadAllCommand
                     skipInitialProcessGuard: true,
                     suppressDatabaseSave: true,
                     reportProgress: false,
-                    status: PostStatus,
-                    progressStatus: PostDetail);
+                    status: hasSynthDbInsertWork ? insertProgress.Status : null,
+                    progressStatus: message =>
+                    {
+                        insertSummary = message;
+                        insertProgress.Detail(message);
+                    });
+            if (hasSynthDbInsertWork)
+            {
+                insertProgress.Complete(
+                    insertSummary ?? (synthDbResult.Success
+                        ? "SynthDB tracks current"
+                        : "SynthDB track update failed"),
+                    includeElapsed: true);
+            }
             if (synthDbResult.Success)
             {
                 customFileManager.RemovePendingSynthDbUpdates(
@@ -698,19 +726,35 @@ public class DownloadAllCommand
                 needsTimestamp: true);
             if (queuedSynthDbUpdates > 0)
             {
-                PostStatus("Queued SynthDB updates until Synth Riders closes.");
+                logger.InfoLog("Queued SynthDB updates until Synth Riders closes.");
             }
         }
 
         if (!dryRun && canWriteSynthDb)
         {
-            await customFileManager.ApplyPendingSynthDbUpdates(
-                apiMaps,
-                cancellationToken: cancellationToken,
-                suppressDatabaseSave: true,
-                reportProgress: false,
-                status: PostStatus,
-                progressStatus: PostDetail);
+            if (customFileManager.GetPendingSynthDbUpdates().Count > 0)
+            {
+                using var applyProgress = CreateFinalizationProgress();
+                applyProgress.Start("Applying pending SynthDB updates...");
+                int applied = await customFileManager.ApplyPendingSynthDbUpdates(
+                    apiMaps,
+                    cancellationToken: cancellationToken,
+                    suppressDatabaseSave: true,
+                    reportProgress: false,
+                    status: applyProgress.Status,
+                    progressStatus: applyProgress.Detail);
+                applyProgress.Complete(
+                    $"Applied {Pluralize.Count(applied, "pending SynthDB update")}",
+                    includeElapsed: true);
+            }
+            else
+            {
+                await customFileManager.ApplyPendingSynthDbUpdates(
+                    apiMaps,
+                    cancellationToken: cancellationToken,
+                    suppressDatabaseSave: true,
+                    reportProgress: false);
+            }
         }
 
         if (allVersions && cdnEndId.HasValue && result.Success)
@@ -763,10 +807,17 @@ public class DownloadAllCommand
                 customFileManager.db.SetLastDownloadedTime(runStartTime);
             }
 
-            PostStatus("Saving local database...");
-            if (!await customFileManager.db.Save(reportProgress: false))
+            using (var saveProgress = CreateFinalizationProgress())
             {
-                logger.ErrorLog("Failed to save local database after downloads.");
+                saveProgress.Start("Saving local database...");
+                bool saved = await customFileManager.db.Save(reportProgress: false);
+                saveProgress.Complete(
+                    saved ? "Saved local database" : "Failed to save local database",
+                    includeElapsed: true);
+                if (!saved)
+                {
+                    logger.ErrorLog("Failed to save local database after downloads.");
+                }
             }
 
             string failedSummary = result.NewMapsFailed > 0
@@ -775,7 +826,7 @@ public class DownloadAllCommand
             string queuedSummary = queuedSynthDbUpdates > 0
                 ? $"; {Pluralize.Count(queuedSynthDbUpdates, "SynthDB update")} queued"
                 : "";
-            CompletePostStatus((result.NewMapsFound == 0
+            logger.InfoLog((result.NewMapsFound == 0
                     ? "No new beatmaps found; nothing downloaded."
                     : $"Downloaded {NumberFormatter.FormatCount(result.NewMapsDownloaded)} of " +
                       $"{NumberFormatter.FormatCount(result.NewMapsFound)} new beatmaps{failedSummary}") +
