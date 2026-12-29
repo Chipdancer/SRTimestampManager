@@ -36,12 +36,12 @@ namespace SynthRiderzManager.Core
                 ? "%LOCALAPPDATA%"
                 : "~/.local/share";
             if (TryReplacePrefix(fullPath, appData, appDataLabel, out string abbreviated) ||
-                TryReplacePrefix(fullPath, localAppData, localAppDataLabel, out abbreviated) ||
                 TryReplacePrefix(
                     fullPath,
                     contentRoot ?? FileUtils.SynthCustomContentDir,
                     "<Content Root>",
-                    out abbreviated))
+                    out abbreviated) ||
+                TryReplacePrefix(fullPath, localAppData, localAppDataLabel, out abbreviated))
             {
                 return abbreviated;
             }

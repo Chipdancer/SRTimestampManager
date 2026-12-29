@@ -2039,10 +2039,11 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.1 is the current release. It consolidates progress output onto one
-`ProgressReporter` model for operations, loops, and finalization; the old
-`OperationReporter` and `PhaseProgressLog` helpers are gone. The shared content-type
-catalog and content-type-aware deferred SynthDB writes introduced in 1.26.0 remain.
+Version 1.26.2 is the current release. It keeps the 1.26.1 progress model, where one
+`ProgressReporter` handles operations, loops, and finalization, and restores content-root
+precedence in `PathDisplay.Abbreviate` so paths under the configured content root use the
+`<Content Root>` label. The shared content-type catalog and content-type-aware deferred
+SynthDB writes introduced in 1.26.0 remain.
 Version 1.25.15 added incremental finalization, deferred map writes in `library.sqlite`,
 and timestamped database backups. Version 1.25.11 added startup load messages using `from`, report
 accepts a content root anywhere, shared-hash local files are labelled in reports,

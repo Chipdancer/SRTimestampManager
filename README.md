@@ -735,6 +735,12 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.2
+
+- Fixed content-root path abbreviation taking precedence over `%LOCALAPPDATA%`, so
+  Windows paths under the configured content root display as `<Content Root>` again.
+- Restores the Windows path-display contract and the Windows test run.
+
 ## Version 1.26.1
 
 - Progress reporting now uses one `ProgressReporter` model across downloads, CDN
