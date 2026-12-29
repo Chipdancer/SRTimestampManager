@@ -346,26 +346,25 @@ public class DownloadAllCommand
         }
 
         var runStartTime = DateTime.UtcNow;
+        var logger = new ConsoleLogHandler();
+        logger.Verbose = verbose;
 
         // If we have an override for the synth directory, use that
         if (synthDir != null)
         {
             if (!reconcile)
             {
-                Debug.Log($"Content Root: '{synthDir}'");
+                logger.InfoLog($"Content Root: '{synthDir}'");
             }
             synthDir = ContentRootResolver.Normalize(synthDir);
             if (!Directory.Exists(synthDir))
             {
-                Debug.LogError($"Override synth dir '{synthDir}' doesn't exist!");
+                logger.ErrorLog($"Override synth dir '{synthDir}' doesn't exist!");
                 return 2;
             }
 
             FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
         }
-
-        var logger = new ConsoleLogHandler();
-        logger.Verbose = verbose;
         var progress = new ProgressReporter(
             logger,
             liveProgress: false,

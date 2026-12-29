@@ -151,6 +151,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void VerboseProgress_UsesTheSameLevelPrefixes()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console) { Verbose = true };
+
+            logger.ProgressLog("status", 0);
+            logger.ProgressLog("detail", 1);
+            logger.RecordProgressLog("event");
+            logger.CompleteProgressLog();
+
+            IReadOnlyList<string> rows = console.Rows;
+            Assert.Contains(rows, row => row.Contains("[INFO] status"));
+            Assert.Contains(rows, row => row.Contains("[DEBUG] detail"));
+            Assert.Contains(rows, row => row.Contains("[INFO] event"));
+        }
+
+        [Fact]
         public void DebugMode_PhaseTransitionsDoNotRepeatCompletedPhases()
         {
             var console = new FakeConsole { WindowWidth = 100 };
@@ -318,7 +335,7 @@ namespace SynthRiderzManager.Tests
         public void RowLog_AlternatesDownloadedBeatmapShades()
         {
             var console = new FakeConsole { WindowWidth = 120 };
-            var logger = new ConsoleLogHandler(console);
+            var logger = new ConsoleLogHandler(console) { Verbose = true };
             var colors = new RowColorAlternator();
 
             logger.ProgressLog("Downloading beatmaps: 0/2", 0);

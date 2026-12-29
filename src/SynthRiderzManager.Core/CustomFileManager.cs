@@ -1110,6 +1110,7 @@ namespace SynthRiderzManager.Core
             var progressTimer = Stopwatch.StartNew();
             List<string> mapPaths = GetAllCustomMapPaths().ToList();
             int total = mapPaths.Count;
+            string? lastStatus = null;
             void ReportProgress(bool force = false)
             {
                 if (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1) && numProcessed % 100 != 0)
@@ -1118,6 +1119,11 @@ namespace SynthRiderzManager.Core
                 }
 
                 string status = $"Checked {numProcessed}/{total} local map files | Updated {numUpdated}";
+                if (status == lastStatus)
+                {
+                    return;
+                }
+                lastStatus = status;
                 if (progress.IsLive)
                 {
                     progress.Status("Applying resolved timestamps...");

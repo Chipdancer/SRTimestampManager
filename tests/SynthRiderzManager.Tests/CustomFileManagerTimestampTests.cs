@@ -630,6 +630,28 @@ namespace SynthRiderzManager.Tests
 
 
         [Fact]
+        public async Task ApplyResolvedTimestamps_DoesNotRepeatUnchangedStatus()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            Directory.CreateDirectory(Path.Combine(synthRoot, "CustomSongs"));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+
+                await manager.ApplyResolvedTimestamps();
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Single(_logger.DebugMessages.FindAll(
+                message => message == "Checked 0/0 local map files | Updated 0"));
+        }
+
+        [Fact]
         public async Task ApplyResolvedTimestamps_UpdatesNestedSubdirectory()
         {
             string synthRoot = Path.Combine(_directory, "SynthRidersUC");
