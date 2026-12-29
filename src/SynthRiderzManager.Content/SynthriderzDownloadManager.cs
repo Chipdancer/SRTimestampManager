@@ -3015,9 +3015,6 @@ namespace SynthRiderzManager.Content
             bool suppressDatabaseSave = false,
             bool finalizeProgress = true)
         {
-            logger.DebugLog(
-                $"Downloading published beatmaps since {sinceTime.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
-
             if (customFileManager.DryRun)
             {
                 List<MapItem>? previewMaps = await GetMapsSinceTimeForDifficulties(
@@ -3059,14 +3056,14 @@ namespace SynthRiderzManager.Content
                 newMapsFound = mapsToDownload.Count;
                 LogProgress(
                     $"{NumberFormatter.FormatCount(customFileManager.db.GetNumberOfMaps())} local beatmaps | " +
-                    $"{Pluralize.Count(newMapsFound, "new beatmap")} to download",
+                    $"{Pluralize.Count(newMapsFound, "new beatmap")} to download since " +
+                    $"{sinceTime.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}",
                     0);
                 if (newMapsFound == 0)
                 {
-                    if (finalizeProgress)
-                    {
-                        CompleteProgressLog();
-                    }
+                    // Keep the zero-download summary visible; later timestamp finalization
+                    // owns a new live block instead of overwriting this row.
+                    CompleteProgressLog();
                     return new DownloadResult(true, 0);
                 }
 

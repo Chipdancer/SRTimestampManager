@@ -252,6 +252,46 @@ namespace SynthRiderzManager.Tests
                 Assert.Contains(
                     progress.ProgressRows,
                     row => row.Message.StartsWith("Downloaded 1 beatmap", StringComparison.Ordinal));
+                Assert.Contains(
+                    progress.ProgressRows,
+                    row => row.Message.Contains("new beatmap to download since"));
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+        }
+
+        [Fact]
+        public async Task DownloadSongsSinceTime_KeepsTheZeroDownloadSummaryVisible()
+        {
+            string synthRoot = Path.Combine(_directory, "SynthRidersUC");
+            Directory.CreateDirectory(Path.Combine(synthRoot, "CustomSongs"));
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                using var server = new TestHttpServer();
+                server.Enqueue(200, "{\"pagecount\":1,\"data\":[]}");
+                var progress = new RecordingProgressLogger();
+                var downloadManager = new TestDownloadManager(
+                    progress,
+                    new CustomFileManager(progress),
+                    server.BaseUrl + "download",
+                    server.BaseUrl + "beatmaps");
+
+                await downloadManager.DownloadSongsSinceTime(
+                    DateTimeOffset.UtcNow.AddDays(-1),
+                    null,
+                    CancellationToken.None);
+
+                Assert.Contains(
+                    progress.ProgressRows,
+                    row => row.Message.Contains("local beatmaps | 0 new beatmaps to download since"));
+                Assert.True(progress.CompletedBlocks >= 1);
+                Assert.DoesNotContain(
+                    progress.DebugMessages,
+                    message => message.Contains("Downloading published beatmaps since"));
             }
             finally
             {
