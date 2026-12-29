@@ -22,6 +22,8 @@ namespace SynthRiderzManager.Core
         private readonly RowColorAlternator _verboseRowColors = new();
         private readonly bool _live;
         private readonly bool _infoWhenNotLive;
+        // Keeps each start and completion as a permanent verbose row instead of
+        // replacing a live phase row.
         private readonly bool _verboseRows;
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private string? _title;
