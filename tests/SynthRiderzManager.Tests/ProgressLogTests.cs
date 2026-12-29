@@ -151,20 +151,36 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void VerboseProgress_UsesTheSameLevelPrefixes()
+        public void VerboseProgress_UsesInfoPrefixesWithoutDebugRows()
         {
             var console = new FakeConsole { WindowWidth = 100 };
             var logger = new ConsoleLogHandler(console) { Verbose = true };
 
             logger.ProgressLog("status", 0);
             logger.ProgressLog("detail", 1);
+            logger.DebugLog("diagnostic");
             logger.RecordProgressLog("event");
             logger.CompleteProgressLog();
 
             IReadOnlyList<string> rows = console.Rows;
             Assert.Contains(rows, row => row.Contains("[INFO] status"));
-            Assert.Contains(rows, row => row.Contains("[DEBUG] detail"));
+            Assert.Contains(rows, row => row.Contains("[INFO] detail"));
+            Assert.Contains(rows, row => row.Contains("[INFO] diagnostic"));
             Assert.Contains(rows, row => row.Contains("[INFO] event"));
+            Assert.DoesNotContain(rows, row => row.Contains("[DEBUG]"));
+        }
+
+        [Fact]
+        public void VerboseEmptyProgress_DoesNotWriteALevelPrefix()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console) { Verbose = true };
+
+            logger.ProgressLog("", 1);
+            logger.CompleteProgressLog();
+
+            Assert.DoesNotContain(console.Rows, row => row.Contains("[INFO]"));
+            Assert.DoesNotContain(console.Rows, row => row.Contains("[DEBUG]"));
         }
 
         [Fact]

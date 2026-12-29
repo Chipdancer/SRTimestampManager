@@ -142,12 +142,12 @@ namespace SynthRiderzManager.Core
 
         public void DebugLog(string message)
         {
-            if (!Verbose)
+            if (!Verbose || string.IsNullOrEmpty(message))
             {
                 return;
             }
 
-            string text = FormatLevel("DEBUG", message);
+            string text = FormatLevel(DebugMode ? "DEBUG" : "INFO", message);
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(text);
 #else
@@ -200,8 +200,16 @@ namespace SynthRiderzManager.Core
         private string FormatLevel(string level, string message) =>
             Verbose ? $"[{level}] {message}" : message;
 
-        private string FormatProgressLevel(string message, int line) =>
-            Verbose ? $"[{(line == 1 ? "DEBUG" : "INFO")}] {message}" : message;
+        private string FormatProgressLevel(string message, int line)
+        {
+            if (!Verbose || string.IsNullOrEmpty(message))
+            {
+                return message ?? string.Empty;
+            }
+
+            string level = DebugMode && line == 1 ? "DEBUG" : "INFO";
+            return $"[{level}] {message}";
+        }
 
         public void InfoRowLog(
             string message,
