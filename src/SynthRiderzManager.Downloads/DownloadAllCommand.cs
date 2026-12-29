@@ -436,7 +436,7 @@ public class DownloadAllCommand
                 customFileManager.db,
                 dryRun,
                 verbose,
-                logger,
+                new ProgressReporter(logger, liveProgress: !Console.IsOutputRedirected),
                 logger,
                 purge);
             return 0;
@@ -595,28 +595,12 @@ public class DownloadAllCommand
         {
             WriteInfo($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
         }
-        var progressLogger = logger as IProgressLogHandler;
-        bool livePostProgress = verbose && progressLogger != null && !Console.IsOutputRedirected;
-        void PostStatus(string message)
-        {
-            if (livePostProgress)
-            {
-                progressLogger!.ProgressLog(message, 0);
-            }
-        }
-
-        void CompletePostStatus(string message)
-        {
-            if (livePostProgress)
-            {
-                progressLogger!.ProgressLog(message, 0);
-                progressLogger.CompleteProgressLog();
-            }
-            else if (verbose)
-            {
-                logger.DebugLog(message);
-            }
-        }
+        var finalizationProgress = new ProgressReporter(
+            logger,
+            liveProgress: verbose && !Console.IsOutputRedirected);
+        void PostStatus(string message) => finalizationProgress.Phase(message);
+        void PostDetail(string message) => finalizationProgress.Detail(message);
+        void CompletePostStatus(string message) => finalizationProgress.Complete(message);
 
         bool canWriteSynthDb = dryRun || SynthRidersProcessGuard.EnsureNotRunning(
             logger,
@@ -664,7 +648,8 @@ public class DownloadAllCommand
             suppressDatabaseSave: true,
             reportProgress: false,
             status: PostStatus,
-            suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb);
+            suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb,
+            progressStatus: PostDetail);
         if (!dryRun && canWriteSynthDb)
         {
             if (timestampMapPaths.Length > 0 && deferSynthDbTimestampWrites)
@@ -680,7 +665,8 @@ public class DownloadAllCommand
                     skipInitialProcessGuard: true,
                     suppressDatabaseSave: true,
                     reportProgress: false,
-                    status: PostStatus);
+                    status: PostStatus,
+                    progressStatus: PostDetail);
             if (synthDbResult.Success)
             {
                 customFileManager.RemovePendingSynthDbUpdates(
@@ -720,7 +706,8 @@ public class DownloadAllCommand
                 cancellationToken: cancellationToken,
                 suppressDatabaseSave: true,
                 reportProgress: false,
-                status: PostStatus);
+                status: PostStatus,
+                progressStatus: PostDetail);
         }
 
         if (allVersions && cdnEndId.HasValue && result.Success)

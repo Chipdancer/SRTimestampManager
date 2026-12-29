@@ -22,7 +22,7 @@ namespace SynthRiderzManager.Core
                 FileUtils.TempPath,
                 $"{prefix}-{Guid.NewGuid():N}");
             Directory.CreateDirectory(Path);
-            _logger?.DebugLog($"Using temporary download directory at {Path}");
+            _logger?.DebugLog($"Using temporary download directory at {PathDisplay.Abbreviate(Path)}");
         }
 
         public void Dispose()
@@ -36,7 +36,7 @@ namespace SynthRiderzManager.Core
             }
             catch (Exception e)
             {
-                _logger?.DebugLog($"Failed to remove temporary directory {Path}: {e.Message}");
+                _logger?.DebugLog($"Failed to remove temporary directory {PathDisplay.Abbreviate(Path)}: {e.Message}");
             }
         }
     }

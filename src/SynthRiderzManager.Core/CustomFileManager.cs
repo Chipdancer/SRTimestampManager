@@ -25,7 +25,7 @@ namespace SynthRiderzManager.Core
         // Metadata is a small JSON object; reject zip entries that would expand into an
         // unbounded allocation before any parsing happens.
         private const long MaxMetadataEntryBytes = 1 * 1024 * 1024;
-        private readonly RowColorAlternator _rowColors = new();
+        private readonly ProgressReporter _progress;
 
         private sealed class SynthDbMetadataTrackRow
         {
@@ -130,6 +130,7 @@ namespace SynthRiderzManager.Core
         public CustomFileManager(ILogHandler logger)
         {
             this.logger = logger;
+            _progress = new ProgressReporter(logger);
             db = new LocalDatabase(logger);
         }
 
@@ -494,17 +495,7 @@ namespace SynthRiderzManager.Core
             return Array.Empty<string>();
         }
 
-        private void LogRow(string message)
-        {
-            if (logger is IRowLogHandler rowLogger)
-            {
-                rowLogger.RowLog(message, _rowColors, ConsoleOutput.GetLogColor(message));
-            }
-            else
-            {
-                logger.DebugLog(message);
-            }
-        }
+        private void LogRow(string message) => _progress.Event(message, verboseOnly: true);
 
         /// Returns a new list with all maps in the source list that aren't contained in the user's custom song directory already
         public List<MapItem> FilterOutExistingMaps(List<MapItem> maps)
@@ -625,10 +616,12 @@ namespace SynthRiderzManager.Core
                 var files = GetActiveCustomMapPaths();
                 // This will implicitly remove any entries that are only present in the db.
                 totalFiles = files.Length;
-                using var operation = new OperationReporter(
+                using var operation = new ProgressReporter(
                     logger,
-                    "Updating local library database with map files");
-                operation.Detail(
+                    liveProgress: !Console.IsOutputRedirected,
+                    infoWhenNotLive: true);
+                operation.Start("Updating local library database with map files");
+                operation.Event(
                     $"{Pluralize.Count(files.Length, "file")} found on disk, " +
                     $"{Pluralize.Count(db.GetNumberOfMaps(), "entry", "entries")} in database.");
                 var progressTimer = Stopwatch.StartNew();
@@ -640,9 +633,8 @@ namespace SynthRiderzManager.Core
                         return;
                     }
 
-                    operation.Progress(
-                        $"Scanning installed beatmaps... {scannedCount}/{totalFiles} | Indexed {indexedCount}",
-                        1);
+                    operation.Detail(
+                        $"Scanning installed beatmaps... {scannedCount}/{totalFiles} | Indexed {indexedCount}");
                     progressTimer.Restart();
                 }
 
@@ -652,9 +644,8 @@ namespace SynthRiderzManager.Core
                     if (cancellationToken.IsCancellationRequested)
                     {
                         scanCancelled = true;
-                        operation.Progress(
-                            $"Scan cancelled after {scannedCount}/{totalFiles} files",
-                            1);
+                        operation.Detail(
+                            $"Scan cancelled after {scannedCount}/{totalFiles} files");
                         return;
                     }
 
@@ -748,7 +739,8 @@ namespace SynthRiderzManager.Core
                     $"{NumberFormatter.FormatCount(indexedCount)} indexed, " +
                     $"{NumberFormatter.FormatCount(addedCount)} added, " +
                     duplicateSummary +
-                    $"{NumberFormatter.FormatCount(skippedCount)} skipped");
+                    $"{NumberFormatter.FormatCount(skippedCount)} skipped",
+                    includeElapsed: true);
             }
             catch (System.Exception e)
             {
@@ -1105,8 +1097,9 @@ namespace SynthRiderzManager.Core
                     ? byHash
                     : null;
             }
-            var progressLogger = logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null;
+            var progress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected);
             var progressTimer = Stopwatch.StartNew();
             List<string> mapPaths = GetAllCustomMapPaths().ToList();
             int total = mapPaths.Count;
@@ -1118,10 +1111,10 @@ namespace SynthRiderzManager.Core
                 }
 
                 string status = $"Checked {numProcessed}/{total} local map files | Updated {numUpdated}";
-                if (useLiveProgress && progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog("Applying resolved timestamps...", 0);
-                    progressLogger.ProgressLog(status, 1);
+                    progress.Status("Applying resolved timestamps...");
+                    progress.Detail(status);
                 }
                 else
                 {
@@ -1206,22 +1199,12 @@ namespace SynthRiderzManager.Core
                 }
 
                 ReportProgress(force: true);
-                string summary = $"Timestamp update complete: {total} local map files checked ({numUpdated} updated).";
-                if (progressLogger != null)
-                {
-                    progressLogger.ProgressLog(summary, 0);
-                }
-                else
-                {
-                    logger.DebugLog(summary);
-                }
+                progress.Complete(
+                    $"Timestamp update complete: {total} local map files checked ({numUpdated} updated).");
             }
             finally
             {
-                if (useLiveProgress && progressLogger != null)
-                {
-                    progressLogger.CompleteProgressLog();
-                }
+                progress.Close();
             }
         }
 
@@ -1237,7 +1220,8 @@ namespace SynthRiderzManager.Core
             bool suppressDatabaseSave = false,
             bool reportProgress = true,
             Action<string>? status = null,
-            bool suppressSynthDbWrites = false)
+            bool suppressSynthDbWrites = false,
+            Action<string>? progressStatus = null)
         {
             if (DryRun)
             {
@@ -1353,18 +1337,24 @@ namespace SynthRiderzManager.Core
             int numFromApi = 0;
             int numFromArchives = 0;
             bool timestampStateChanged = false;
-            var progressLogger = logger as IProgressLogHandler;
-            bool useLiveProgress = reportProgress && progressLogger != null;
+            var progress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected);
+            bool useLiveProgress = reportProgress && progress.IsLive;
             var timestampTimer = Stopwatch.StartNew();
 
             void ReportStatus()
             {
                 string status =
                     $"Scanned {scannedCount}/{totalCount} | Updated {numProcessed} | API {numFromApi} | Archive {numFromArchives} | Missing {missingCount}";
-                if (useLiveProgress && progressLogger != null)
+                if (useLiveProgress)
                 {
-                    progressLogger.ProgressLog("Updating SynthDB timestamps...", 0);
-                    progressLogger.ProgressLog(status, 1);
+                    progress.Status("Updating SynthDB timestamps...");
+                    progress.Detail(status);
+                }
+                else if (progressStatus != null)
+                {
+                    progressStatus(status);
                 }
                 else if (scannedCount == 0 || scannedCount % 500 == 0 || scannedCount == totalCount)
                 {
@@ -1648,11 +1638,34 @@ namespace SynthRiderzManager.Core
                     }
                     else
                     {
+                        progressStatus?.Invoke("Backed up SynthDB.");
                         using var conn = OpenSynthDbForWrite();
                         var cmdUpdateByHash = conn.CreateCommand(
                             @"UPDATE TracksCache SET date_created = @date_created WHERE leaderboard_hash = @leaderboard_hash AND (date_created IS NULL OR date_created <> @date_created)");
                         var cmdUpdateByFileName = conn.CreateCommand(
                             @"UPDATE TracksCache SET date_created = @date_created WHERE file_name = @file_name AND (date_created IS NULL OR date_created <> @date_created)");
+                        int timestampUpdatesApplied = 0;
+                        int timestampUpdateTotal = pendingTimestampUpdates.Count;
+                        var timestampUpdateTimer = Stopwatch.StartNew();
+                        void ReportTimestampUpdateProgress(bool force = false)
+                        {
+                            if (progressStatus == null)
+                            {
+                                return;
+                            }
+
+                            if (!force &&
+                                timestampUpdatesApplied % 100 != 0 &&
+                                timestampUpdateTimer.Elapsed < TimeSpan.FromSeconds(1))
+                            {
+                                return;
+                            }
+
+                            progressStatus(
+                                $"Updating SynthDB timestamps: {timestampUpdatesApplied}/{timestampUpdateTotal}");
+                            timestampUpdateTimer.Restart();
+                        }
+
                         conn.RunInTransaction(() =>
                         {
                             if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB timestamps"))
@@ -1660,6 +1673,7 @@ namespace SynthRiderzManager.Core
                                 throw new InvalidOperationException("SynthRiders started during the timestamp update.");
                             }
 
+                            ReportTimestampUpdateProgress(force: true);
                             foreach (var pending in pendingTimestampUpdates)
                             {
                                 cancellationToken.ThrowIfCancellationRequested();
@@ -1689,6 +1703,8 @@ namespace SynthRiderzManager.Core
                                 }
 
                                 numProcessed += synthDbRows;
+                                timestampUpdatesApplied++;
+                                ReportTimestampUpdateProgress();
                                 if (pending.Map?.Timestamp is not { } timestampState)
                                 {
                                     continue;
@@ -1720,6 +1736,7 @@ namespace SynthRiderzManager.Core
                                             : (synthDbRows > 0 ? TimestampStates.SynthDbOnly : TimestampStates.Applied);
                             }
 
+                            ReportTimestampUpdateProgress(force: true);
                             if (!SynthRidersProcessGuard.EnsureNotRunning(logger, "commit SynthDB timestamp updates"))
                             {
                                 throw new InvalidOperationException("SynthRiders started during the timestamp update.");
@@ -1759,16 +1776,11 @@ namespace SynthRiderzManager.Core
                   $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)";
             if (reportProgress)
             {
-                if (useLiveProgress && progressLogger != null)
-                {
-                    progressLogger.ProgressLog(timestampSummary, 0);
-                    progressLogger.ProgressLog("", 1);
-                    progressLogger.CompleteProgressLog();
-                }
-                else
-                {
-                    logger.DebugLog(timestampSummary);
-                }
+                progress.Complete(timestampSummary);
+            }
+            else if (progressStatus != null)
+            {
+                progressStatus(timestampSummary);
             }
         }
 
@@ -2565,7 +2577,8 @@ namespace SynthRiderzManager.Core
             bool skipInitialProcessGuard = false,
             bool suppressDatabaseSave = false,
             bool reportProgress = true,
-            Action<string>? status = null)
+            Action<string>? status = null,
+            Action<string>? progressStatus = null)
         {
             if (DryRun)
             {
@@ -2619,6 +2632,7 @@ namespace SynthRiderzManager.Core
             {
                 return new SynthDbUpdateResult(0, 0, 0, false);
             }
+            progressStatus?.Invoke("Backed up SynthDB.");
 
             int inserted = 0;
             int updated = 0;
@@ -2641,6 +2655,8 @@ namespace SynthRiderzManager.Core
                     }
 
                     cancellationToken.ThrowIfCancellationRequested();
+                    progressStatus?.Invoke(
+                        $"Inserting SynthDB tracks: {paths.Count} new | {outstandingPaths.Count} existing");
                     SynthDbTrackWriteResult writeResult = InsertDownloadedTracks(
                         conn,
                         paths,
@@ -2666,21 +2682,19 @@ namespace SynthRiderzManager.Core
                 logger.ErrorLog($"Failed to insert downloaded SynthDB tracks: {e.Message}");
             }
 
+            string insertSummary =
+                $"SynthDB update complete: {inserted} inserted | {updated} updated | " +
+                $"{timestampsUpdated} timestamps updated";
             if (reportProgress)
             {
-                if (logger is IProgressLogHandler progressLogger)
-                {
-                    progressLogger.ProgressLog(
-                        $"SynthDB update complete: {inserted} inserted | {updated} updated | " +
-                        $"{timestampsUpdated} timestamps updated",
-                        0);
-                }
-                else
-                {
-                    logger.DebugLog(
-                        $"SynthDB update complete: {inserted} inserted | {updated} updated | " +
-                        $"{timestampsUpdated} timestamps updated");
-                }
+                using var progress = new ProgressReporter(
+                    logger,
+                    liveProgress: !Console.IsOutputRedirected);
+                progress.Complete(insertSummary);
+            }
+            else if (progressStatus != null)
+            {
+                progressStatus(insertSummary);
             }
             if (!suppressDatabaseSave && !await db.Save())
             {
@@ -2700,7 +2714,8 @@ namespace SynthRiderzManager.Core
             CancellationToken cancellationToken = default,
             bool suppressDatabaseSave = false,
             bool reportProgress = true,
-            Action<string>? status = null)
+            Action<string>? status = null,
+            Action<string>? progressStatus = null)
         {
             List<PendingSynthDbUpdate> pending = db.GetPendingSynthDbUpdatesCopy();
             if (pending.Count == 0)
@@ -2725,7 +2740,8 @@ namespace SynthRiderzManager.Core
                     cancellationToken: cancellationToken,
                     suppressDatabaseSave: true,
                     reportProgress: false,
-                    status: status);
+                    status: status,
+                    progressStatus: progressStatus);
                 if (mapResult.Success)
                 {
                     cleared += db.RemovePendingSynthDbUpdates(
@@ -2840,9 +2856,9 @@ namespace SynthRiderzManager.Core
             int numUpdated = 0;
             int numDeleted = 0;
             var unknownSongNames = new List<(string FileName, string? CurrentSongName)>();
-            bool markerProgressStarted = false;
-            var markerProgressLogger = logger as IProgressLogHandler;
-            bool useLiveMarkerProgress = reportProgress && markerProgressLogger != null;
+            var markerProgress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected);
             var markerProgressTimer = Stopwatch.StartNew();
 
             void ReportMarkerProgress(bool force = false)
@@ -2855,16 +2871,15 @@ namespace SynthRiderzManager.Core
                 }
 
                 string status = $"Processed {processedTracks}/{totalTracks} tracks | Updated {numUpdated}";
-                if (useLiveMarkerProgress && markerProgressLogger != null)
+                if (markerProgress.IsLive)
                 {
-                    markerProgressLogger.ProgressLog("Updating SynthDB song markers...", 0);
-                    markerProgressLogger.ProgressLog(status, 1);
+                    markerProgress.Status("Updating SynthDB song markers...");
+                    markerProgress.Detail(status);
                 }
                 else if (reportProgress)
                 {
                     logger.DebugLog(status);
                 }
-                markerProgressStarted = true;
                 markerProgressTimer.Restart();
             }
 
@@ -3299,15 +3314,7 @@ namespace SynthRiderzManager.Core
                         $"Updated {numUpdated} | Deleted {numDeleted}";
                     if (reportProgress)
                     {
-                        if (useLiveMarkerProgress && markerProgressLogger != null)
-                        {
-                            markerProgressLogger.ProgressLog(markerSummary, 0);
-                            markerProgressLogger.ProgressLog("", 1);
-                        }
-                        else
-                        {
-                            logger.DebugLog(markerSummary);
-                        }
+                        markerProgress.Complete(markerSummary);
                     }
                 }
                 catch (OperationCanceledException)
@@ -3320,10 +3327,7 @@ namespace SynthRiderzManager.Core
                 }
                 finally
                 {
-                    if (markerProgressStarted && useLiveMarkerProgress && markerProgressLogger != null)
-                    {
-                        markerProgressLogger.CompleteProgressLog();
-                    }
+                    markerProgress.Close();
                 }
             }
 

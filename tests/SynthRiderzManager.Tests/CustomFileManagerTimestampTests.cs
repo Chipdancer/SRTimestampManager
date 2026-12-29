@@ -158,6 +158,52 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task UpdateSynthDBTimestamps_ReportsBackupAndRowProgress()
+        {
+            var (synthRoot, mapPath) = CreateSynthMap();
+            string databasePath = Path.Combine(synthRoot, "SynthDB");
+            using (var connection = new SQLiteConnection(databasePath))
+            {
+                connection.Execute(
+                    "CREATE TABLE TracksCache (leaderboard_hash TEXT, file_name TEXT, date_created INTEGER)");
+                connection.Execute(
+                    "INSERT INTO TracksCache (leaderboard_hash, file_name, date_created) VALUES (?, ?, NULL)",
+                    "hash-42",
+                    "song.synth");
+            }
+
+            var statuses = new System.Collections.Generic.List<string>();
+            var details = new System.Collections.Generic.List<string>();
+            string originalOverride = FileUtils.OverrideSynthCustomContentDir;
+            try
+            {
+                FileUtils.OverrideSynthCustomContentDir = synthRoot;
+                var manager = new CustomFileManager(_logger);
+                manager.db.TryAddMap(new MapMetadata(42, "hash-42", mapPath), _logger);
+
+                await manager.UpdateSynthDBTimestamps(
+                    apiMaps: null,
+                    scanUnindexed: true,
+                    filePathsToUpdate: new[] { mapPath },
+                    reportProgress: false,
+                    status: statuses.Add,
+                    progressStatus: details.Add);
+            }
+            finally
+            {
+                FileUtils.OverrideSynthCustomContentDir = originalOverride;
+            }
+
+            Assert.Contains("Backing up SynthDB...", statuses);
+            Assert.Contains("Backed up SynthDB.", details);
+            Assert.Contains(details, message => message.Contains("Updating SynthDB timestamps: 0/1"));
+            Assert.Contains(details, message => message.Contains("Updating SynthDB timestamps: 1/1"));
+            Assert.True(
+                details.Exists(message => message.StartsWith("Finished updating SynthDB timestamps:")),
+                string.Join("\n", details));
+        }
+
+        [Fact]
         public async Task UpdateSynthDBTimestamps_CanDeferSynthDbWritesUntilTheInsertPass()
         {
             string synthRoot = Path.Combine(_directory, "SynthRidersUC");

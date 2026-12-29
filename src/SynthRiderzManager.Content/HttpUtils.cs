@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using SynthRiderzManager.Core;
@@ -77,35 +78,16 @@ namespace SynthRiderzManager.Content
 
         private static class RetryLog
         {
-            private static readonly RowColorAlternator Rows = new();
+            private static readonly ConditionalWeakTable<ILogHandler, ProgressReporter> Reporters = new();
 
-            public static void Warning(ILogHandler logger, string message)
-            {
-                if (logger is IInfoRowLogHandler rows)
-                {
-                    rows.InfoRowLog(message, Rows, ConsoleOutput.WarningColor);
-                }
-                else if (logger is IWarningLogHandler warnings)
-                {
-                    warnings.WarningLog(message);
-                }
-                else
-                {
-                    logger.DebugLog(message);
-                }
-            }
+            public static void Warning(ILogHandler logger, string message) =>
+                Reporter(logger).Warning(message);
 
-            public static void Success(ILogHandler logger, string message)
-            {
-                if (logger is IInfoRowLogHandler rows)
-                {
-                    rows.InfoRowLog(message, Rows, ConsoleOutput.SuccessColor);
-                }
-                else
-                {
-                    logger.DebugLog(message);
-                }
-            }
+            public static void Success(ILogHandler logger, string message) =>
+                Reporter(logger).Event(message, ConsoleOutput.SuccessColor);
+
+            private static ProgressReporter Reporter(ILogHandler logger) =>
+                Reporters.GetValue(logger, static handler => new ProgressReporter(handler));
         }
 
         private static async Task<bool> DelayBeforeRetryAsync(int attempt, CancellationToken cancellationToken)

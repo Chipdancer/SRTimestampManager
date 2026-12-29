@@ -43,6 +43,60 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressReporter_RecordsCompletedPhasesBeforeTheFinalSummary()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger);
+
+            progress.Phase("Updating timestamps for 10 beatmaps...");
+            progress.Detail("Scanned 10/10 | Updated 0");
+            progress.Phase("Backing up SynthDB...");
+            progress.Detail("Updating SynthDB timestamps: 5/10");
+            progress.Phase("Saving local database...");
+            progress.Complete("Downloaded 1 of 1 new beatmaps");
+
+            IReadOnlyList<string> rows = console.Rows;
+            int timestamps = rows.ToList().FindIndex(row => row.Contains("Updating timestamps for"));
+            int backup = rows.ToList().FindIndex(row => row.Contains("Backing up SynthDB..."));
+            int saving = rows.ToList().FindIndex(row => row.Contains("Saving local database..."));
+            int final = rows.ToList().FindIndex(row => row.Contains("Downloaded 1 of 1"));
+
+            string layout = string.Join("\n", rows.Select((row, index) => $"{index}:{row}"));
+            Assert.True(timestamps >= 0, layout);
+            Assert.True(backup > timestamps, layout);
+            Assert.True(saving > backup, layout);
+            Assert.True(final > saving, layout);
+            Assert.Equal(1, rows.Count(row => row.Contains("Backing up SynthDB...")));
+        }
+
+        [Fact]
+        public void ProgressReporter_ResetStartsANewBlockAfterCompletion()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger);
+
+            progress.Start("First operation");
+            progress.Detail("first detail");
+            progress.Complete("First complete");
+            progress.Reset();
+            progress.Start("Second operation");
+            progress.Detail("second detail");
+            progress.Complete("Second complete");
+
+            IReadOnlyList<string> rows = console.Rows;
+            int firstDone = rows.ToList().FindIndex(row => row.Contains("First complete"));
+            int secondDone = rows.ToList().FindIndex(row => row.Contains("Second complete"));
+
+            string layout = string.Join("\n", rows.Select((row, index) => $"{index}:{row}"));
+            Assert.True(firstDone >= 0, layout);
+            Assert.True(secondDone > firstDone, layout);
+            Assert.Equal(1, rows.Count(row => row.Contains("First complete")));
+            Assert.Equal(1, rows.Count(row => row.Contains("Second complete")));
+        }
+
+        [Fact]
         public static void ProgressLog_SingleLineBlockLeavesNoBlankRows()
         {
             var console = new FakeConsole { WindowWidth = 80 };

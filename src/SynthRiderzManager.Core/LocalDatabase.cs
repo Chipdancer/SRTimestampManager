@@ -852,6 +852,7 @@ namespace SynthRiderzManager.Core
 
         [JsonIgnore]
         private readonly SemaphoreSlim _saveGate = new(1, 1);
+        private ProgressReporter? _saveProgress;
 
         [JsonIgnore]
         private bool _localDatabaseBackupCreated;
@@ -1270,7 +1271,10 @@ namespace SynthRiderzManager.Core
         {
             const string title =
                 "Removing database entries that aren't on the local file system";
-            using var operation = new OperationReporter(logger, title);
+            using var operation = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true);
             int removed = 0;
             lock (_sync)
             {
@@ -1283,9 +1287,14 @@ namespace SynthRiderzManager.Core
                     }
                 }
 
+                if (toRemove.Count > 0)
+                {
+                    operation.Start(title);
+                }
+
                 foreach (var mapMeta in toRemove)
                 {
-                    operation.Detail(
+                    operation.Event(
                         $"Removing database entry for missing file: " +
                         PathDisplay.Relative(mapMeta.FilePath));
                     RemoveMapByPath(mapMeta.FilePath);
@@ -1300,7 +1309,7 @@ namespace SynthRiderzManager.Core
             }
 
             string outcome = removed == 0 ? "None removed" : $"{removed} removed";
-            operation.Complete($"{title}... {outcome}");
+            operation.Complete($"{title}... {outcome}", includeElapsed: true);
             return removed;
         }
 
@@ -1396,10 +1405,11 @@ namespace SynthRiderzManager.Core
             string dbPath = Path.GetFullPath(GetDbPath());
             string displayPath = PathDisplay.Abbreviate(dbPath);
             bool databaseExists = File.Exists(dbPath);
-            using OperationReporter? operation = logMessages
-                ? new OperationReporter(
+            using ProgressReporter? operation = logMessages
+                ? new ProgressReporter(
                     logger,
-                    $"Loading local library database from \"{displayPath}\"")
+                    liveProgress: !Console.IsOutputRedirected,
+                    infoWhenNotLive: true)
                 : null;
             bool loaded = false;
             await _saveGate.WaitAsync();
@@ -1438,11 +1448,13 @@ namespace SynthRiderzManager.Core
                 _saveGate.Release();
             }
 
-            operation?.Complete(loaded
-                ? $"Loaded local library database from \"{displayPath}\""
-                : databaseExists
-                    ? $"Failed to load local library database from \"{displayPath}\""
-                    : $"Local library database not found at \"{displayPath}\"");
+            operation?.Complete(
+                loaded
+                    ? $"Loaded local library database from \"{displayPath}\""
+                    : databaseExists
+                        ? $"Failed to load local library database from \"{displayPath}\""
+                        : $"Local library database not found at \"{displayPath}\"",
+                includeElapsed: true);
             if (!loaded && databaseExists)
             {
                 logger.ErrorLog("Failed to load local database and no backup is available.");
@@ -1639,11 +1651,12 @@ namespace SynthRiderzManager.Core
             logger.DebugLog($"Saving db {Id} ({mapCount} beatmaps)");
             return false;
 #else
-            if (logger is IProgressLogHandler progressLogger)
+            var progress = new ProgressReporter(logger);
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog(
-                    $"Saving local database ({NumberFormatter.FormatCount(mapCount)} beatmaps)...",
-                    0);
+                _saveProgress = progress;
+                progress.Status(
+                    $"Saving local database ({NumberFormatter.FormatCount(mapCount)} beatmaps)...");
                 return true;
             }
 
@@ -1663,7 +1676,9 @@ namespace SynthRiderzManager.Core
             Stopwatch? saveTimer,
             bool success)
         {
-            if (!reportedSaveStatus || logger is not IProgressLogHandler progressLogger)
+            ProgressReporter? progress = _saveProgress;
+            _saveProgress = null;
+            if (!reportedSaveStatus || progress == null)
             {
                 return;
             }
@@ -1672,8 +1687,7 @@ namespace SynthRiderzManager.Core
             string message = success
                 ? $"Saved local database ({NumberFormatter.FormatCount(mapCount)} beatmaps) in {elapsed}s."
                 : $"Failed to save local database ({NumberFormatter.FormatCount(mapCount)} beatmaps) after {elapsed}s.";
-            progressLogger.ProgressLog(message, 0);
-            progressLogger.CompleteProgressLog();
+            progress.Complete(message);
         }
 
         private string GetDbPath()

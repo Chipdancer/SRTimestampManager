@@ -30,7 +30,13 @@ namespace SynthRiderzManager.Core
             string appDataLabel = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
                 ? "%APPDATA%"
                 : "~/.config";
+            string localAppData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData);
+            string localAppDataLabel = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? "%LOCALAPPDATA%"
+                : "~/.local/share";
             if (TryReplacePrefix(fullPath, appData, appDataLabel, out string abbreviated) ||
+                TryReplacePrefix(fullPath, localAppData, localAppDataLabel, out abbreviated) ||
                 TryReplacePrefix(
                     fullPath,
                     contentRoot ?? FileUtils.SynthCustomContentDir,

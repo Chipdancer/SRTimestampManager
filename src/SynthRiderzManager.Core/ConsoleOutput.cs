@@ -138,6 +138,7 @@ namespace SynthRiderzManager.Core
                 text.StartsWith("Removed", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Read", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Scanned", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Installed beatmap scan complete", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Checked SynthRiderz", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Refreshed ", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Cleared removed tombstone", StringComparison.OrdinalIgnoreCase) ||

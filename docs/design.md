@@ -195,8 +195,9 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D81 | Stage reconciliation and duplicate cleanup | Implemented | `ContentFileReconciler`, `CdnContentInstallerTests` |
 | D82 | Stage title, release version, creator, site ID, and template label | Implemented | `ContentFileNameBuilder`, `ContentFileNameBuilderTests` |
 | D83 | Stage platform and template defaults | Implemented | `StageLibraryProfile`, `StagePlatformSelection`, `StageTemplateSelection`, `ContentCommand` |
-| D84 | Database cleanup reporting | Implemented | `OperationReporter`, database cleanup tests |
+| D84 | Database cleanup reporting | Implemented | `ProgressReporter`, database cleanup tests |
 | D85 | One content-type descriptor and content-type-aware deferred writes | Implemented | `ContentTypeCatalog`, `ContentTypeDescriptor`, `ContentTypeCatalogTests`, `CustomFileManagerMarkerTests`, `SqliteSchemaTests`; one profile owns API, CDN, folder, filename, capability, and SynthDB facts; pending stage timestamps replay through `ApplyPendingSynthDbUpdates` |
+| D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract |
 
 ## 1. Product and CLI
 
@@ -2038,8 +2039,10 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.0 is the current release. It introduces the shared content-type catalog
-and content-type-aware deferred SynthDB writes, including stage timestamp retries.
+Version 1.26.1 is the current release. It consolidates progress output onto one
+`ProgressReporter` model for operations, loops, and finalization; the old
+`OperationReporter` and `PhaseProgressLog` helpers are gone. The shared content-type
+catalog and content-type-aware deferred SynthDB writes introduced in 1.26.0 remain.
 Version 1.25.15 added incremental finalization, deferred map writes in `library.sqlite`,
 and timestamped database backups. Version 1.25.11 added startup load messages using `from`, report
 accepts a content root anywhere, shared-hash local files are labelled in reports,

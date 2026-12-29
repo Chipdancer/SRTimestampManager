@@ -124,15 +124,15 @@ namespace SynthRiderzManager.Content
             var alreadyDownloaded = 0;
             int totalFiles = torrentManager.Files.Count;
             int processedFiles = 0;
-            var progressLogger = _logger as IProgressLogHandler;
+            var progress = new ProgressReporter(_logger);
             void ReportMetadataProgress()
             {
-                string progress = $"Checking torrent map metadata: {processedFiles}/{totalFiles} {Pluralize.Word(totalFiles, "file")}";
+                string status = $"Checking torrent map metadata: {processedFiles}/{totalFiles} {Pluralize.Word(totalFiles, "file")}";
                 string selected = $"Selected {Pluralize.Count(toDownload.Count, "map")} for download";
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog(progress, 0);
-                    progressLogger.ProgressLog(selected, 1);
+                    progress.Status(status);
+                    progress.Detail(selected);
                 }
                 else
                 {
@@ -228,16 +228,13 @@ namespace SynthRiderzManager.Content
 
                 await _mapSearchMetadataRepo.PersistCache();
                 ReportMetadataProgress();
-                if (progressLogger != null)
-                {
-                    progressLogger.ProgressLog("Torrent metadata checks complete", 0);
-                }
+                progress.Complete("Torrent metadata checks complete");
 
                 return toDownload;
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
         }
 
@@ -313,8 +310,8 @@ namespace SynthRiderzManager.Content
             var filesSkipped = 0;
             var filesDeleted = 0;
             int processedFiles = 0;
-            var progressLogger = _logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null;
+            var moveProgress = new ProgressReporter(_logger);
+            bool useLiveProgress = moveProgress.IsLive;
             void ReportMoveProgress(bool force = false)
             {
                 if (!force && processedFiles % 10 != 0)
@@ -324,10 +321,10 @@ namespace SynthRiderzManager.Content
 
                 string status =
                     $"Processed {processedFiles}/{toDownload.Count} | Downloaded {filesMoved} | Skipped {filesSkipped} | Deleted {filesDeleted}";
-                if (useLiveProgress && progressLogger != null)
+                if (useLiveProgress)
                 {
-                    progressLogger.ProgressLog("Processing downloaded torrent maps...", 0);
-                    progressLogger.ProgressLog(status, 1);
+                    moveProgress.Status("Processing downloaded torrent maps...");
+                    moveProgress.Detail(status);
                 }
                 else
                 {
@@ -367,9 +364,9 @@ namespace SynthRiderzManager.Content
 
                             filesMoved++;
                             string message = $"Downloaded new beatmap: {Path.GetFileName(targetPath)}";
-                            if (progressLogger != null)
+                            if (useLiveProgress)
                             {
-                                progressLogger.RecordProgressLog(message);
+                                moveProgress.Event(message);
                             }
                             else
                             {
@@ -397,16 +394,16 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                if (useLiveProgress && progressLogger != null)
+                if (useLiveProgress)
                 {
-                    progressLogger.CompleteProgressLog();
+                    moveProgress.Close();
+                    moveProgress.Reset();
                 }
             }
             ReportMoveProgress(force: true);
-            if (useLiveProgress && progressLogger != null)
+            if (useLiveProgress)
             {
-                progressLogger.ProgressLog($"Finished processing downloaded files: {filesMoved} downloaded", 0);
-                progressLogger.CompleteProgressLog();
+                moveProgress.Complete($"Finished processing downloaded files: {filesMoved} downloaded");
             }
 
             filesDeleted += RemoveEmptyDownloadedFiles(downloadedMaps, _logger);
@@ -419,10 +416,11 @@ namespace SynthRiderzManager.Content
                 // await _customFileManager.AddLocalMaps(downloadedMaps.Select(mapMetadata => mapMetadata.FilePath).ToList());
                 var numProcessed = 0;
                 var numIndexed = 0;
-                if (useLiveProgress && progressLogger != null)
+                var importProgress = new ProgressReporter(_logger);
+                if (importProgress.IsLive)
                 {
-                    progressLogger.ProgressLog("Importing downloaded beatmaps...", 0);
-                    progressLogger.ProgressLog($"Processed 0/{downloadedMaps.Count} | Indexed 0", 1);
+                    importProgress.Status("Importing downloaded beatmaps...");
+                    importProgress.Detail($"Processed 0/{downloadedMaps.Count} | Indexed 0");
                 }
                 try
                 {
@@ -434,12 +432,11 @@ namespace SynthRiderzManager.Content
                         }
 
                         numProcessed++;
-                        if (useLiveProgress && progressLogger != null &&
+                        if (importProgress.IsLive &&
                             (numProcessed % 10 == 0 || numProcessed == downloadedMaps.Count))
                         {
-                            progressLogger.ProgressLog(
-                                $"Processed {numProcessed}/{downloadedMaps.Count} | Indexed {numIndexed}",
-                                1);
+                            importProgress.Detail(
+                                $"Processed {numProcessed}/{downloadedMaps.Count} | Indexed {numIndexed}");
                         }
                         if (numProcessed % 10 == 0)
                         {
@@ -449,13 +446,8 @@ namespace SynthRiderzManager.Content
                 }
                 finally
                 {
-                    if (useLiveProgress && progressLogger != null)
-                    {
-                        progressLogger.ProgressLog(
-                            $"Beatmap import complete: {numProcessed} processed | {numIndexed} indexed",
-                            0);
-                        progressLogger.CompleteProgressLog();
-                    }
+                    importProgress.Complete(
+                        $"Beatmap import complete: {numProcessed} processed | {numIndexed} indexed");
                 }
                 await _customFileManager.db.Save();
 
@@ -540,12 +532,14 @@ namespace SynthRiderzManager.Content
 
             _logger.DebugLog("Waiting for download...");
             var lastProgress = -1.0;
-            var progressLogger = _logger as IProgressLogHandler;
-            bool useLiveProgress = progressLogger != null && !Console.IsOutputRedirected;
-            if (useLiveProgress && progressLogger != null)
+            var progress = new ProgressReporter(
+                _logger,
+                liveProgress: !Console.IsOutputRedirected);
+            bool useLiveProgress = progress.IsLive;
+            if (useLiveProgress)
             {
-                progressLogger.ProgressLog("Downloading selected torrent maps...", 0);
-                progressLogger.ProgressLog("Download progress: 0%", 1);
+                progress.Status("Downloading selected torrent maps...");
+                progress.Detail("Download progress: 0%");
             }
             try
             {
@@ -553,11 +547,10 @@ namespace SynthRiderzManager.Content
                 {
                     if (manager.State == TorrentState.Downloading && Math.Abs(manager.PartialProgress - lastProgress) >= 1f)
                     {
-                        if (useLiveProgress && progressLogger != null)
+                        if (useLiveProgress)
                         {
-                            progressLogger.ProgressLog(
-                                $"Download progress: {(int)manager.PartialProgress}%",
-                                1);
+                            progress.Detail(
+                                $"Download progress: {(int)manager.PartialProgress}%");
                         }
                         else
                         {
@@ -597,9 +590,9 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                if (useLiveProgress && progressLogger != null)
+                if (useLiveProgress)
                 {
-                    progressLogger.CompleteProgressLog();
+                    progress.Close();
                 }
             }
 
@@ -658,7 +651,7 @@ namespace SynthRiderzManager.Content
             var numFiles = files.Count;
             _logger.DebugLog($"Found {numFiles} files in torrent");
             int processedFiles = 0;
-            var progressLogger = _logger as IProgressLogHandler;
+            var progress = new ProgressReporter(_logger);
             void ReportMetadataProgress(bool force = false)
             {
                 if (!force && processedFiles % 500 != 0)
@@ -667,10 +660,10 @@ namespace SynthRiderzManager.Content
                 }
 
                 string status = $"Cached {processedFiles}/{numFiles} torrent files";
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog("Refreshing torrent map metadata...", 0);
-                    progressLogger.ProgressLog(status, 1);
+                    progress.Status("Refreshing torrent map metadata...");
+                    progress.Detail(status);
                 }
                 else
                 {
@@ -711,14 +704,11 @@ namespace SynthRiderzManager.Content
 
                 await _mapSearchMetadataRepo.PersistCache();
                 ReportMetadataProgress(force: true);
-                if (progressLogger != null)
-                {
-                    progressLogger.ProgressLog($"Cached metadata for {numFiles} torrent files", 0);
-                }
+                progress.Complete($"Cached metadata for {numFiles} torrent files");
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
         }
 
@@ -745,7 +735,7 @@ namespace SynthRiderzManager.Content
             _logger.DebugLog("Unselecting all files to start...");
             var numProcessed = 0;
             var numFiles = _songTorrentManager.Files.Count;
-            var progressLogger = _logger as IProgressLogHandler;
+            var progress = new ProgressReporter(_logger);
             void ReportPriorityProgress(bool force = false)
             {
                 if (!force && numProcessed % 100 != 0)
@@ -754,10 +744,10 @@ namespace SynthRiderzManager.Content
                 }
 
                 string status = $"Prepared {numProcessed}/{numFiles} torrent files";
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog("Preparing torrent map list...", 0);
-                    progressLogger.ProgressLog(status, 1);
+                    progress.Status("Preparing torrent map list...");
+                    progress.Detail(status);
                 }
                 else
                 {
@@ -779,7 +769,7 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
             _logger.DebugLog("TorrentManager created with all maps set to DoNotDownload");
             return _songTorrentManager;

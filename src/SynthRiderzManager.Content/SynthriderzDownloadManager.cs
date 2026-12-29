@@ -44,7 +44,7 @@ namespace SynthRiderzManager.Content
         private readonly ConcurrentDictionary<int, byte> _unavailableBeatmapIds = new();
         private readonly ConcurrentDictionary<int, byte> _downloadedBeatmapIds = new();
         private readonly ContentApiSource _contentApiSource;
-        private readonly RowColorAlternator _rowColors = new();
+        private readonly ProgressReporter _progress;
 
         public SynthriderzDownloadManager(
             ILogHandler logger,
@@ -54,6 +54,7 @@ namespace SynthRiderzManager.Content
             this.logger = logger;
             this.customFileManager = customFileManager;
             _contentApiSource = contentApiSource ?? new ContentApiSource();
+            _progress = new ProgressReporter(logger);
         }
 
         public virtual string GetDownloadUrl(MapItem map)
@@ -1073,31 +1074,49 @@ namespace SynthRiderzManager.Content
                 LogProgress($"Probing beatmap ID {id} of {scanLastId}", 0);
             }
 
-            void EmitInfo(string message)
-            {
-                if (logger is IInfoLogHandler info)
-                {
-                    info.InfoLog(message);
-                }
-                else
-                {
-                    logger.DebugLog(message);
-                }
-            }
-
             void ReportWalkSummary()
             {
-                EmitInfo(
-                    $"Installed: {skippedCount} Filtered: {filteredCount} " +
-                    $"Published: {publishedCount} Unpublished: {unpublishedCount} new / " +
-                    $"{existingUnpublishedCount} existing Draft: {draftCount} Other: {unclassifiedCount}");
-                EmitInfo(
-                    $"Removed: {newlyRemovedCount} new / {removedCount} existing " +
-                    $"Missing: {missingCount} total " +
-                    $"({newlyConfirmedMissingCount} new / {cachedMissingCount} cached) " +
-                    (customFileManager.DryRun ? $"Planned: {plannedCount} " : "") +
-                    $"Errors: {failedCount}");
+                EmitSummary(
+                    new[]
+                    {
+                        Header("Installed: "),
+                        Value($"{skippedCount} "),
+                        Header("Filtered: "),
+                        Value($"{filteredCount} "),
+                        Header("Published: "),
+                        Value($"{publishedCount} "),
+                        Header("Unpublished: "),
+                        Value($"{unpublishedCount} new / "),
+                        Value($"{existingUnpublishedCount} existing "),
+                        Header("Draft: "),
+                        Value($"{draftCount} "),
+                        Header("Other: "),
+                        Value($"{unclassifiedCount}"),
+                    },
+                    0);
+                var removedSegments = new List<ProgressSegment>
+                {
+                    Header("Removed: "),
+                    Value($"{newlyRemovedCount} new / "),
+                    Value($"{removedCount} existing "),
+                    Header("Missing: "),
+                    Value($"{missingCount} total "),
+                    Value($"({newlyConfirmedMissingCount} new / "),
+                    Value($"{cachedMissingCount} cached) "),
+                };
+                if (customFileManager.DryRun)
+                {
+                    removedSegments.Add(Header("Planned: "));
+                    removedSegments.Add(Value($"{plannedCount} "));
+                }
+                removedSegments.Add(Header("Errors: "));
+                removedSegments.Add(Value($"{failedCount}"));
+                EmitSummary(removedSegments, 1);
+                CompleteProgressLog();
             }
+
+            void EmitSummary(IReadOnlyList<ProgressSegment> segments, int line) =>
+                _progress.Summary(segments, line);
 
             async Task MarkMissingAsync(int id, IReadOnlyCollection<MapMetadata> installedMaps)
             {
@@ -1192,14 +1211,7 @@ namespace SynthRiderzManager.Content
                         }
                     }
                     string message = $"{(planned ? "Would download" : "Downloaded")} {result.FileName}";
-                    if (logger is IProgressLogHandler progressLogger)
-                    {
-                        progressLogger.RecordProgressLog(message);
-                    }
-                    else
-                    {
-                        logger.DebugLog(message);
-                    }
+                    _progress.Event(message);
 
                     if (result.IsDraft)
                     {
@@ -3455,27 +3467,18 @@ namespace SynthRiderzManager.Content
 
         private void LogProgress(string message, int line)
         {
-            if (logger is IProgressLogHandler progressLogger)
+            if (line == 0)
             {
-                progressLogger.ProgressLog(message, line);
+                _progress.Status(message);
             }
             else
             {
-                logger.DebugLog(message);
+                _progress.Detail(message);
             }
         }
 
-        private void LogProgress(IReadOnlyList<ProgressSegment> segments, int line)
-        {
-            if (logger is IProgressSegmentLogHandler segmentLogger)
-            {
-                segmentLogger.ProgressLog(segments, line);
-            }
-            else
-            {
-                LogProgress(string.Concat(segments.Select(segment => segment.Text)), line);
-            }
-        }
+        private void LogProgress(IReadOnlyList<ProgressSegment> segments, int line) =>
+            _progress.Summary(segments, line);
 
         private static ProgressSegment Header(string text) =>
             new(text, ConsoleOutput.InfoColor);
@@ -3485,23 +3488,11 @@ namespace SynthRiderzManager.Content
 
         private void CompleteProgressLog()
         {
-            if (logger is IProgressLogHandler progressLogger)
-            {
-                progressLogger.CompleteProgressLog();
-            }
+            _progress.Close();
+            _progress.Reset();
         }
 
-        private void LogRow(string message)
-        {
-            if (logger is IRowLogHandler rowLogger)
-            {
-                rowLogger.RowLog(message, _rowColors, ConsoleOutput.GetLogColor(message));
-            }
-            else
-            {
-                logger.DebugLog(message);
-            }
-        }
+        private void LogRow(string message) => _progress.Event(message, verboseOnly: true);
 
         /// <summary>
         /// Gets all map metadata from the site and uses that to fix local timestamps

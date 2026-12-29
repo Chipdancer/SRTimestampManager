@@ -29,6 +29,28 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void Abbreviate_ReplacesLocalApplicationData()
+        {
+            string localAppData = System.Environment.GetFolderPath(
+                System.Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                return;
+            }
+
+            string path = Path.Combine(
+                localAppData,
+                "SynthRiderzManager",
+                "Temp",
+                "Download-1234");
+            string label = OperatingSystem.IsWindows() ? "%LOCALAPPDATA%" : "~/.local/share";
+
+            Assert.Equal(
+                Path.Combine(label, "SynthRiderzManager", "Temp", "Download-1234"),
+                PathDisplay.Abbreviate(path));
+        }
+
+        [Fact]
         public void Relative_KeepsAPathOutsideTheRootAbsolute()
         {
             string root = Path.Combine(Path.GetTempPath(), "synth-root");

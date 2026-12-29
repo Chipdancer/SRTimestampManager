@@ -29,7 +29,12 @@ namespace SynthRiderzManager.Tests
                 var logger = new RecordingProgressLogger();
                 var database = new LocalDatabase(logger, Path.Combine(root, "local.db"));
 
-                await ArchiveSummary.Print(customSongs, database, dryRun: true, verbose: true, logger);
+                await ArchiveSummary.Print(
+                    customSongs,
+                    database,
+                    dryRun: true,
+                    verbose: true,
+                    new ProgressReporter(logger));
 
                 Assert.NotEmpty(logger.ProgressMessages);
                 Assert.All(logger.ProgressMessages, message => Assert.StartsWith("[summary] ", message));

@@ -269,28 +269,26 @@ namespace SynthRiderzManager.Content
                 forceOverwrite[index] = target.Overwrite;
             }
 
-            var installProgress = _logger as IProgressLogHandler;
+            var installProgress = new ProgressReporter(_logger);
             string installTypeLabel = options.ContentType.ToString().ToLowerInvariant();
             int processedFiles = 0;
-            if (installProgress != null)
+            if (installProgress.IsLive)
             {
-                installProgress.ProgressLog($"Installing {installTypeLabel} files...", 0);
-                installProgress.ProgressLog(
-                    $"Processed 0/{NumberFormatter.FormatCount(selected.Count)} files",
-                    1);
+                installProgress.Status($"Installing {installTypeLabel} files...");
+                installProgress.Detail(
+                    $"Processed 0/{NumberFormatter.FormatCount(selected.Count)} files");
             }
 
             void ReportInstallProgress()
             {
                 int completed = Interlocked.Increment(ref processedFiles);
-                if (installProgress != null &&
+                if (installProgress.IsLive &&
                     (completed == selected.Count || completed % 10 == 0))
                 {
-                    installProgress.ProgressLog($"Installing {installTypeLabel} files...", 0);
-                    installProgress.ProgressLog(
+                    installProgress.Status($"Installing {installTypeLabel} files...");
+                    installProgress.Detail(
                         $"Processed {NumberFormatter.FormatCount(completed)}/" +
-                        $"{NumberFormatter.FormatCount(selected.Count)} files",
-                        1);
+                        $"{NumberFormatter.FormatCount(selected.Count)} files");
                 }
             }
 
@@ -323,12 +321,10 @@ namespace SynthRiderzManager.Content
                     ReportInstallProgress();
                 });
 
-            if (installProgress != null)
+            if (installProgress.IsLive)
             {
-                installProgress.ProgressLog(
-                    $"Processed {NumberFormatter.FormatCount(processedFiles)} {installTypeLabel} files.",
-                    0);
-                installProgress.CompleteProgressLog();
+                installProgress.Complete(
+                    $"Processed {NumberFormatter.FormatCount(processedFiles)} {installTypeLabel} files.");
             }
 
             int downloaded = 0;
@@ -408,31 +404,29 @@ namespace SynthRiderzManager.Content
                 .ToDictionary(group => group.Key, group => group.Count());
             var changes = new List<CdnInstallPlanItem>();
             long bytes = 0;
-            var progressLogger = _logger as IProgressLogHandler;
+            var progress = new ProgressReporter(_logger);
             var progressTimer = Stopwatch.StartNew();
             string typeLabel = options.ContentType.ToString().ToLowerInvariant();
             int checkedFiles = 0;
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog($"Planning {typeLabel} install...", 0);
-                progressLogger.ProgressLog(
-                    $"Checked 0/{NumberFormatter.FormatCount(selected.Count)} files",
-                    1);
+                progress.Status($"Planning {typeLabel} install...");
+                progress.Detail(
+                    $"Checked 0/{NumberFormatter.FormatCount(selected.Count)} files");
             }
 
             void ReportProgress()
             {
-                if (progressLogger == null ||
+                if (!progress.IsLive ||
                     progressTimer.Elapsed < TimeSpan.FromSeconds(1))
                 {
                     return;
                 }
 
-                progressLogger.ProgressLog($"Planning {typeLabel} install...", 0);
-                progressLogger.ProgressLog(
+                progress.Status($"Planning {typeLabel} install...");
+                progress.Detail(
                     $"Checked {NumberFormatter.FormatCount(checkedFiles)}/" +
-                    $"{NumberFormatter.FormatCount(selected.Count)} files",
-                    1);
+                    $"{NumberFormatter.FormatCount(selected.Count)} files");
                 progressTimer.Restart();
             }
 
@@ -471,13 +465,12 @@ namespace SynthRiderzManager.Content
                     }
                 }
 
-                progressLogger?.ProgressLog(
-                    $"Planned {NumberFormatter.FormatCount(checkedFiles)} files.",
-                    0);
+                progress.Complete(
+                    $"Planned {NumberFormatter.FormatCount(checkedFiles)} files.");
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
 
             return new ContentInstallPlan(changes, bytes);

@@ -87,11 +87,9 @@ namespace SynthRiderzManager.Content
             int page = 0;
             var totalTimer = Stopwatch.StartNew();
             var progressTimer = Stopwatch.StartNew();
-            var progressLogger = logger as IProgressLogHandler;
-            if (Console.IsOutputRedirected)
-            {
-                progressLogger = null;
-            }
+            var progress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected);
 
             void ReportProgress(bool force = false)
             {
@@ -102,9 +100,9 @@ namespace SynthRiderzManager.Content
 
                 string status =
                     $"Listing CDN {spec.Prefix}: page {NumberFormatter.FormatCount(page)}, {Pluralize.Count(files.Count, "file")}";
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog(status, 0);
+                    progress.Status(status);
                 }
                 else
                 {
@@ -173,9 +171,9 @@ namespace SynthRiderzManager.Content
                 string summary =
                     $"CDN {spec.Prefix} listing complete: {Pluralize.Count(files.Count, "file")} " +
                     $"across {Pluralize.Count(page, "page")} in {totalTimer.Elapsed.TotalSeconds:F1}s.";
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog(summary, 0);
+                    progress.Status(summary);
                 }
                 else
                 {
@@ -184,7 +182,7 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
 
             return files;
@@ -249,11 +247,11 @@ namespace SynthRiderzManager.Content
             }
 
             var files = new List<CdnContentFile>();
-            var progressLogger = logger as IProgressLogHandler;
+            var progress = new ProgressReporter(logger);
             var progressTimer = Stopwatch.StartNew();
             int idCount = 0;
             int idIndex = 0;
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
                 ProgressLog(
                     $"Scanning local mirror {spec.Prefix}...",
@@ -263,14 +261,14 @@ namespace SynthRiderzManager.Content
 
             void ProgressLog(string message, string detail, bool force)
             {
-                if (progressLogger == null ||
+                if (!progress.IsLive ||
                     (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1)))
                 {
                     return;
                 }
 
-                progressLogger.ProgressLog(message, 0);
-                progressLogger.ProgressLog(detail, 1);
+                progress.Status(message);
+                progress.Detail(detail);
                 progressTimer.Restart();
             }
 
@@ -332,7 +330,7 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
 
             logger.DebugLog(

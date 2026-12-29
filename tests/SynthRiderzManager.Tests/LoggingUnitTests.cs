@@ -77,6 +77,15 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public static void GetLogColor_ColorsTheInstalledScanSummaryAsSuccess()
+        {
+            Assert.Equal(
+                ConsoleOutput.SuccessColor,
+                ConsoleOutput.GetLogColor(
+                    "Installed beatmap scan complete: 10/10 files | 10 indexed, 0 added"));
+        }
+
+        [Fact]
         public static void ConsoleLogHandler_WritesAllLogKindsWhenOutputIsRedirected()
         {
             var logger = new ConsoleLogHandler { Verbose = true };
@@ -91,14 +100,12 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public static void OperationReporter_QuickCompletionWritesOnlyTheCompletion()
+        public static void ProgressReporter_QuickCompletionWritesOnlyTheCompletion()
         {
             var logger = new RecordingLogger();
-            using (var operation = new OperationReporter(
-                       logger,
-                       "Removing database entries that aren't on the local file system"))
+            using (var operation = new ProgressReporter(logger))
             {
-                operation.Complete("Removed 0 database entries in 0.0s.", includeElapsed: false);
+                operation.Complete("Removed 0 database entries in 0.0s.");
             }
 
             Assert.Equal(new[] { "Removed 0 database entries in 0.0s." }, logger.Messages);

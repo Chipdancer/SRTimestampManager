@@ -71,27 +71,25 @@ namespace SynthRiderzManager.Core
                 return new ContentFileReconcileResult(0, 0, 0, 0, 0, 0, Array.Empty<ContentFileRename>());
             }
 
-            var progressLogger = logger as IProgressLogHandler;
+            var progress = new ProgressReporter(logger);
             var progressTimer = Stopwatch.StartNew();
             string typeLabel = contentType.ToString().ToLowerInvariant();
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog($"Reconciling {typeLabel} files...", 0);
-                progressLogger.ProgressLog("Scanned 0 files", 1);
+                progress.Status($"Reconciling {typeLabel} files...");
+                progress.Detail("Scanned 0 files");
             }
 
             void ReportProgress()
             {
-                if (progressLogger == null ||
+                if (!progress.IsLive ||
                     progressTimer.Elapsed < TimeSpan.FromSeconds(1))
                 {
                     return;
                 }
 
-                progressLogger.ProgressLog($"Reconciling {typeLabel} files...", 0);
-                progressLogger.ProgressLog(
-                    $"Scanned {NumberFormatter.FormatCount(scanned)} files",
-                    1);
+                progress.Status($"Reconciling {typeLabel} files...");
+                progress.Detail($"Scanned {NumberFormatter.FormatCount(scanned)} files");
                 progressTimer.Restart();
             }
 
@@ -349,7 +347,7 @@ namespace SynthRiderzManager.Core
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
 
             int removed = ContentTypeCatalog.Get(contentType).UsesStageLayout && !dryRun

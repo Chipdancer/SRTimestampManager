@@ -144,15 +144,14 @@ namespace SynthRiderzManager.Content
             int platformSkipped = 0;
             int refreshed = 0;
             var contentRecords = new List<ContentFileRecord>();
-            var progressLogger = _logger as IProgressLogHandler;
+            var progress = new ProgressReporter(_logger);
             int processed = 0;
             string typeLabel = type.ToString().ToLowerInvariant();
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog($"Processing {typeLabel} content...", 0);
-                progressLogger.ProgressLog(
-                    $"0/{NumberFormatter.FormatCount(eligible.Count)} {typeLabel} items",
-                    1);
+                progress.Status($"Processing {typeLabel} content...");
+                progress.Detail(
+                    $"0/{NumberFormatter.FormatCount(eligible.Count)} {typeLabel} items");
             }
             try
             {
@@ -160,16 +159,13 @@ namespace SynthRiderzManager.Content
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     processed++;
-                    if (progressLogger != null)
+                    if (progress.IsLive)
                     {
-                        progressLogger.ProgressLog(
-                            $"Processing {typeLabel} {item.id}...",
-                            0);
-                        progressLogger.ProgressLog(
+                        progress.Status($"Processing {typeLabel} {item.id}...");
+                        progress.Detail(
                             $"{NumberFormatter.FormatCount(processed)}/" +
                             $"{NumberFormatter.FormatCount(eligible.Count)}: " +
-                            $"{typeLabel} {item.id}",
-                            1);
+                            $"{typeLabel} {item.id}");
                     }
                     _database?.RecordVoteObservation(item, type, DateTime.UtcNow);
                     if (_downloadPolicy != null)
@@ -294,22 +290,23 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
+                progress.Reset();
             }
 
             if (updateExistingTimestamps && !dryRun)
             {
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog("Refreshing installed content timestamps...", 0);
-                    progressLogger.ProgressLog("", 1);
+                    progress.Status("Refreshing installed content timestamps...");
+                    progress.Detail("");
                 }
                 refreshed = RefreshInstalledContentTimestamps(
                     items,
                     type,
                     contentRecords,
                     cancellationToken);
-                progressLogger?.CompleteProgressLog();
+                progress.Close();
             }
 
             if (!dryRun && _customFileManager != null && contentRecords.Count > 0)

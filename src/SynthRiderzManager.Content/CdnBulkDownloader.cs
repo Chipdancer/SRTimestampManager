@@ -119,11 +119,9 @@ namespace SynthRiderzManager.Content
             int failed = 0;
             long bytesDownloaded = 0;
             var progressTimer = Stopwatch.StartNew();
-            var progressLogger = _logger as IProgressLogHandler;
-            if (Console.IsOutputRedirected)
-            {
-                progressLogger = null;
-            }
+            var progress = new ProgressReporter(
+                _logger,
+                liveProgress: !Console.IsOutputRedirected);
 
             void ReportProgress(bool force = false)
             {
@@ -143,12 +141,11 @@ namespace SynthRiderzManager.Content
                 string status =
                     $"{NumberFormatter.FormatCount(downloadedNow)} downloaded | {NumberFormatter.FormatCount(skippedNow)} skipped | " +
                     $"{NumberFormatter.FormatCount(failedNow)} failed | {FormatBytes(bytesNow)}";
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
-                    progressLogger.ProgressLog(
-                        $"Downloading CDN archives: {NumberFormatter.FormatCount(processedNow)}/{NumberFormatter.FormatCount(selected.Count)} {Pluralize.Word(selected.Count, "file")}",
-                        0);
-                    progressLogger.ProgressLog(status, 1);
+                    progress.Status(
+                        $"Downloading CDN archives: {NumberFormatter.FormatCount(processedNow)}/{NumberFormatter.FormatCount(selected.Count)} {Pluralize.Word(selected.Count, "file")}");
+                    progress.Detail(status);
                 }
                 else
                 {
@@ -159,7 +156,7 @@ namespace SynthRiderzManager.Content
                 progressTimer.Restart();
             }
 
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
                 ReportProgress(force: true);
             }
@@ -195,7 +192,7 @@ namespace SynthRiderzManager.Content
                         }
 
                         Interlocked.Increment(ref processed);
-                        if (progressLogger != null)
+                        if (progress.IsLive)
                         {
                             ReportProgress();
                         }
@@ -203,10 +200,10 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                if (progressLogger != null)
+                if (progress.IsLive)
                 {
                     ReportProgress(force: true);
-                    progressLogger.CompleteProgressLog();
+                    progress.Close();
                 }
             }
 

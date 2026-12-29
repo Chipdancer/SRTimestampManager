@@ -735,6 +735,17 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.1
+
+- Progress reporting now uses one `ProgressReporter` model across downloads, CDN
+  installs, torrents, database maintenance, reconciliation, and finalization.
+- Removed `OperationReporter` and `PhaseProgressLog`; live status, detail rows,
+  permanent events, phases, summaries, completion, and close now share one contract.
+- Redirected output and retry notices keep their existing row colors and do not print
+  extra progress blocks; reusing a reporter after completion starts a fresh block.
+- Added progress reporter reset/reuse coverage and updated logging, archive summary, and
+  download progress tests.
+
 ## Version 1.26.0
 
 - Added `ContentTypeCatalog` and `ContentTypeDescriptor`, one profile per content type for

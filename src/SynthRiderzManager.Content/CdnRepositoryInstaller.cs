@@ -188,30 +188,28 @@ namespace SynthRiderzManager.Content
 
             var actions = new List<InstallAction>();
             int filesFound = 0;
-            var progressLogger = _logger as IProgressLogHandler;
+            var progress = new ProgressReporter(_logger);
             var progressTimer = Stopwatch.StartNew();
             int checkedFiles = 0;
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog("Planning map install...", 0);
-                progressLogger.ProgressLog(
-                    $"Checked 0/{NumberFormatter.FormatCount(filtered.Count)} map files",
-                    1);
+                progress.Status("Planning map install...");
+                progress.Detail(
+                    $"Checked 0/{NumberFormatter.FormatCount(filtered.Count)} map files");
             }
 
             void ReportPlanProgress(bool force)
             {
-                if (progressLogger == null ||
+                if (!progress.IsLive ||
                     (!force && progressTimer.Elapsed < TimeSpan.FromSeconds(1)))
                 {
                     return;
                 }
 
-                progressLogger.ProgressLog("Planning map install...", 0);
-                progressLogger.ProgressLog(
+                progress.Status("Planning map install...");
+                progress.Detail(
                     $"Checked {NumberFormatter.FormatCount(checkedFiles)}/" +
-                    $"{NumberFormatter.FormatCount(filtered.Count)} map files",
-                    1);
+                    $"{NumberFormatter.FormatCount(filtered.Count)} map files");
                 progressTimer.Restart();
             }
 
@@ -283,10 +281,9 @@ namespace SynthRiderzManager.Content
                 }
             }
 
-            progressLogger?.ProgressLog(
-                $"Checked {NumberFormatter.FormatCount(checkedFiles)} map files.",
-                0);
-            progressLogger?.CompleteProgressLog();
+            progress.Complete(
+                $"Checked {NumberFormatter.FormatCount(checkedFiles)} map files.");
+            progress.Reset();
 
             actions = actions
                 .GroupBy(
@@ -370,12 +367,11 @@ namespace SynthRiderzManager.Content
                 .Where(action => action.ExistingPath == null)
                 .ToList();
             int completedDownloads = 0;
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog("Installing map files...", 0);
-                progressLogger.ProgressLog(
-                    $"Processed 0/{NumberFormatter.FormatCount(downloadActions.Count)} files",
-                    1);
+                progress.Status("Installing map files...");
+                progress.Detail(
+                    $"Processed 0/{NumberFormatter.FormatCount(downloadActions.Count)} files");
             }
 
             await Parallel.ForEachAsync(
@@ -395,23 +391,20 @@ namespace SynthRiderzManager.Content
                         token);
                     downloadResults[action.File.Key] = result;
                     int completed = Interlocked.Increment(ref completedDownloads);
-                    if (progressLogger != null &&
+                    if (progress.IsLive &&
                         (completed == downloadActions.Count || completed % 10 == 0))
                     {
-                        progressLogger.ProgressLog("Installing map files...", 0);
-                        progressLogger.ProgressLog(
+                        progress.Status("Installing map files...");
+                        progress.Detail(
                             $"Processed {NumberFormatter.FormatCount(completed)}/" +
-                            $"{NumberFormatter.FormatCount(downloadActions.Count)} files",
-                            1);
+                            $"{NumberFormatter.FormatCount(downloadActions.Count)} files");
                     }
                 });
 
-            if (progressLogger != null)
+            if (progress.IsLive)
             {
-                progressLogger.ProgressLog(
-                    $"Processed {NumberFormatter.FormatCount(completedDownloads)} map files.",
-                    0);
-                progressLogger.CompleteProgressLog();
+                progress.Complete(
+                    $"Processed {NumberFormatter.FormatCount(completedDownloads)} map files.");
             }
 
             int filesMoved = 0;

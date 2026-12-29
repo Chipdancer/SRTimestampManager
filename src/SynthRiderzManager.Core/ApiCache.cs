@@ -953,8 +953,11 @@ namespace SynthRiderzManager.Core
         public async Task<bool> LoadExisting(bool logMessages = true)
         {
             string cachePath = PathDisplay.Abbreviate(_path);
-            using OperationReporter? operation = logMessages
-                ? new OperationReporter(_logger, $"Loading API cache from \"{cachePath}\"")
+            using ProgressReporter? operation = logMessages
+                ? new ProgressReporter(
+                    _logger,
+                    liveProgress: !Console.IsOutputRedirected,
+                    infoWhenNotLive: true)
                 : null;
             bool loadedSuccessfully = false;
             await _saveGate.WaitAsync();
@@ -993,9 +996,11 @@ namespace SynthRiderzManager.Core
                 _saveGate.Release();
             }
 
-            operation?.Complete(loadedSuccessfully
-                ? $"Loaded API cache from \"{cachePath}\""
-                : $"Failed to load API cache from \"{cachePath}\"");
+            operation?.Complete(
+                loadedSuccessfully
+                    ? $"Loaded API cache from \"{cachePath}\""
+                    : $"Failed to load API cache from \"{cachePath}\"",
+                includeElapsed: true);
             return loadedSuccessfully;
         }
 
