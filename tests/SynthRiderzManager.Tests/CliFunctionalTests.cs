@@ -21,8 +21,10 @@ namespace SynthRiderzManager.Tests
         private readonly string _directory;
         private readonly string _contentRoot;
         private readonly string _persistentRoot;
+        private readonly string _logRoot;
         private readonly string _originalContentDirectory = FileUtils.OverrideSynthCustomContentDir;
         private readonly string _originalPersistentDirectory = FileUtils.OverridePersistentFolder;
+        private readonly string _originalLogDirectory = FileUtils.OverrideLogFolder;
         private readonly string _originalWorkingDirectory = Directory.GetCurrentDirectory();
 
         public CliFunctionalTests()
@@ -30,17 +32,22 @@ namespace SynthRiderzManager.Tests
             _directory = Path.Combine(Path.GetTempPath(), "srtimestamp-cli-" + Guid.NewGuid().ToString("N"));
             _contentRoot = Path.Combine(_directory, "SynthRidersUC");
             _persistentRoot = Path.Combine(_directory, "persistent");
+            _logRoot = Path.Combine(_directory, "logs");
             Directory.CreateDirectory(Path.Combine(_contentRoot, "CustomSongs"));
             Directory.CreateDirectory(_persistentRoot);
+            Directory.CreateDirectory(_logRoot);
             FileUtils.OverrideSynthCustomContentDir = _contentRoot;
             FileUtils.OverridePersistentFolder = _persistentRoot;
+            FileUtils.OverrideLogFolder = _logRoot;
         }
 
         public void Dispose()
         {
             Directory.SetCurrentDirectory(_originalWorkingDirectory);
+            FileLogWriter.Stop();
             FileUtils.OverrideSynthCustomContentDir = _originalContentDirectory;
             FileUtils.OverridePersistentFolder = _originalPersistentDirectory;
+            FileUtils.OverrideLogFolder = _originalLogDirectory;
             try
             {
                 Directory.Delete(_directory, recursive: true);
@@ -112,6 +119,9 @@ namespace SynthRiderzManager.Tests
             Assert.Matches(@"^SynthRiderzManager \d+\.\d+\.\d+$", firstLine);
             Assert.Contains("--debug", capture.Out);
             Assert.False(ConsoleLogHandler.DebugMode);
+
+            string logPath = Assert.Single(Directory.GetFiles(_logRoot, "srm-*.log"));
+            Assert.Contains("SynthRiderzManager", File.ReadAllText(logPath));
         }
 
         [Fact]

@@ -296,7 +296,11 @@ namespace SynthRiderzManager.Core
             {
                 if (!string.IsNullOrEmpty(message))
                 {
-                    WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
+                    FileLogWriter.WriteLine(message);
+                    using (FileLogWriter.Suppress())
+                    {
+                        WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
+                    }
                 }
                 return;
             }
@@ -306,23 +310,31 @@ namespace SynthRiderzManager.Core
                 throw new ArgumentOutOfRangeException(nameof(line));
             }
 
-            lock (ConsoleLock)
+            if (!string.IsNullOrEmpty(message))
             {
-                if (_console.IsOutputRedirected)
+                FileLogWriter.WriteLine(message);
+            }
+
+            using (FileLogWriter.Suppress())
+            {
+                lock (ConsoleLock)
                 {
-                    _progressLines[line] = message ?? string.Empty;
-                    return;
+                    if (_console.IsOutputRedirected)
+                    {
+                        _progressLines[line] = message ?? string.Empty;
+                        return;
+                    }
+
+                    EnsureProgressBlockStarted();
+
+                    int lineWidth = GetProgressLineWidth();
+                    string displayMessage = FitProgressLine(message, lineWidth);
+                    ConsoleColor color = GetProgressLineColor(message, line);
+                    SetCursorPositionSafe(_progressStartRow + line);
+                    _console.Write(PadProgressLine(displayMessage, lineWidth), color);
+                    _progressLines[line] = displayMessage;
+                    SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
                 }
-
-                EnsureProgressBlockStarted();
-
-                int lineWidth = GetProgressLineWidth();
-                string displayMessage = FitProgressLine(message, lineWidth);
-                ConsoleColor color = GetProgressLineColor(message, line);
-                SetCursorPositionSafe(_progressStartRow + line);
-                _console.Write(PadProgressLine(displayMessage, lineWidth), color);
-                _progressLines[line] = displayMessage;
-                SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
             }
 #endif
         }
@@ -332,11 +344,16 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(string.Concat(segments.Select(segment => segment.Text)));
 #else
+            string plain = string.Concat(segments.Select(segment => segment.Text));
             if (DebugMode)
             {
-                if (!string.IsNullOrEmpty(string.Concat(segments.Select(segment => segment.Text))))
+                if (!string.IsNullOrEmpty(plain))
                 {
-                    WriteAppendOnly(segments);
+                    FileLogWriter.WriteLine(plain);
+                    using (FileLogWriter.Suppress())
+                    {
+                        WriteAppendOnly(segments);
+                    }
                 }
                 return;
             }
@@ -346,37 +363,44 @@ namespace SynthRiderzManager.Core
                 throw new ArgumentOutOfRangeException(nameof(line));
             }
 
-            string plain = string.Concat(segments.Select(segment => segment.Text));
-            lock (ConsoleLock)
+            if (!string.IsNullOrEmpty(plain))
             {
-                if (_console.IsOutputRedirected)
-                {
-                    _progressLines[line] = plain;
-                    return;
-                }
+                FileLogWriter.WriteLine(plain);
+            }
 
-                EnsureProgressBlockStarted();
-                int lineWidth = GetProgressLineWidth();
-                SetCursorPositionSafe(_progressStartRow + line);
-                int remaining = lineWidth;
-                foreach (ProgressSegment segment in segments)
+            using (FileLogWriter.Suppress())
+            {
+                lock (ConsoleLock)
                 {
-                    if (remaining <= 0)
+                    if (_console.IsOutputRedirected)
                     {
-                        break;
+                        _progressLines[line] = plain;
+                        return;
                     }
 
-                    string text = TakeStart(segment.Text, remaining);
-                    _console.Write(text, segment.Color);
-                    remaining -= GetDisplayWidth(text);
-                }
-                if (remaining > 0)
-                {
-                    _console.Write(new string(' ', remaining), ConsoleOutput.ProgressDetailColor);
-                }
+                    EnsureProgressBlockStarted();
+                    int lineWidth = GetProgressLineWidth();
+                    SetCursorPositionSafe(_progressStartRow + line);
+                    int remaining = lineWidth;
+                    foreach (ProgressSegment segment in segments)
+                    {
+                        if (remaining <= 0)
+                        {
+                            break;
+                        }
 
-                _progressLines[line] = FitProgressLine(plain, lineWidth);
-                SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
+                        string text = TakeStart(segment.Text, remaining);
+                        _console.Write(text, segment.Color);
+                        remaining -= GetDisplayWidth(text);
+                    }
+                    if (remaining > 0)
+                    {
+                        _console.Write(new string(' ', remaining), ConsoleOutput.ProgressDetailColor);
+                    }
+
+                    _progressLines[line] = FitProgressLine(plain, lineWidth);
+                    SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
+                }
             }
 #endif
         }
@@ -388,7 +412,11 @@ namespace SynthRiderzManager.Core
 #else
             if (DebugMode)
             {
-                WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
+                FileLogWriter.WriteLine(message);
+                using (FileLogWriter.Suppress())
+                {
+                    WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
+                }
                 return;
             }
 
@@ -396,7 +424,11 @@ namespace SynthRiderzManager.Core
             {
                 if (_console.IsOutputRedirected || _progressStartRow < 0)
                 {
-                    ConsoleOutput.WriteLogLine(message);
+                    FileLogWriter.WriteLine(message);
+                    using (FileLogWriter.Suppress())
+                    {
+                        ConsoleOutput.WriteLogLine(message);
+                    }
                     return;
                 }
 
@@ -409,57 +441,64 @@ namespace SynthRiderzManager.Core
         // Caller holds ConsoleLock so the rows and the cursor move as one operation.
         private void RecordProgressLog(string message, ConsoleColor color)
         {
-            SetCursorPositionSafe(_progressStartRow);
-            int lineWidth = GetProgressLineWidth();
-            foreach (string line in WrapProgressMessage(message, lineWidth))
+            FileLogWriter.WriteLine(message);
+            using (FileLogWriter.Suppress())
             {
-                _console.Write(PadProgressLine(line, lineWidth), color);
-                _console.WriteLine();
+                SetCursorPositionSafe(_progressStartRow);
+                int lineWidth = GetProgressLineWidth();
+                foreach (string line in WrapProgressMessage(message, lineWidth))
+                {
+                    _console.Write(PadProgressLine(line, lineWidth), color);
+                    _console.WriteLine();
+                }
+                int progressHeight = GetProgressHeight();
+                for (int i = 0; i < progressHeight; i++)
+                {
+                    ConsoleColor progressColor = i == 0 && string.IsNullOrEmpty(_progressLines[0])
+                        ? ConsoleOutput.ProgressColor
+                        : GetProgressLineColor(_progressLines[i] ?? string.Empty, i);
+                    _console.Write(PadProgressLine(_progressLines[i] ?? string.Empty, lineWidth), progressColor);
+                    _console.WriteLine();
+                }
+                _progressStartRow = Math.Max(0, _console.CursorTop - progressHeight);
+                SetCursorPositionSafe(_progressStartRow + progressHeight);
             }
-            int progressHeight = GetProgressHeight();
-            for (int i = 0; i < progressHeight; i++)
-            {
-                ConsoleColor progressColor = i == 0 && string.IsNullOrEmpty(_progressLines[0])
-                    ? ConsoleOutput.ProgressColor
-                    : GetProgressLineColor(_progressLines[i] ?? string.Empty, i);
-                _console.Write(PadProgressLine(_progressLines[i] ?? string.Empty, lineWidth), progressColor);
-                _console.WriteLine();
-            }
-            _progressStartRow = Math.Max(0, _console.CursorTop - progressHeight);
-            SetCursorPositionSafe(_progressStartRow + progressHeight);
         }
 #endif
 
         public void CompleteProgressLog()
         {
 #if !UNITY_2021_3_OR_NEWER
-            lock (ConsoleLock)
+            using (FileLogWriter.Suppress())
             {
-                if (DebugMode)
+                lock (ConsoleLock)
                 {
-                    _progressStartRow = -1;
-                    Array.Clear(_progressLines, 0, _progressLines.Length);
-                    return;
-                }
-
-                if (_console.IsOutputRedirected)
-                {
-                    foreach (string message in _progressLines)
+                    if (DebugMode)
                     {
-                        if (!string.IsNullOrEmpty(message))
-                        {
-                            _console.WriteLine(message);
-                        }
+                        _progressStartRow = -1;
+                        Array.Clear(_progressLines, 0, _progressLines.Length);
+                        return;
                     }
-                    Array.Clear(_progressLines, 0, _progressLines.Length);
-                    return;
-                }
 
-                if (_progressStartRow >= 0)
-                {
-                    SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
-                    _progressStartRow = -1;
-                    Array.Clear(_progressLines, 0, _progressLines.Length);
+                    if (_console.IsOutputRedirected)
+                    {
+                        foreach (string message in _progressLines)
+                        {
+                            if (!string.IsNullOrEmpty(message))
+                            {
+                                _console.WriteLine(message);
+                            }
+                        }
+                        Array.Clear(_progressLines, 0, _progressLines.Length);
+                        return;
+                    }
+
+                    if (_progressStartRow >= 0)
+                    {
+                        SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
+                        _progressStartRow = -1;
+                        Array.Clear(_progressLines, 0, _progressLines.Length);
+                    }
                 }
             }
 #endif

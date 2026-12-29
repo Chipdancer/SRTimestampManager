@@ -26,6 +26,7 @@ internal static class Program
         if (configureDebug)
         {
             ConsoleLogHandler.DebugMode = debug;
+            FileLogWriter.Start();
         }
 
         if (printBanner)
@@ -42,6 +43,7 @@ internal static class Program
             if (configureDebug)
             {
                 ConsoleLogHandler.DebugMode = false;
+                FileLogWriter.Stop();
             }
         }
     }
@@ -265,9 +267,15 @@ internal static class Program
         ConsoleOutput.WriteHelpLine("  Installation state: <SynthRidersUC>/SynthRiderzManager/");
         ConsoleOutput.WriteHelpLine("    library.sqlite    installed maps and content files");
         ConsoleOutput.WriteHelpLine("    policy.json  library policy; overrides the global policy");
-        ConsoleOutput.WriteHelpLine("  Shared state: %APPDATA%\\SynthRiderzManager\\ (or ~/.config on Linux)");
+        string separator = Path.DirectorySeparatorChar.ToString();
+        ConsoleOutput.WriteHelpLine(
+            $"  Shared state: {PathDisplay.AppDataLabel}{separator}SynthRiderzManager{separator}");
         ConsoleOutput.WriteHelpLine("    api-cache.sqlite  API availability, markers, votes, and tombstones");
         ConsoleOutput.WriteHelpLine("    policy.json  global policy used by every library");
+        ConsoleOutput.WriteHelpLine(
+            $"  Logs:         {PathDisplay.LocalAppDataLabel}{separator}SynthRiderzManager{separator}Logs{separator}");
+        ConsoleOutput.WriteHelpLine(
+            $"                At most the newest {FileLogWriter.MaxLogFiles} logs; older than {FileLogWriter.MaxLogAge.TotalDays:0} days is removed.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Exit codes");
         ConsoleOutput.WriteHelpLine("  0 success, 1 runtime/download failure, 2 invalid arguments.");

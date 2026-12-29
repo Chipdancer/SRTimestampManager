@@ -199,6 +199,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D85 | One content-type descriptor and content-type-aware deferred writes | Implemented | `ContentTypeCatalog`, `ContentTypeDescriptor`, `ContentTypeCatalogTests`, `CustomFileManagerMarkerTests`, `SqliteSchemaTests`; one profile owns API, CDN, folder, filename, capability, and SynthDB facts; pending stage timestamps replay through `ApplyPendingSynthDbUpdates` |
 | D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract. All CLI, content, download, database, archive, and retry clients use it; no direct progress or row-rendering APIs remain. |
 | D87 | Version banner and append-only debug output | Implemented | `Program`, `ConsoleLogHandler`, `ProgressLogTests`, `CliFunctionalTests`; every invocation prints `SynthRiderzManager <version>` first, and `--debug` enables verbose logs while appending progress updates instead of rewriting rows. |
+| D88 | Timestamped rolling file logs | Implemented | `FileLogWriter`, `FileUtils.GetLogFolder`, `PathDisplay`, `FileLogWriterTests`; one `srm-YYYY-MM-DD_HHmmss.log` per run under local application data, retaining at most the newest 10 logs and removing logs older than 30 days. |
 
 ## 1. Product and CLI
 

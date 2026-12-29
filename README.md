@@ -74,6 +74,12 @@ and content-file records for that content root. Both databases use normalized ta
 indexed keys and a backup, so an interrupted save leaves the previous database usable.
 SynthDB updates run in a transaction and also keep a backup.
 
+Each run writes a timestamped log to the platform local application-data folder:
+`%LOCALAPPDATA%\SynthRiderzManager\Logs\` on Windows, `~/.local/share/SynthRiderzManager/Logs/`
+on Linux, and the platform equivalent on macOS. Log files are named
+`srm-YYYY-MM-DD_HHmmss.log`. Retention keeps at most the newest 10 logs and removes logs
+older than 30 days, so the smaller of those two limits wins.
+
 ## Command-line diagnostics
 
 Invalid options print the usual `Invalid arguments.` line, one indented line per problem,

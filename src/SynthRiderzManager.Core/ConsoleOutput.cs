@@ -211,6 +211,7 @@ namespace SynthRiderzManager.Core
         {
             lock (OutputLock)
             {
+                FileLogWriter.Write(message);
                 TextWriter writer = isError ? Console.Error : Console.Out;
                 bool isRedirected = isError ? Console.IsErrorRedirected : Console.IsOutputRedirected;
                 if (isRedirected)

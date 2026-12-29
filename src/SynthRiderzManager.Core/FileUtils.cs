@@ -85,6 +85,8 @@ namespace SynthRiderzManager.Core
 
         public static string OverridePersistentFolder = "";
 
+        public static string OverrideLogFolder = "";
+
         public static string SynthCustomContentDir
         {
             get
@@ -162,17 +164,49 @@ namespace SynthRiderzManager.Core
             }
             else
             {
-                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                if (string.IsNullOrWhiteSpace(localAppData))
-                {
-                    localAppData = Path.GetTempPath();
-                }
-
-                root = Path.Combine(localAppData, "SynthRiderzManager", "Temp");
+                root = Path.Combine(GetLocalAppDataFolder(), "SynthRiderzManager", "Temp");
             }
 
             Directory.CreateDirectory(root);
             return root;
+        }
+
+        /// <summary>
+        /// Roaming per-user application data: %APPDATA% on Windows, the XDG config
+        /// folder on Linux, and the platform equivalent on macOS.
+        /// </summary>
+        public static string GetAppDataFolder()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrWhiteSpace(appData))
+            {
+                appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+            if (string.IsNullOrWhiteSpace(appData))
+            {
+                appData = Path.GetTempPath();
+            }
+
+            return appData;
+        }
+
+        /// <summary>
+        /// Local per-user application data: %LOCALAPPDATA% on Windows, the XDG data
+        /// folder on Linux, and the platform equivalent on macOS.
+        /// </summary>
+        public static string GetLocalAppDataFolder()
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                localAppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            }
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                localAppData = Path.GetTempPath();
+            }
+
+            return localAppData;
         }
 
         /// <summary>
@@ -190,20 +224,29 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             return UnityEngine.Application.persistentDataPath;
 #else
-            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            if (string.IsNullOrWhiteSpace(appData))
-            {
-                appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            }
-            if (string.IsNullOrWhiteSpace(appData))
-            {
-                appData = Path.Combine(Path.GetTempPath(), "SynthRiderzManager");
-            }
-
-            string managerRoot = Path.Combine(appData, "SynthRiderzManager");
+            string managerRoot = Path.Combine(GetAppDataFolder(), "SynthRiderzManager");
             Directory.CreateDirectory(managerRoot);
             return managerRoot;
 #endif
+        }
+
+        /// <summary>
+        /// Rolling timestamped logs live beside the local cache, not the roaming cache.
+        /// </summary>
+        public static string GetLogFolder()
+        {
+            if (!string.IsNullOrWhiteSpace(OverrideLogFolder))
+            {
+                Directory.CreateDirectory(OverrideLogFolder);
+                return OverrideLogFolder;
+            }
+
+            string logRoot = Path.Combine(
+                GetLocalAppDataFolder(),
+                "SynthRiderzManager",
+                "Logs");
+            Directory.CreateDirectory(logRoot);
+            return logRoot;
         }
 
         /// <summary>

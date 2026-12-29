@@ -9,6 +9,16 @@ namespace SynthRiderzManager.Core
     /// </summary>
     public static class PathDisplay
     {
+        public static string AppDataLabel => GetFolderLabel(
+            Environment.SpecialFolder.ApplicationData,
+            "%APPDATA%",
+            "~/.config");
+
+        public static string LocalAppDataLabel => GetFolderLabel(
+            Environment.SpecialFolder.LocalApplicationData,
+            "%LOCALAPPDATA%",
+            "~/.local/share");
+
         public static string Abbreviate(string path, string? contentRoot = null)
         {
             if (string.IsNullOrWhiteSpace(path))
@@ -27,26 +37,51 @@ namespace SynthRiderzManager.Core
             }
 
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string appDataLabel = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? "%APPDATA%"
-                : "~/.config";
             string localAppData = Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData);
-            string localAppDataLabel = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? "%LOCALAPPDATA%"
-                : "~/.local/share";
-            if (TryReplacePrefix(fullPath, appData, appDataLabel, out string abbreviated) ||
+            if (TryReplacePrefix(fullPath, appData, AppDataLabel, out string abbreviated) ||
                 TryReplacePrefix(
                     fullPath,
                     contentRoot ?? FileUtils.SynthCustomContentDir,
                     "<Content Root>",
                     out abbreviated) ||
-                TryReplacePrefix(fullPath, localAppData, localAppDataLabel, out abbreviated))
+                TryReplacePrefix(fullPath, localAppData, LocalAppDataLabel, out abbreviated))
             {
                 return abbreviated;
             }
 
             return path;
+        }
+
+        private static string GetFolderLabel(
+            Environment.SpecialFolder folder,
+            string windowsLabel,
+            string fallback)
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return windowsLabel;
+            }
+
+            string path = Environment.GetFolderPath(folder);
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(path) && !string.IsNullOrWhiteSpace(home))
+            {
+                try
+                {
+                    string relative = Path.GetRelativePath(home, path);
+                    if (relative != ".." &&
+                        !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    {
+                        return "~" + Path.DirectorySeparatorChar + relative;
+                    }
+                }
+                catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                {
+                }
+            }
+
+            return fallback;
         }
 
         private static bool TryReplacePrefix(
