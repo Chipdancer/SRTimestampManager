@@ -756,8 +756,7 @@ namespace SynthRiderzManager.Content
                 return DownloadResult.failure;
             }
 
-            using var tempScope = new TempDirectoryScope("Download", logger);
-            var tempDir = tempScope.Path;
+            TempDirectoryScope? tempScope = null;
             var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
 
             try
@@ -778,6 +777,9 @@ namespace SynthRiderzManager.Content
                     return new DownloadResult(true, 0);
                 }
 
+                tempScope = new TempDirectoryScope("Download", logger);
+                var tempDir = tempScope.Path;
+                tempScope.Announce();
                 var downloadTimer = Stopwatch.StartNew();
                 int completedDownloads = 0;
                 int successfulDownloads = 0;
@@ -865,6 +867,8 @@ namespace SynthRiderzManager.Content
                     {
                     }
                 }
+
+                tempScope?.Dispose();
             }
         }
 
@@ -1015,6 +1019,7 @@ namespace SynthRiderzManager.Content
                     continue;
                 }
 
+                tempScope.Announce();
                 downloadTasks.Enqueue(DownloadBeatmapById(
                     id,
                     tempScope.Path,
@@ -1066,7 +1071,6 @@ namespace SynthRiderzManager.Content
             {
                 if (includeSummary)
                 {
-                    CompleteProgressLog();
                     ReportWalkSummary();
                     return;
                 }
@@ -3030,12 +3034,10 @@ namespace SynthRiderzManager.Content
                 return new DownloadResult(true, plannedMaps.Count);
             }
 
-            using var tempScope = new TempDirectoryScope("Download", logger);
-            var tempDir = tempScope.Path;
-
             int newMapsFound = 0;
             int successfulDownloads = 0;
             int failedDownloads = 0;
+            TempDirectoryScope? tempScope = null;
             var downloadTasks = new Queue<(MapItem Map, Task<bool> Task)>();
             try
             {
@@ -3068,6 +3070,9 @@ namespace SynthRiderzManager.Content
                     return new DownloadResult(true, 0);
                 }
 
+                tempScope = new TempDirectoryScope("Download", logger);
+                var tempDir = tempScope.Path;
+                tempScope.Announce();
                 var downloadTimer = Stopwatch.StartNew();
                 int completedDownloads = 0;
 
@@ -3164,6 +3169,8 @@ namespace SynthRiderzManager.Content
                     {
                     }
                 }
+
+                tempScope?.Dispose();
             }
 
             return new DownloadResult(

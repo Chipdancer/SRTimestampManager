@@ -97,6 +97,22 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void TempDirectoryScope_AnnouncesOnlyWhenAsked()
+        {
+            using var scope = new TempDirectoryScope("srtimestamp-test", _logger);
+
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Temporary download directory"));
+
+            scope.Announce();
+
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Temporary download directory:"));
+        }
+
+        [Fact]
         public void SynthRidersProcessGuard_DetectsRunningGame()
         {
             if (OperatingSystem.IsWindows())

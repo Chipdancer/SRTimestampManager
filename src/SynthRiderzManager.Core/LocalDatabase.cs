@@ -1308,8 +1308,11 @@ namespace SynthRiderzManager.Core
                 return removed;
             }
 
-            string outcome = removed == 0 ? "None removed" : $"{removed} removed";
-            operation.Complete($"{title}... {outcome}", includeElapsed: true);
+            string summary = removed == 0
+                ? "No database entries removed from the local library"
+                : $"Removed {Pluralize.Count(removed, "database entry", "database entries")} " +
+                  "from the local library";
+            operation.Complete(summary, includeElapsed: true);
             return removed;
         }
 

@@ -209,6 +209,28 @@ namespace SynthRiderzManager.Tests
                 message => message.Contains(
                     "Downloaded beatmap: ID 21 | File: twenty-one.synth",
                     StringComparison.Ordinal));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("Temporary download directory:"));
+        }
+
+        [Fact]
+        public async Task DownloadSongsSinceTime_DoesNotAnnounceTempDirectoryWhenNothingIsNeeded()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, Page());
+            var manager = CreateManager(server.BaseUrl + "beatmaps");
+
+            DownloadResult result = await manager.DownloadSongsSinceTime(
+                DateTimeOffset.UtcNow.AddDays(-1),
+                null,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal(0, result.NewMapsFound);
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.Contains("Temporary download directory"));
         }
 
         [Fact]

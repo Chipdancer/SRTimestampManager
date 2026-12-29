@@ -79,11 +79,24 @@ namespace SynthRiderzManager.Tests
                 message => message.Contains("Removing database entry for missing file:"));
             Assert.Contains(
                 _logger.DebugMessages,
-                message => message.Contains(
-                    "Removing database entries that aren't on the local file system... 1 removed"));
+                message => message.Contains("Removed 1 database entry from the local library"));
             Assert.NotNull(database.GetFromHash("keep"));
             Assert.Null(database.GetFromHash("drop"));
             Assert.Equal(1, database.GetNumberOfMaps());
+        }
+
+        [Fact]
+        public void RemoveMissingHashes_ReportsAnEmptyCleanup()
+        {
+            var database = new LocalDatabase(_logger);
+            database.TryAddMap(new MapMetadata(1, "keep", MapPath("keep.synth")), _logger);
+
+            int removed = database.RemoveMissingHashes(new HashSet<string> { "keep" });
+
+            Assert.Equal(0, removed);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.Contains("No database entries removed from the local library"));
         }
 
         [Fact]

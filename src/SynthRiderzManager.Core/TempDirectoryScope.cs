@@ -12,6 +12,7 @@ namespace SynthRiderzManager.Core
     public sealed class TempDirectoryScope : IDisposable
     {
         private readonly ILogHandler? _logger;
+        private bool _announced;
 
         public string Path { get; }
 
@@ -22,7 +23,18 @@ namespace SynthRiderzManager.Core
                 FileUtils.TempPath,
                 $"{prefix}-{Guid.NewGuid():N}");
             Directory.CreateDirectory(Path);
-            _logger?.DebugLog($"Using temporary download directory at {PathDisplay.Abbreviate(Path)}");
+        }
+
+        public void Announce(ILogHandler? logger = null)
+        {
+            if (_announced)
+            {
+                return;
+            }
+
+            _announced = true;
+            (logger ?? _logger)?.DebugLog(
+                $"Temporary download directory: {PathDisplay.Abbreviate(Path)}");
         }
 
         public void Dispose()

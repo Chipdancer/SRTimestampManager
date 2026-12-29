@@ -88,6 +88,33 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressLog_SummaryRowsReplaceTheLastStatusRow()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Probing beatmap ID 20 of 20", 0);
+            logger.ProgressLog(
+                new[]
+                {
+                    new ProgressSegment("Installed: ", ConsoleOutput.InfoColor),
+                    new ProgressSegment("1", ConsoleOutput.BodyColor),
+                },
+                0);
+            logger.ProgressLog(
+                new[]
+                {
+                    new ProgressSegment("Removed: ", ConsoleOutput.InfoColor),
+                    new ProgressSegment("0 new / 0 existing", ConsoleOutput.BodyColor),
+                },
+                1);
+            logger.CompleteProgressLog();
+
+            Assert.DoesNotContain(console.Rows, row => row.Contains("Probing beatmap"));
+            Assert.Contains(console.Rows, row => row.Contains("Installed: 1"));
+        }
+
+        [Fact]
         public void ProgressReporter_ResetStartsANewBlockAfterCompletion()
         {
             var console = new FakeConsole { WindowWidth = 100 };
@@ -148,7 +175,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ProgressLog_SegmentsPreserveLabelsAndSpacing()
+        public static void ProgressLog_SegmentsPreserveLabelsAndSpacing()
         {
             var console = new FakeConsole { WindowWidth = 120 };
             var logger = new ConsoleLogHandler(console);
@@ -168,7 +195,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ProgressLog_SupportsThreeRows()
+        public static void ProgressLog_SupportsThreeRows()
         {
             var console = new FakeConsole { WindowWidth = 120 };
             var logger = new ConsoleLogHandler(console);
@@ -184,7 +211,7 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void ProgressLog_DoesNotCrashWhenTheConsoleScrolls()
+        public static void ProgressLog_DoesNotCrashWhenTheConsoleScrolls()
         {
             var console = new FakeConsole { WindowWidth = 80, BufferHeight = 2 };
             var logger = new ConsoleLogHandler(console);

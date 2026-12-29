@@ -171,6 +171,7 @@ namespace SynthRiderzManager.Core
                 text.StartsWith("Preparing", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Metadata scan", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Content root", StringComparison.OrdinalIgnoreCase) ||
+                text.StartsWith("Temporary download directory", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Return to", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("The next download", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Policy file", StringComparison.OrdinalIgnoreCase) ||
@@ -188,6 +189,7 @@ namespace SynthRiderzManager.Core
             "Loaded API cache",
             "Loaded local library database",
             "Content Root:",
+            "Temporary download directory:",
         };
 
         public static void WriteLogLine(string message)
