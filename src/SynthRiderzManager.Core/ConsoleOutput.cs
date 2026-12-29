@@ -90,6 +90,26 @@ namespace SynthRiderzManager.Core
                 text = text.Substring("[summary] ".Length);
             }
 
+            if (text.StartsWith("[DEBUG] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return ConsoleColor.Gray;
+            }
+
+            if (text.StartsWith("[INFO] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return InfoColor;
+            }
+
+            if (text.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return WarningColor;
+            }
+
+            if (text.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return ErrorColor;
+            }
+
             if (text.StartsWith("ERROR", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Failed", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Invalid", StringComparison.OrdinalIgnoreCase) ||

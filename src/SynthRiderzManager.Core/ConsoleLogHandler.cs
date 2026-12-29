@@ -147,18 +147,25 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
+            string text = FormatLevel("DEBUG", message);
 #if UNITY_2021_3_OR_NEWER
-            Debug.Log(message);
+            Debug.Log(text);
 #else
+            if (DebugMode)
+            {
+                WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog(message, ConsoleOutput.GetLogColor(message));
+                    RecordProgressLog(text, ConsoleOutput.GetLogColor(text));
                 }
                 else
                 {
-                    ConsoleOutput.WriteLogLine(message);
+                    ConsoleOutput.WriteLogLine(text);
                 }
             }
 #endif
@@ -166,41 +173,58 @@ namespace SynthRiderzManager.Core
 
         public void InfoLog(string message)
         {
+            string text = FormatLevel("INFO", message);
 #if UNITY_2021_3_OR_NEWER
-            Debug.Log(message);
+            Debug.Log(text);
 #else
+            if (DebugMode)
+            {
+                WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog(message, ConsoleOutput.GetLogColor(message));
+                    RecordProgressLog(text, ConsoleOutput.GetLogColor(text));
                 }
                 else
                 {
-                    ConsoleOutput.WriteLogLine(message);
+                    ConsoleOutput.WriteLogLine(text);
                 }
             }
 #endif
         }
+
+        private string FormatLevel(string level, string message) =>
+            Verbose ? $"[{level}] {message}" : message;
 
         public void InfoRowLog(
             string message,
             RowColorAlternator alternator,
             ConsoleColor baseColor = ConsoleOutput.BodyColor)
         {
+            string text = FormatLevel("INFO", message);
 #if UNITY_2021_3_OR_NEWER
-            Debug.Log(message);
+            Debug.Log(text);
 #else
+            if (DebugMode)
+            {
+                WriteAppendOnlyRaw(text, alternator.Next(baseColor));
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 ConsoleColor color = alternator.Next(baseColor);
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog(message, color);
+                    RecordProgressLog(text, color);
                 }
                 else
                 {
-                    ConsoleOutput.WriteLine(message, color);
+                    ConsoleOutput.WriteLine(text, color);
                 }
             }
 #endif
@@ -216,19 +240,26 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
+            string text = FormatLevel("INFO", message);
 #if UNITY_2021_3_OR_NEWER
-            Debug.Log(message);
+            Debug.Log(text);
 #else
+            if (DebugMode)
+            {
+                WriteAppendOnlyRaw(text, alternator.Next(baseColor));
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 ConsoleColor color = alternator.Next(baseColor);
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog(message, color);
+                    RecordProgressLog(text, color);
                 }
                 else
                 {
-                    ConsoleOutput.WriteLine(message, color);
+                    ConsoleOutput.WriteLine(text, color);
                 }
             }
 #endif
@@ -236,9 +267,16 @@ namespace SynthRiderzManager.Core
 
         public void ErrorLog(string message)
         {
+            string text = FormatLevel("ERROR", message);
 #if UNITY_2021_3_OR_NEWER
-            Debug.LogError(message);
+            Debug.LogError(text);
 #else
+            if (DebugMode)
+            {
+                WriteDebugLog(text, ConsoleOutput.ErrorColor);
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 if (_progressStartRow >= 0)
@@ -255,10 +293,18 @@ namespace SynthRiderzManager.Core
 
         public void WarningLog(string message)
         {
+            string warningMessage = DebugMode
+                ? FormatLevel("WARN", message)
+                : $"WARNING: {message}";
 #if UNITY_2021_3_OR_NEWER
-            Debug.LogWarning(message);
+            Debug.LogWarning(warningMessage);
 #else
-            string warningMessage = $"WARNING: {message}";
+            if (DebugMode)
+            {
+                WriteDebugLog(warningMessage, ConsoleOutput.WarningColor);
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 if (_progressStartRow >= 0)
@@ -277,7 +323,21 @@ namespace SynthRiderzManager.Core
         private int _progressStartRow = -1;
 
 #if !UNITY_2021_3_OR_NEWER
-        private void WriteAppendOnly(string message, ConsoleColor color)
+        private readonly RowColorAlternator _appendOnlyColors = new();
+
+        private void WriteDebugLog(string message, ConsoleColor color)
+        {
+            FileLogWriter.WriteLine(message);
+            using (FileLogWriter.Suppress())
+            {
+                WriteAppendOnly(message, color);
+            }
+        }
+
+        private void WriteAppendOnly(string message, ConsoleColor color) =>
+            WriteAppendOnlyRaw(message, _appendOnlyColors.Next(color));
+
+        private void WriteAppendOnlyRaw(string message, ConsoleColor color)
         {
             lock (ConsoleLock)
             {
@@ -308,11 +368,8 @@ namespace SynthRiderzManager.Core
             {
                 if (!string.IsNullOrEmpty(message))
                 {
-                    FileLogWriter.WriteLine(message);
-                    using (FileLogWriter.Suppress())
-                    {
-                        WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
-                    }
+                    string text = $"[{(line == 1 ? "DEBUG" : "INFO")}] {message}";
+                    WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
                 }
                 return;
             }
@@ -361,10 +418,15 @@ namespace SynthRiderzManager.Core
             {
                 if (!string.IsNullOrEmpty(plain))
                 {
-                    FileLogWriter.WriteLine(plain);
+                    var prefixed = new List<ProgressSegment>
+                    {
+                        new("[INFO] ", ConsoleOutput.InfoColor),
+                    };
+                    prefixed.AddRange(segments);
+                    FileLogWriter.WriteLine(string.Concat(prefixed.Select(segment => segment.Text)));
                     using (FileLogWriter.Suppress())
                     {
-                        WriteAppendOnly(segments);
+                        WriteAppendOnly(prefixed);
                     }
                 }
                 return;
@@ -424,11 +486,8 @@ namespace SynthRiderzManager.Core
 #else
             if (DebugMode)
             {
-                FileLogWriter.WriteLine(message);
-                using (FileLogWriter.Suppress())
-                {
-                    WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
-                }
+                string text = $"[INFO] {message}";
+                WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
                 return;
             }
 

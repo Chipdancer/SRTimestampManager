@@ -113,6 +113,44 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void DebugMode_PrefixesLogLevelsAndAlternatesTheirShades()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            try
+            {
+                ConsoleLogHandler.DebugMode = true;
+                logger.InfoLog("info one");
+                logger.InfoLog("info two");
+                logger.DebugLog("debug one");
+                logger.DebugLog("debug two");
+                logger.WarningLog("warning");
+                logger.ErrorLog("error");
+                logger.ProgressLog("status", 0);
+                logger.ProgressLog("detail", 1);
+                logger.RecordProgressLog("event");
+            }
+            finally
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+
+            IReadOnlyList<string> rows = console.Rows;
+            Assert.Contains(rows, row => row.Contains("[INFO] info one"));
+            Assert.Contains(rows, row => row.Contains("[DEBUG] debug one"));
+            Assert.Contains(rows, row => row.Contains("[WARN] warning"));
+            Assert.Contains(rows, row => row.Contains("[ERROR] error"));
+            Assert.Contains(rows, row => row.Contains("[INFO] status"));
+            Assert.Contains(rows, row => row.Contains("[DEBUG] detail"));
+            Assert.Contains(rows, row => row.Contains("[INFO] event"));
+
+            Assert.Equal(ConsoleOutput.InfoColor, console.RowColors[0]);
+            Assert.Equal(ConsoleColor.DarkBlue, console.RowColors[1]);
+            Assert.Equal(ConsoleColor.Gray, console.RowColors[2]);
+            Assert.Equal(ConsoleColor.DarkGray, console.RowColors[3]);
+        }
+
+        [Fact]
         public void DebugMode_PhaseTransitionsDoNotRepeatCompletedPhases()
         {
             var console = new FakeConsole { WindowWidth = 100 };
