@@ -2040,13 +2040,15 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.3 is the current release. It keeps the 1.26.1 progress model, where one
+Version 1.26.4 is the current release. It keeps the 1.26.1 progress model, where one
 `ProgressReporter` handles operations, loops, and finalization, and routes every remaining
-progress and permanent row client through it. The direct `ConsoleOutput` progress and row
-helpers are removed, database cleanup uses its final library wording, temporary download
-directories are announced only when work is found, and walk summaries overwrite the last
-probe row. The content-root precedence fix from 1.26.2 and the shared content-type catalog
-and content-type-aware deferred SynthDB writes introduced in 1.26.0 remain.
+progress and permanent row client through it. Zero-download runs keep their local-beatmap
+summary visible with the cutoff included, while timestamp finalization uses a new progress
+block. The direct `ConsoleOutput` progress and row helpers remain removed, database cleanup
+uses its final library wording, temporary download directories are announced only when
+work is found, and walk summaries overwrite the last probe row. The content-root precedence
+fix from 1.26.2 and the shared content-type catalog and content-type-aware deferred SynthDB
+writes introduced in 1.26.0 remain.
 Version 1.25.15 added incremental finalization, deferred map writes in `library.sqlite`,
 and timestamped database backups. Version 1.25.11 added startup load messages using `from`, report
 accepts a content root anywhere, shared-hash local files are labelled in reports,

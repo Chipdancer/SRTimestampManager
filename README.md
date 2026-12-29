@@ -735,6 +735,14 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.4
+
+- Zero-download runs keep the summary row
+  `N local beatmaps | 0 new beatmaps to download since <cutoff>` visible. Timestamp
+  finalization now starts a new progress block instead of overwriting it.
+- Removed the duplicate `Downloading published beatmaps since ...` line; the cutoff is
+  included in the local-beatmap summary.
+
 ## Version 1.26.3
 
 - Routed all progress and permanent row output through `ProgressReporter`. Removed the
