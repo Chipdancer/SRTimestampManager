@@ -88,6 +88,31 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void DebugMode_AppendsProgressRowsWithoutOverwriting()
+        {
+            var console = new FakeConsole { WindowWidth = 80 };
+            var logger = new ConsoleLogHandler(console);
+            try
+            {
+                ConsoleLogHandler.DebugMode = true;
+                logger.ProgressLog("Scanning 1/3", 0);
+                logger.ProgressLog("Scanning 2/3", 0);
+                logger.ProgressLog("Scanning 3/3", 0);
+                logger.ProgressLog("detail", 1);
+                logger.CompleteProgressLog();
+            }
+            finally
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+
+            Assert.Contains(console.Rows, row => row.Contains("Scanning 1/3"));
+            Assert.Contains(console.Rows, row => row.Contains("Scanning 2/3"));
+            Assert.Contains(console.Rows, row => row.Contains("Scanning 3/3"));
+            Assert.Contains(console.Rows, row => row.Contains("detail"));
+        }
+
+        [Fact]
         public void ProgressLog_SummaryRowsReplaceTheLastStatusRow()
         {
             var console = new FakeConsole { WindowWidth = 100 };

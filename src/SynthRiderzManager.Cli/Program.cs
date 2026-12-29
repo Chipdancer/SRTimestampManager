@@ -9,7 +9,44 @@ internal static class Program
 
     private static async Task<int> Main(string[] args) => await RunAsync(args);
 
-    internal static async Task<int> RunAsync(string[] args)
+    internal static async Task<int> RunAsync(string[] args) =>
+        await RunAsync(args, printBanner: true, configureDebug: true);
+
+    private static async Task<int> RunAsync(
+        string[] args,
+        bool printBanner,
+        bool configureDebug)
+    {
+        bool debug = args.Any(IsDebug);
+        if (debug)
+        {
+            args = args.Where(arg => !IsDebug(arg)).ToArray();
+        }
+
+        if (configureDebug)
+        {
+            ConsoleLogHandler.DebugMode = debug;
+        }
+
+        if (printBanner)
+        {
+            ConsoleOutput.WriteTitle($"{ProductName} {GetVersion()}");
+        }
+
+        try
+        {
+            return await RunCoreAsync(args);
+        }
+        finally
+        {
+            if (configureDebug)
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+        }
+    }
+
+    private static async Task<int> RunCoreAsync(string[] args)
     {
         if (args.Length == 0)
         {
@@ -32,7 +69,6 @@ internal static class Program
 
         if (IsVersion(args[0]))
         {
-            ConsoleOutput.WriteTitle($"{ProductName} {GetVersion()}");
             return 0;
         }
 
@@ -44,7 +80,6 @@ internal static class Program
 
         if (!IsCommand(args[0]) && args.Any(IsVersion))
         {
-            ConsoleOutput.WriteTitle($"{ProductName} {GetVersion()}");
             return 0;
         }
 
@@ -127,7 +162,10 @@ internal static class Program
             return 2;
         }
 
-        return await RunAsync(args.Append("--help").ToArray());
+        return await RunAsync(
+            args.Append("--help").ToArray(),
+            printBanner: false,
+            configureDebug: false);
     }
 
     private static bool IsHelp(string arg) =>
@@ -137,6 +175,9 @@ internal static class Program
     private static bool IsVersion(string arg) =>
         arg.Equals("--version", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("-V", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsDebug(string arg) =>
+        arg.Equals("--debug", StringComparison.OrdinalIgnoreCase);
 
     private static string GetVersion()
     {
@@ -196,6 +237,7 @@ internal static class Program
         ConsoleOutput.WriteHelpSection("Common options");
         ConsoleOutput.WriteHelpLine("  --help, -h    Show help. Use after a command for command-specific options.");
         ConsoleOutput.WriteHelpLine("  --verbose     Show detailed processing and request logs where supported.");
+        ConsoleOutput.WriteHelpLine("  --debug       Enable verbose logs and append every progress line instead of overwriting it.");
         ConsoleOutput.WriteHelpLine("  --dry-run     Preview changes where supported.");
         ConsoleOutput.WriteHelpLine("  --version, -V Show the program version.");
         Console.WriteLine();

@@ -1,6 +1,6 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information. Help is available with `--help`, `-h`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Help is available with `--help`, `-h`, or `srm help [command]`.
 
 ## Repository layout
 

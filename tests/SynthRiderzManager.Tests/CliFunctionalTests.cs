@@ -101,6 +101,20 @@ namespace SynthRiderzManager.Tests
 
 
         [Fact]
+        public async Task Srm_PrintsTheVersionBannerFirstAndAcceptsDebug()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { "--debug", "--help" }));
+
+            string firstLine = capture.Out
+                .Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)[0];
+            Assert.Matches(@"^SynthRiderzManager \d+\.\d+\.\d+$", firstLine);
+            Assert.Contains("--debug", capture.Out);
+            Assert.False(ConsoleLogHandler.DebugMode);
+        }
+
+        [Fact]
         public async Task Srm_AcceptsADirectoryBeforeTheCommand()
         {
             using var capture = new ConsoleCapture();

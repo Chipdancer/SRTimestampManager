@@ -198,6 +198,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D84 | Database cleanup reporting | Implemented | `ProgressReporter`, database cleanup tests |
 | D85 | One content-type descriptor and content-type-aware deferred writes | Implemented | `ContentTypeCatalog`, `ContentTypeDescriptor`, `ContentTypeCatalogTests`, `CustomFileManagerMarkerTests`, `SqliteSchemaTests`; one profile owns API, CDN, folder, filename, capability, and SynthDB facts; pending stage timestamps replay through `ApplyPendingSynthDbUpdates` |
 | D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract. All CLI, content, download, database, archive, and retry clients use it; no direct progress or row-rendering APIs remain. |
+| D87 | Version banner and append-only debug output | Implemented | `Program`, `ConsoleLogHandler`, `ProgressLogTests`, `CliFunctionalTests`; every invocation prints `SynthRiderzManager <version>` first, and `--debug` enables verbose logs while appending progress updates instead of rewriting rows. |
 
 ## 1. Product and CLI
 

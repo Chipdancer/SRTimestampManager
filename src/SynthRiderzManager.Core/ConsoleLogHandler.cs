@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Threading;
 
 namespace SynthRiderzManager.Core
 {
@@ -110,7 +111,22 @@ namespace SynthRiderzManager.Core
         }
 #endif
 
-        public bool Verbose { get; set; } = true;
+        private static readonly AsyncLocal<bool> DebugModeState = new();
+
+        // Debug runs append every progress update as a new line so redirected console
+        // captures and terminal scrollback keep the complete sequence.
+        public static bool DebugMode
+        {
+            get => DebugModeState.Value;
+            set => DebugModeState.Value = value;
+        }
+
+        private bool _verbose = true;
+        public bool Verbose
+        {
+            get => DebugMode || _verbose;
+            set => _verbose = value;
+        }
 
         public void DebugLog(string message)
         {
@@ -248,11 +264,43 @@ namespace SynthRiderzManager.Core
         private readonly string[] _progressLines = new string[3];
         private int _progressStartRow = -1;
 
+#if !UNITY_2021_3_OR_NEWER
+        private void WriteAppendOnly(string message, ConsoleColor color)
+        {
+            lock (ConsoleLock)
+            {
+                _console.Write(message, color);
+                _console.WriteLine();
+            }
+        }
+
+        private void WriteAppendOnly(IReadOnlyList<ProgressSegment> segments)
+        {
+            lock (ConsoleLock)
+            {
+                foreach (ProgressSegment segment in segments)
+                {
+                    _console.Write(segment.Text, segment.Color);
+                }
+                _console.WriteLine();
+            }
+        }
+#endif
+
         public void ProgressLog(string message, int line)
         {
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(message);
 #else
+            if (DebugMode)
+            {
+                if (!string.IsNullOrEmpty(message))
+                {
+                    WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
+                }
+                return;
+            }
+
             if (line < 0 || line >= _progressLines.Length)
             {
                 throw new ArgumentOutOfRangeException(nameof(line));
@@ -284,6 +332,15 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(string.Concat(segments.Select(segment => segment.Text)));
 #else
+            if (DebugMode)
+            {
+                if (!string.IsNullOrEmpty(string.Concat(segments.Select(segment => segment.Text))))
+                {
+                    WriteAppendOnly(segments);
+                }
+                return;
+            }
+
             if (line < 0 || line >= _progressLines.Length)
             {
                 throw new ArgumentOutOfRangeException(nameof(line));
@@ -329,6 +386,12 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(message);
 #else
+            if (DebugMode)
+            {
+                WriteAppendOnly(message, ConsoleOutput.GetLogColor(message));
+                return;
+            }
+
             lock (ConsoleLock)
             {
                 if (_console.IsOutputRedirected || _progressStartRow < 0)
@@ -372,6 +435,13 @@ namespace SynthRiderzManager.Core
 #if !UNITY_2021_3_OR_NEWER
             lock (ConsoleLock)
             {
+                if (DebugMode)
+                {
+                    _progressStartRow = -1;
+                    Array.Clear(_progressLines, 0, _progressLines.Length);
+                    return;
+                }
+
                 if (_console.IsOutputRedirected)
                 {
                     foreach (string message in _progressLines)
