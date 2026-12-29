@@ -634,7 +634,8 @@ namespace SynthRiderzManager.Core
                     }
 
                     operation.Detail(
-                        $"Scanning installed beatmaps... {scannedCount}/{totalFiles} | Indexed {indexedCount}");
+                        $"Scanning installed beatmaps... {NumberFormatter.FormatCount(scannedCount)}/" +
+                        $"{NumberFormatter.FormatCount(totalFiles)} | Indexed {NumberFormatter.FormatCount(indexedCount)}");
                     progressTimer.Restart();
                 }
 
@@ -645,7 +646,8 @@ namespace SynthRiderzManager.Core
                     {
                         scanCancelled = true;
                         operation.Detail(
-                            $"Scan cancelled after {scannedCount}/{totalFiles} files");
+                            $"Scan cancelled after {NumberFormatter.FormatCount(scannedCount)}/" +
+                            $"{NumberFormatter.FormatCount(totalFiles)} files");
                         return;
                     }
 
@@ -724,7 +726,9 @@ namespace SynthRiderzManager.Core
                     {
                         if (_logVerbose)
                         {
-                            logger.DebugLog($"Processed {count}/{totalFiles}...");
+                            logger.DebugLog(
+                                $"Processed {NumberFormatter.FormatCount(count)}/" +
+                                $"{NumberFormatter.FormatCount(totalFiles)}...");
                         }
 
                         // Save partial progress; ignore errors
@@ -735,7 +739,8 @@ namespace SynthRiderzManager.Core
                     ? $"{NumberFormatter.FormatCount(duplicateHashCount)} shared-hash, "
                     : "";
                 operation.Complete(
-                    $"Installed beatmap scan complete: {scannedCount}/{totalFiles} files | " +
+                    $"Installed beatmap scan complete: {NumberFormatter.FormatCount(scannedCount)}/" +
+                    $"{NumberFormatter.FormatCount(totalFiles)} files | " +
                     $"{NumberFormatter.FormatCount(indexedCount)} indexed, " +
                     $"{NumberFormatter.FormatCount(addedCount)} added, " +
                     duplicateSummary +
@@ -753,7 +758,9 @@ namespace SynthRiderzManager.Core
                 if (scanCancelled)
                 {
                     logger.DebugLog(
-                        $"Installed beatmap scan cancelled: {scannedCount}/{totalFiles} files | Indexed {indexedCount}");
+                        $"Installed beatmap scan cancelled: {NumberFormatter.FormatCount(scannedCount)}/" +
+                        $"{NumberFormatter.FormatCount(totalFiles)} files | " +
+                        $"Indexed {NumberFormatter.FormatCount(indexedCount)}");
                 }
 
                 int replacements = db.ArchivedToActiveReplacements - replacementsBefore;
@@ -1346,7 +1353,11 @@ namespace SynthRiderzManager.Core
             void ReportStatus()
             {
                 string status =
-                    $"Scanned {scannedCount}/{totalCount} | Updated {numProcessed} | API {numFromApi} | Archive {numFromArchives} | Missing {missingCount}";
+                    $"Scanned {NumberFormatter.FormatCount(scannedCount)}/{NumberFormatter.FormatCount(totalCount)} | " +
+                    $"Updated {NumberFormatter.FormatCount(numProcessed)} | " +
+                    $"API {NumberFormatter.FormatCount(numFromApi)} | " +
+                    $"Archive {NumberFormatter.FormatCount(numFromArchives)} | " +
+                    $"Missing {NumberFormatter.FormatCount(missingCount)}";
                 if (useLiveProgress)
                 {
                     progress.Status("Updating SynthDB timestamps...");
@@ -1769,11 +1780,17 @@ namespace SynthRiderzManager.Core
             timestampTimer.Stop();
             string timestampSummary = suppressSynthDbWrites
                 ? $"{(updateSucceeded ? "Finished" : "Stopped")} applying filesystem timestamps: " +
-                  $"{totalCount} checked, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
-                  $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)"
+                  $"{NumberFormatter.FormatCount(totalCount)} checked, " +
+                  $"API timestamps {NumberFormatter.FormatCount(numFromApi)}, " +
+                  $"archive timestamps {NumberFormatter.FormatCount(numFromArchives)} " +
+                  $"missing {NumberFormatter.FormatCount(missingCount)} " +
+                  $"({timestampTimer.Elapsed.TotalSeconds:0.0}s)"
                 : $"{(updateSucceeded ? "Finished" : "Stopped")} updating SynthDB timestamps: " +
-                  $"{numProcessed} updated, API timestamps {numFromApi}, archive timestamps {numFromArchives} " +
-                  $"missing {missingCount} ({timestampTimer.Elapsed.TotalSeconds:0.0}s)";
+                  $"{NumberFormatter.FormatCount(numProcessed)} updated, " +
+                  $"API timestamps {NumberFormatter.FormatCount(numFromApi)}, " +
+                  $"archive timestamps {NumberFormatter.FormatCount(numFromArchives)} " +
+                  $"missing {NumberFormatter.FormatCount(missingCount)} " +
+                  $"({timestampTimer.Elapsed.TotalSeconds:0.0}s)";
             if (reportProgress)
             {
                 progress.Complete(timestampSummary);
@@ -2656,7 +2673,8 @@ namespace SynthRiderzManager.Core
 
                     cancellationToken.ThrowIfCancellationRequested();
                     progressStatus?.Invoke(
-                        $"Inserting SynthDB tracks: {paths.Count} new | {outstandingPaths.Count} existing");
+                        $"Inserting SynthDB tracks: {NumberFormatter.FormatCount(paths.Count)} new | " +
+                        $"{NumberFormatter.FormatCount(outstandingPaths.Count)} existing");
                     SynthDbTrackWriteResult writeResult = InsertDownloadedTracks(
                         conn,
                         paths,

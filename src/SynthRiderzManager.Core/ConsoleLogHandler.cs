@@ -45,6 +45,15 @@ namespace SynthRiderzManager.Core
     }
 
     /// <summary>
+    /// Reports whether progress is written as append-only rows. In that mode the
+    /// phase row is already permanent, so a later phase change must not record it again.
+    /// </summary>
+    public interface IAppendOnlyProgressLogHandler
+    {
+        public bool AppendsProgressLines { get; }
+    }
+
+    /// <summary>
     /// A progress row split into labelled and plain runs so headers can be coloured
     /// without colouring their values.
     /// </summary>
@@ -94,7 +103,8 @@ namespace SynthRiderzManager.Core
 #endif
 
     public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IInfoLogHandler,
-        IInfoRowLogHandler, IProgressLogHandler, IProgressSegmentLogHandler, IRowLogHandler
+        IInfoRowLogHandler, IProgressLogHandler, IProgressSegmentLogHandler, IRowLogHandler,
+        IAppendOnlyProgressLogHandler
     {
         private static readonly object ConsoleLock = new();
 
@@ -120,6 +130,8 @@ namespace SynthRiderzManager.Core
             get => DebugModeState.Value;
             set => DebugModeState.Value = value;
         }
+
+        public bool AppendsProgressLines => DebugMode;
 
         private bool _verbose = true;
         public bool Verbose

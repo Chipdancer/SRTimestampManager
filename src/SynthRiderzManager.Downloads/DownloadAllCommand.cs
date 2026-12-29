@@ -637,23 +637,23 @@ public class DownloadAllCommand
                 .Concat(outstandingMapPaths)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
-        if (!dryRun)
+        if (!dryRun && (refreshTimestamps || timestampMapPaths.Length > 0))
         {
             PostStatus(refreshTimestamps
                 ? "Updating timestamps for installed beatmaps..."
                 : $"Updating timestamps for {Pluralize.Count(timestampMapPaths.Length, "beatmap")}...");
+            await customFileManager.UpdateSynthDBTimestamps(
+                apiMaps,
+                scanUnindexed: true,
+                filePathsToUpdate: refreshTimestamps ? null : timestampMapPaths,
+                cancellationToken: cancellationToken,
+                skipInitialProcessGuard: true,
+                suppressDatabaseSave: true,
+                reportProgress: false,
+                status: PostStatus,
+                suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb,
+                progressStatus: PostDetail);
         }
-        await customFileManager.UpdateSynthDBTimestamps(
-            apiMaps,
-            scanUnindexed: true,
-            filePathsToUpdate: refreshTimestamps ? null : timestampMapPaths,
-            cancellationToken: cancellationToken,
-            skipInitialProcessGuard: true,
-            suppressDatabaseSave: true,
-            reportProgress: false,
-            status: PostStatus,
-            suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb,
-            progressStatus: PostDetail);
         if (!dryRun && canWriteSynthDb)
         {
             if (timestampMapPaths.Length > 0 && deferSynthDbTimestampWrites)
@@ -771,14 +771,15 @@ public class DownloadAllCommand
             }
 
             string failedSummary = result.NewMapsFailed > 0
-                ? $"; {result.NewMapsFailed} failed"
+                ? $"; {NumberFormatter.FormatCount(result.NewMapsFailed)} failed"
                 : "";
             string queuedSummary = queuedSynthDbUpdates > 0
                 ? $"; {Pluralize.Count(queuedSynthDbUpdates, "SynthDB update")} queued"
                 : "";
             CompletePostStatus((result.NewMapsFound == 0
                     ? "No new beatmaps found; nothing downloaded."
-                    : $"Downloaded {result.NewMapsDownloaded} of {result.NewMapsFound} new beatmaps{failedSummary}") +
+                    : $"Downloaded {NumberFormatter.FormatCount(result.NewMapsDownloaded)} of " +
+                      $"{NumberFormatter.FormatCount(result.NewMapsFound)} new beatmaps{failedSummary}") +
                 queuedSummary);
         }
 

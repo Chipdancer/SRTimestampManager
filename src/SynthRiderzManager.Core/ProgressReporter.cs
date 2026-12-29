@@ -16,6 +16,7 @@ namespace SynthRiderzManager.Core
         private readonly IProgressLogHandler? _progress;
         private readonly IProgressSegmentLogHandler? _segments;
         private readonly IInfoRowLogHandler? _infoRows;
+        private readonly bool _appendOnly;
         private readonly IRowLogHandler? _rows;
         private readonly RowColorAlternator _rowColors = new();
         private readonly RowColorAlternator _verboseRowColors = new();
@@ -34,6 +35,10 @@ namespace SynthRiderzManager.Core
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _progress = logger as IProgressLogHandler;
+            _appendOnly = _progress is IAppendOnlyProgressLogHandler
+            {
+                AppendsProgressLines: true,
+            };
             _segments = logger as IProgressSegmentLogHandler;
             _infoRows = logger as IInfoRowLogHandler;
             _rows = logger as IRowLogHandler;
@@ -149,7 +154,7 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
-            if (_phase != null)
+            if (_phase != null && !_appendOnly)
             {
                 _progress!.RecordProgressLog(_phase);
             }
@@ -270,7 +275,10 @@ namespace SynthRiderzManager.Core
             {
                 if (_phase != null)
                 {
-                    _progress!.RecordProgressLog(_phase);
+                    if (!_appendOnly)
+                    {
+                        _progress!.RecordProgressLog(_phase);
+                    }
                     _phase = null;
                 }
 

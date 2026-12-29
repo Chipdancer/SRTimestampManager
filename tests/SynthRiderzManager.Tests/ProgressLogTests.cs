@@ -113,6 +113,35 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void DebugMode_PhaseTransitionsDoNotRepeatCompletedPhases()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            try
+            {
+                ConsoleLogHandler.DebugMode = true;
+                var progress = new ProgressReporter(logger);
+                progress.Phase("Updating timestamps for 10 beatmaps...");
+                progress.Phase("Saving local database...");
+                progress.Complete("Downloaded 1 of 1 new beatmaps");
+            }
+            finally
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+
+            Assert.Equal(
+                1,
+                console.Rows.Count(row => row.Contains("Updating timestamps for 10 beatmaps...")));
+            Assert.Equal(
+                1,
+                console.Rows.Count(row => row.Contains("Saving local database...")));
+            Assert.Contains(
+                console.Rows,
+                row => row.Contains("Downloaded 1 of 1 new beatmaps"));
+        }
+
+        [Fact]
         public void ProgressLog_SummaryRowsReplaceTheLastStatusRow()
         {
             var console = new FakeConsole { WindowWidth = 100 };

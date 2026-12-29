@@ -773,7 +773,8 @@ namespace SynthRiderzManager.Content
                 if (newMapsFound == 0)
                 {
                     logger.DebugLog(
-                        $"No new beatmaps found in ID range {firstId}-{lastId}");
+                        $"No new beatmaps found in ID range " +
+                        $"{NumberFormatter.FormatCount(firstId)}-{NumberFormatter.FormatCount(lastId)}");
                     return new DownloadResult(true, 0);
                 }
 
@@ -1065,7 +1066,7 @@ namespace SynthRiderzManager.Content
                 failedCount);
 
             bool ShouldReportWalkStatus(int id) =>
-                id == firstId || id == scanLastId || (id - firstId + 1) % 25 == 0;
+                id != firstId && (id == scanLastId || (id - firstId + 1) % 25 == 0);
 
             void ReportWalkStatus(int id, bool includeSummary = false)
             {
@@ -1075,7 +1076,10 @@ namespace SynthRiderzManager.Content
                     return;
                 }
 
-                LogProgress($"Probing beatmap ID {id} of {scanLastId}", 0);
+                LogProgress(
+                    $"Probing beatmap ID {NumberFormatter.FormatCount(id)} of " +
+                    $"{NumberFormatter.FormatCount(scanLastId)}",
+                    0);
             }
 
             void ReportWalkSummary()
@@ -1084,37 +1088,37 @@ namespace SynthRiderzManager.Content
                     new[]
                     {
                         Header("Installed: "),
-                        Value($"{skippedCount} "),
+                        Value($"{NumberFormatter.FormatCount(skippedCount)} "),
                         Header("Filtered: "),
-                        Value($"{filteredCount} "),
+                        Value($"{NumberFormatter.FormatCount(filteredCount)} "),
                         Header("Published: "),
-                        Value($"{publishedCount} "),
+                        Value($"{NumberFormatter.FormatCount(publishedCount)} "),
                         Header("Unpublished: "),
-                        Value($"{unpublishedCount} new / "),
-                        Value($"{existingUnpublishedCount} existing "),
+                        Value($"{NumberFormatter.FormatCount(unpublishedCount)} new / "),
+                        Value($"{NumberFormatter.FormatCount(existingUnpublishedCount)} existing "),
                         Header("Draft: "),
-                        Value($"{draftCount} "),
+                        Value($"{NumberFormatter.FormatCount(draftCount)} "),
                         Header("Other: "),
-                        Value($"{unclassifiedCount}"),
+                        Value($"{NumberFormatter.FormatCount(unclassifiedCount)}"),
                     },
                     0);
                 var removedSegments = new List<ProgressSegment>
                 {
                     Header("Removed: "),
-                    Value($"{newlyRemovedCount} new / "),
-                    Value($"{removedCount} existing "),
+                    Value($"{NumberFormatter.FormatCount(newlyRemovedCount)} new / "),
+                    Value($"{NumberFormatter.FormatCount(removedCount)} existing "),
                     Header("Missing: "),
-                    Value($"{missingCount} total "),
-                    Value($"({newlyConfirmedMissingCount} new / "),
-                    Value($"{cachedMissingCount} cached) "),
+                    Value($"{NumberFormatter.FormatCount(missingCount)} total "),
+                    Value($"({NumberFormatter.FormatCount(newlyConfirmedMissingCount)} new / "),
+                    Value($"{NumberFormatter.FormatCount(cachedMissingCount)} cached) "),
                 };
                 if (customFileManager.DryRun)
                 {
                     removedSegments.Add(Header("Planned: "));
-                    removedSegments.Add(Value($"{plannedCount} "));
+                    removedSegments.Add(Value($"{NumberFormatter.FormatCount(plannedCount)} "));
                 }
                 removedSegments.Add(Header("Errors: "));
-                removedSegments.Add(Value($"{failedCount}"));
+                removedSegments.Add(Value($"{NumberFormatter.FormatCount(failedCount)}"));
                 EmitSummary(removedSegments, 1);
                 CompleteProgressLog();
             }

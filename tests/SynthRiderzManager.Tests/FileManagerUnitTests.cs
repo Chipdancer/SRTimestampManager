@@ -84,6 +84,25 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task RefreshLocalDatabase_FormatsScanCounts()
+        {
+            string songs = Path.Combine(_contentRoot, "CustomSongs");
+            for (int i = 0; i < 1001; i++)
+            {
+                File.WriteAllText(Path.Combine(songs, $"invalid-{i}.synth"), "not a map");
+            }
+            var manager = new CustomFileManager(_logger);
+
+            await manager.RefreshLocalDatabase();
+
+            string expected = $"{NumberFormatter.FormatCount(1001)}/{NumberFormatter.FormatCount(1001)}";
+            string summary = Assert.Single(
+                _logger.DebugMessages,
+                message => message.Contains("Installed beatmap scan complete"));
+            Assert.Contains(expected, summary);
+        }
+
+        [Fact]
         public async Task RefreshLocalDatabase_ReportsOneScanSummary()
         {
             string songs = Path.Combine(_contentRoot, "CustomSongs");
