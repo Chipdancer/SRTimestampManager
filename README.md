@@ -741,6 +741,14 @@ srm fix --archive-drafts
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
 
+## Version 1.26.8
+
+- `--verbose` now uses the same `[INFO]`, `[DEBUG]`, `[WARN]`, and `[ERROR]` labels as
+  `--debug` for live progress, completion, and permanent rows.
+- Verbose rows alternate the base and dark shade for their level, and startup context
+  such as `Content Root:` goes through the logger instead of bypassing it.
+- Unchanged timestamp status rows are not repeated when verbose output is redirected.
+
 ## Version 1.26.7
 
 - `--verbose` and `--debug` now label each log line with `[INFO]`, `[DEBUG]`,
