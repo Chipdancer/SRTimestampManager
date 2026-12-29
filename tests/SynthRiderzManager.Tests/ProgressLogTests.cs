@@ -136,22 +136,20 @@ namespace SynthRiderzManager.Tests
             }
 
             IReadOnlyList<string> rows = console.Rows;
-            Assert.Contains(rows, row => row.Contains("[INFO] info one"));
-            Assert.Contains(rows, row => row.Contains("[DEBUG] debug one"));
-            Assert.Contains(rows, row => row.Contains("[WARN] warning"));
-            Assert.Contains(rows, row => row.Contains("[ERROR] error"));
-            Assert.Contains(rows, row => row.Contains("[INFO] status"));
+            Assert.Contains(rows, row => row.Contains("info one") && !row.Contains("[INFO]"));
+            Assert.Contains(rows, row => row.Contains("[INFO] debug one"));
+            Assert.Contains(rows, row => row.Contains("WARNING: warning"));
+            Assert.Contains(rows, row => row.Contains("error") && !row.Contains("[ERROR]"));
+            Assert.Contains(rows, row => row.Contains("status") && !row.Contains("[INFO]"));
             Assert.Contains(rows, row => row.Contains("[DEBUG] detail"));
-            Assert.Contains(rows, row => row.Contains("[INFO] event"));
+            Assert.Contains(rows, row => row.Contains("event") && !row.Contains("[INFO]"));
 
-            Assert.Equal(ConsoleOutput.InfoColor, console.RowColors[0]);
-            Assert.Equal(ConsoleColor.DarkBlue, console.RowColors[1]);
-            Assert.Equal(ConsoleColor.Gray, console.RowColors[2]);
-            Assert.Equal(ConsoleColor.DarkGray, console.RowColors[3]);
+            Assert.Equal(ConsoleOutput.BodyColor, console.RowColors[0]);
+            Assert.Equal(ConsoleColor.DarkGray, console.RowColors[1]);
         }
 
         [Fact]
-        public void VerboseProgress_UsesInfoPrefixesWithoutDebugRows()
+        public void VerboseProgress_PrefixesOnlyVerboseRows()
         {
             var console = new FakeConsole { WindowWidth = 100 };
             var logger = new ConsoleLogHandler(console) { Verbose = true };
@@ -163,10 +161,10 @@ namespace SynthRiderzManager.Tests
             logger.CompleteProgressLog();
 
             IReadOnlyList<string> rows = console.Rows;
-            Assert.Contains(rows, row => row.Contains("[INFO] status"));
+            Assert.Contains(rows, row => row.Contains("status") && !row.Contains("[INFO]"));
             Assert.Contains(rows, row => row.Contains("[INFO] detail"));
             Assert.Contains(rows, row => row.Contains("[INFO] diagnostic"));
-            Assert.Contains(rows, row => row.Contains("[INFO] event"));
+            Assert.Contains(rows, row => row.Contains("event") && !row.Contains("[INFO]"));
             Assert.DoesNotContain(rows, row => row.Contains("[DEBUG]"));
         }
 

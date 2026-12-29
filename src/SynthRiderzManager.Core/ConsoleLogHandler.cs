@@ -147,7 +147,7 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
-            string text = FormatLevel(DebugMode ? "DEBUG" : "INFO", message);
+            string text = FormatLevel("INFO", message);
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(text);
 #else
@@ -173,7 +173,7 @@ namespace SynthRiderzManager.Core
 
         public void InfoLog(string message)
         {
-            string text = FormatLevel("INFO", message);
+            string text = message;
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(text);
 #else
@@ -216,7 +216,7 @@ namespace SynthRiderzManager.Core
             RowColorAlternator alternator,
             ConsoleColor baseColor = ConsoleOutput.BodyColor)
         {
-            string text = FormatLevel("INFO", message);
+            string text = message;
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(text);
 #else
@@ -278,7 +278,7 @@ namespace SynthRiderzManager.Core
 
         public void ErrorLog(string message)
         {
-            string text = FormatLevel("ERROR", message);
+            string text = message;
 #if UNITY_2021_3_OR_NEWER
             Debug.LogError(text);
 #else
@@ -292,7 +292,7 @@ namespace SynthRiderzManager.Core
             {
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog(Verbose ? text : $"ERROR: {message}", ConsoleOutput.ErrorColor);
+                    RecordProgressLog($"ERROR: {message}", ConsoleOutput.ErrorColor);
                 }
                 else
                 {
@@ -304,9 +304,7 @@ namespace SynthRiderzManager.Core
 
         public void WarningLog(string message)
         {
-            string warningMessage = Verbose
-                ? FormatLevel("WARN", message)
-                : $"WARNING: {message}";
+            string warningMessage = $"WARNING: {message}";
 #if UNITY_2021_3_OR_NEWER
             Debug.LogWarning(warningMessage);
 #else
@@ -375,7 +373,9 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(message);
 #else
-            string text = FormatProgressLevel(message, line);
+            string text = line == 1
+                ? FormatProgressLevel(message, line)
+                : message;
             if (DebugMode)
             {
                 if (!string.IsNullOrEmpty(message))
@@ -425,18 +425,6 @@ namespace SynthRiderzManager.Core
             Debug.Log(string.Concat(segments.Select(segment => segment.Text)));
 #else
             string plain = string.Concat(segments.Select(segment => segment.Text));
-            IReadOnlyList<ProgressSegment> outputSegments = segments;
-            if (Verbose && !string.IsNullOrEmpty(plain))
-            {
-                var prefixed = new List<ProgressSegment>
-                {
-                    new("[INFO] ", ConsoleOutput.InfoColor),
-                };
-                prefixed.AddRange(segments);
-                outputSegments = prefixed;
-                plain = $"[INFO] {plain}";
-            }
-
             if (DebugMode)
             {
                 if (!string.IsNullOrEmpty(plain))
@@ -444,7 +432,7 @@ namespace SynthRiderzManager.Core
                     FileLogWriter.WriteLine(plain);
                     using (FileLogWriter.Suppress())
                     {
-                        WriteAppendOnly(outputSegments);
+                        WriteAppendOnly(segments);
                     }
                 }
                 return;
@@ -474,7 +462,7 @@ namespace SynthRiderzManager.Core
                     int lineWidth = GetProgressLineWidth();
                     SetCursorPositionSafe(_progressStartRow + line);
                     int remaining = lineWidth;
-                    foreach (ProgressSegment segment in outputSegments)
+                    foreach (ProgressSegment segment in segments)
                     {
                         if (remaining <= 0)
                         {
@@ -502,7 +490,7 @@ namespace SynthRiderzManager.Core
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(message);
 #else
-            string text = Verbose ? $"[INFO] {message}" : message;
+            string text = message;
             if (DebugMode)
             {
                 WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
