@@ -46,12 +46,6 @@ namespace SynthRiderzManager.Core
         public static void WriteBody(string message) =>
             WriteLine(message, BodyColor);
 
-        public static void WriteProgress(string message) =>
-            Write(message, ProgressColor);
-
-        public static void WriteProgressDetail(string message) =>
-            Write(message, ProgressDetailColor);
-
         public static void WriteKeyValue(
             string label,
             string value,
@@ -210,12 +204,6 @@ namespace SynthRiderzManager.Core
 
             WriteLine(message, GetLogColor(message));
         }
-
-        public static void WriteRowLine(
-            string message,
-            RowColorAlternator alternator,
-            ConsoleColor baseColor = BodyColor) =>
-            WriteLine(message, alternator.Next(baseColor));
 
         public static void Write(string message, ConsoleColor color, bool isError = false)
         {

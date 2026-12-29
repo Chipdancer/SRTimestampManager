@@ -246,17 +246,17 @@ internal static class OverrideCommand
             ConsoleOutput.WriteLogLine(
                 $"{DownloadPolicy.FormatContentKeyForDisplay(review.ContentType, review.ContentId)} " +
                 $"{review.FileName}");
-            var changeRows = new RowColorAlternator();
+            var changeRows = new ProgressReporter(logger);
             foreach (SynthDbMetadataChange change in review.Changes)
             {
                 string marker = change.Preferred ? "*" : " ";
                 string apiValue = string.IsNullOrWhiteSpace(change.ApiValue)
                     ? "<empty>"
                     : $"'{change.ApiValue}'";
-                ConsoleOutput.WriteRowLine(
+                changeRows.Event(
                     $"  {marker} {change.SynthDbColumn}: SynthDB '{change.SynthDbValue}' " +
                     $"vs API {apiValue} ({change.ApiField})",
-                    changeRows);
+                    ConsoleOutput.BodyColor);
             }
             ConsoleOutput.WriteLogLine("  * = value used when this file is accepted.");
 

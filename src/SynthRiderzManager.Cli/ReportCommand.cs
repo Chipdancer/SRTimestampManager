@@ -652,7 +652,7 @@ internal static class ReportCommand
         ConsoleOutput.WriteLogLine(
             $"  published: {published} | unpublished: {unpublished} | drafts: {drafts} | " +
             $"removed: {removed} | unknown: {unknown}");
-        var rowColors = new RowColorAlternator();
+        var rows = CreateRowProgress();
         foreach (ContentFileRecord file in files)
         {
             string state = database.IsContentRemoved(type, file.ContentId)
@@ -660,10 +660,10 @@ internal static class ReportCommand
                 : metadata.TryGetValue(file.ContentId, out ContentMetadataSnapshot? snapshot)
                     ? snapshot.IsDraft ? "draft" : snapshot.Published ? "published" : "unpublished"
                     : "unknown";
-            ConsoleOutput.WriteRowLine(
+            rows.Event(
                 $"  {DownloadPolicy.FormatContentKeyForDisplay(type, file.ContentId)} " +
                 $"{state,-11} {Path.GetFileName(file.FilePath)}",
-                rowColors);
+                ConsoleOutput.BodyColor);
         }
         Console.WriteLine();
     }
@@ -819,7 +819,7 @@ internal static class ReportCommand
             return;
         }
 
-        var rowColors = new RowColorAlternator();
+        var rows = CreateRowProgress();
         foreach (MapAvailabilityEntry entry in entries)
         {
             string prefix = entry.SiteId.HasValue &&
@@ -832,9 +832,9 @@ internal static class ReportCommand
                       ? ""
                       : $" ({entry.ReplacementFileName})")
                 : "";
-            ConsoleOutput.WriteRowLine(
+            rows.Event(
                 $"  {prefix}{FormatSummaryPath(entry.FilePath, songsFolder)}{replacement}",
-                rowColors);
+                ConsoleOutput.BodyColor);
         }
     }
 
@@ -1158,12 +1158,12 @@ internal static class ReportCommand
         string filePath,
         string status,
         bool sharedHash,
-        RowColorAlternator rowColors)
+        ProgressReporter rows)
     {
         string role = sharedHash ? "shared-hash" : "primary";
-        ConsoleOutput.WriteRowLine(
+        rows.Event(
             $"    {status,-9} {role,-11}  {PathDisplay.Relative(filePath)}",
-            rowColors);
+            ConsoleOutput.BodyColor);
     }
 
     private static IEnumerable<MapMetadata> FindSharedHashFiles(
@@ -1231,7 +1231,7 @@ internal static class ReportCommand
                 return;
             }
 
-            var rowColors = new RowColorAlternator();
+            var rows = CreateRowProgress();
             var primaryHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var knownPaths = new HashSet<string>(
                 maps.Select(map => Path.GetFullPath(map.FilePath)),
@@ -1245,12 +1245,12 @@ internal static class ReportCommand
                     maps[index].FilePath,
                     File.Exists(maps[index].FilePath) ? "installed" : "missing",
                     sharedHash,
-                    rowColors);
+                    rows);
             }
 
             foreach (MapMetadata sharedMap in FindSharedHashFiles(id, maps, knownPaths))
             {
-                WriteLocalMapRow(sharedMap.FilePath, "installed", sharedHash: true, rowColors);
+                WriteLocalMapRow(sharedMap.FilePath, "installed", sharedHash: true, rows);
             }
             return;
         }
@@ -1264,16 +1264,19 @@ internal static class ReportCommand
             return;
         }
 
-        var contentRows = new RowColorAlternator();
+        var contentRows = CreateRowProgress();
         foreach (ContentFileRecord file in files)
         {
             string status = File.Exists(file.FilePath) ? file.Status : "missing";
             string primary = file.IsPrimary ? "primary" : "       ";
-            ConsoleOutput.WriteRowLine(
+            contentRows.Event(
                 $"    {status,-9} {primary}  {PathDisplay.Relative(file.FilePath)}",
-                contentRows);
+                ConsoleOutput.BodyColor);
         }
     }
+
+    private static ProgressReporter CreateRowProgress() =>
+        new(new ConsoleLogHandler());
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||

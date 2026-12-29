@@ -366,6 +366,10 @@ public class DownloadAllCommand
 
         var logger = new ConsoleLogHandler();
         logger.Verbose = verbose;
+        var progress = new ProgressReporter(
+            logger,
+            liveProgress: false,
+            infoWhenNotLive: true);
         using var installLock = InstallLock.AcquireOrNull(logger);
         if (installLock == null)
         {
@@ -453,7 +457,7 @@ public class DownloadAllCommand
         {
             if (!verbose)
             {
-                WriteInfo("Loading local beatmap database...");
+                progress.Status("Loading local beatmap database...");
             }
             await customFileManager.db.LoadExisting();
         }
@@ -461,7 +465,7 @@ public class DownloadAllCommand
         {
             if (!verbose && Console.IsOutputRedirected)
             {
-                WriteInfo("Scanning installed beatmaps...");
+                progress.Status("Scanning installed beatmaps...");
             }
             // Init knowledge of local map files
             await mapRepo.Initialize(cancellationToken);
@@ -479,7 +483,7 @@ public class DownloadAllCommand
         {
             if (!verbose)
             {
-                WriteInfo("Checking the latest published beatmap ID...");
+                progress.Status("Checking the latest published beatmap ID...");
             }
             latestPublishedBeatmapId = await synthriderzRepo.GetLatestPublishedBeatmapId(cancellationToken);
             if (latestPublishedBeatmapId.HasValue)
@@ -526,7 +530,7 @@ public class DownloadAllCommand
             };
             if (!verbose)
             {
-                WriteInfo($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
+                progress.Status($"Checking for published beatmaps since {cutoffTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}...");
             }
             result = await mapRepo.TryDownloadWithFallbacks(
                 cutoffTimeUtc,
@@ -548,7 +552,7 @@ public class DownloadAllCommand
         var apiMaps = customFileManager.GetCachedApiMapMetadata();
         if (!verbose && apiMaps.Count > 0)
         {
-            WriteInfo($"Processing metadata for {Pluralize.Count(apiMaps.Count, "beatmap")}...");
+            progress.Status($"Processing metadata for {Pluralize.Count(apiMaps.Count, "beatmap")}...");
         }
         await synthriderzRepo.ResolveDuplicateHashConflicts(cancellationToken);
         if (moveOldVersions)
@@ -589,11 +593,11 @@ public class DownloadAllCommand
         string[] newlyAddedMapPaths = customFileManager.GetNewlyAddedMapPaths();
         if (!verbose && refreshTimestamps)
         {
-            WriteInfo("Checking timestamps for installed beatmaps...");
+            progress.Status("Checking timestamps for installed beatmaps...");
         }
         else if (!verbose && newlyAddedMapPaths.Length > 0)
         {
-            WriteInfo($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
+            progress.Status($"Updating timestamps for {Pluralize.Count(newlyAddedMapPaths.Length, "new beatmap")}...");
         }
         var finalizationProgress = new ProgressReporter(
             logger,

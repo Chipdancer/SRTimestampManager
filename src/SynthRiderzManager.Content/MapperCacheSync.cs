@@ -27,53 +27,67 @@ namespace SynthRiderzManager.Content
             source ??= new ContentApiSource();
             int recorded = 0;
             int total = -1;
-            for (int page = 1; ; page++)
+            var progress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected);
+            progress.Start("Refreshing mapper cache...");
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                ContentPage<MapperItem>? pageData = await source.GetMapperPageAsync(
-                    pageSize,
-                    page,
-                    logger,
-                    cancellationToken);
-                if (pageData == null)
+                for (int page = 1; ; page++)
                 {
-                    return -1;
-                }
-
-                if (total < 0)
-                {
-                    total = pageData.total;
-                }
-                foreach (MapperItem mapper in pageData.data)
-                {
-                    if (database.RecordMapperObservation(mapper, DateTime.UtcNow))
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ContentPage<MapperItem>? pageData = await source.GetMapperPageAsync(
+                        pageSize,
+                        page,
+                        logger,
+                        cancellationToken);
+                    if (pageData == null)
                     {
-                        recorded++;
+                        progress.Status("Failed to refresh the mapper cache.");
+                        return -1;
+                    }
+
+                    if (total < 0)
+                    {
+                        total = pageData.total;
+                    }
+                    foreach (MapperItem mapper in pageData.data)
+                    {
+                        if (database.RecordMapperObservation(mapper, DateTime.UtcNow))
+                        {
+                            recorded++;
+                        }
+                    }
+
+                    progress.Status($"Refreshing mapper cache: page {page}...");
+                    progress.Detail(
+                        total > 0
+                            ? $"{Math.Min(recorded, total)}/{total} mapper records"
+                            : $"{recorded} mapper records");
+                    bool lastPage = pageData.data.Count == 0 ||
+                        (total > 0 && recorded >= total) ||
+                        (pageData.pagecount > 0 && page >= pageData.pagecount);
+                    if (lastPage)
+                    {
+                        break;
                     }
                 }
 
-                logger.DebugLog(
-                    total > 0
-                        ? $"Mappers: {Math.Min(recorded, total)}/{total}"
-                        : $"Mappers: {recorded}");
-                bool lastPage = pageData.data.Count == 0 ||
-                    (total > 0 && recorded >= total) ||
-                    (pageData.pagecount > 0 && page >= pageData.pagecount);
-                if (lastPage)
+                progress.Status($"Mapper cache refreshed: {recorded} records.");
+                bool saved = saveLocalDatabase
+                    ? await database.Save()
+                    : await database.SaveApiCache();
+                if (!saved)
                 {
-                    break;
+                    progress.Error("Failed to save the mapper cache.");
+                    return -1;
                 }
+                return recorded;
             }
-
-            bool saved = saveLocalDatabase
-                ? await database.Save()
-                : await database.SaveApiCache();
-            if (!saved)
+            finally
             {
-                logger.ErrorLog("Failed to save the mapper cache.");
-                return -1;
+                progress.Close();
             }
-            return recorded;
         }
     }
 }

@@ -71,6 +71,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ProgressReporter_ErrorWritesAPermanentErrorRow()
+        {
+            var console = new FakeConsole { WindowWidth = 100 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger);
+
+            progress.Start("Checking files");
+            progress.Error("Failed to read map 42");
+            progress.Complete("Check complete");
+
+            int errorRow = console.Rows.ToList().FindIndex(
+                row => row.Contains("Failed to read map 42"));
+            Assert.True(errorRow >= 0);
+            Assert.Equal(ConsoleOutput.ErrorColor, console.RowColors[errorRow]);
+        }
+
+        [Fact]
         public void ProgressReporter_ResetStartsANewBlockAfterCompletion()
         {
             var console = new FakeConsole { WindowWidth = 100 };

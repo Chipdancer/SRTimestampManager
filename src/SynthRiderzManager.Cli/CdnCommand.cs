@@ -174,7 +174,6 @@ internal static class CdnCommand
                 apiCache);
             try
             {
-                ConsoleOutput.WriteInfo($"Listing {contentType.ToString().ToLowerInvariant()} content from the Synthriderz API...");
                 result = await archiver.ArchiveAsync(
                     contentType,
                     new CdnDownloadOptions(
@@ -216,7 +215,6 @@ internal static class CdnCommand
         var downloader = new CdnBulkDownloader(catalog, logger, statusProvider);
         try
         {
-            ConsoleOutput.WriteInfo($"Listing CDN {contentType.ToString().ToLowerInvariant()} inventory...");
             result = await downloader.DownloadAsync(
                 new CdnDownloadOptions(
                     fullOutput,
@@ -397,9 +395,6 @@ internal static class CdnCommand
             logger);
         try
         {
-            ConsoleOutput.WriteInfo(sourceDirectory == null
-                ? $"Installing CDN archives into {customSongsRoot}..."
-                : $"Installing CDN archives from {sourceDirectory} into {customSongsRoot}...");
             CdnRepositoryResult result = await installer.InstallAsync(
                 new CdnRepositoryOptions(
                     customSongsRoot,
@@ -439,7 +434,8 @@ internal static class CdnCommand
                     result.Changes,
                     result.Ignored,
                     customSongsRoot,
-                    verbose);
+                    verbose,
+                    logger);
 
                 if (verbose && result.RemovedMapIds is { Count: > 0 })
                 {
@@ -525,9 +521,6 @@ internal static class CdnCommand
             logger);
         try
         {
-            ConsoleOutput.WriteInfo(sourceDirectory == null
-                ? $"Installing CDN {contentType.ToString().ToLowerInvariant()} into {targetDirectory}..."
-                : $"Installing CDN {contentType.ToString().ToLowerInvariant()} from {sourceDirectory} into {targetDirectory}...");
             CdnContentInstallResult result = await installer.InstallAsync(
                 new CdnContentInstallOptions(
                     contentType,
@@ -558,7 +551,8 @@ internal static class CdnCommand
                     result.Changes,
                     result.Ignored,
                     targetDirectory,
-                    verbose);
+                    verbose,
+                    logger);
             }
             else if (result.Success)
             {
@@ -594,12 +588,13 @@ internal static class CdnCommand
         IReadOnlyList<CdnInstallPlanItem>? changes,
         IReadOnlyList<CdnInstallSkip>? ignored,
         string root,
-        bool verbose)
+        bool verbose,
+        ILogHandler logger)
     {
         if (changes is { Count: > 0 })
         {
             ConsoleOutput.WriteSection(title);
-            var rowColors = new RowColorAlternator();
+            var rows = new ProgressReporter(logger);
             foreach (CdnInstallPlanItem change in changes
                          .GroupBy(change => (change.Action, change.Path, change.SourcePath))
                          .Select(group => group.First())
@@ -613,7 +608,7 @@ internal static class CdnCommand
                     _ => $"{change.Action} | {PathDisplay.Relative(change.Path, root)}" +
                         (string.IsNullOrWhiteSpace(change.Detail) ? "" : $" ({change.Detail})"),
                 };
-                ConsoleOutput.WriteRowLine($"  {row}", rowColors);
+                rows.Event($"  {row}", ConsoleOutput.BodyColor);
             }
         }
         else
@@ -624,15 +619,15 @@ internal static class CdnCommand
         if (verbose && ignored is { Count: > 0 })
         {
             ConsoleOutput.WriteSection("Kept existing files");
-            var rowColors = new RowColorAlternator();
+            var rows = new ProgressReporter(logger);
             foreach (CdnInstallSkip skip in ignored
                          .GroupBy(skip => skip.Path, StringComparer.OrdinalIgnoreCase)
                          .Select(group => group.First())
                          .OrderBy(skip => skip.Path, StringComparer.OrdinalIgnoreCase))
             {
-                ConsoleOutput.WriteRowLine(
+                rows.Event(
                     $"  {PathDisplay.Relative(skip.Path, root)} ({skip.Reason})",
-                    rowColors);
+                    ConsoleOutput.BodyColor);
             }
         }
     }
@@ -670,7 +665,6 @@ internal static class CdnCommand
             customFileManager: files);
         try
         {
-            ConsoleOutput.WriteInfo($"Installing {contentType.ToString().ToLowerInvariant()} content into {targetDirectory}...");
             ContentDownloadResult result = await manager.DownloadAsync(
                 contentType,
                 includeUnpublished: includeDrafts || includeUnpublished,

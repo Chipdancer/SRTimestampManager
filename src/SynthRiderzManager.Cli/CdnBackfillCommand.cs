@@ -87,7 +87,6 @@ internal static class CdnBackfillCommand
         var backfiller = new CdnMirrorBackfiller(logger);
         try
         {
-            ConsoleOutput.WriteInfo($"Scanning library {library}...");
             CdnBackfillResult result = await backfiller.BackfillAsync(
                 new CdnBackfillOptions(
                     library,
@@ -97,7 +96,7 @@ internal static class CdnBackfillCommand
                     options.Overwrite,
                     options.ContentTypes),
                 cancellation.Token);
-            return PrintResult(result, library, mirror, options.DryRun);
+            return PrintResult(result, library, mirror, options.DryRun, logger);
         }
         catch (OperationCanceledException)
         {
@@ -115,7 +114,8 @@ internal static class CdnBackfillCommand
         CdnBackfillResult result,
         string library,
         string mirror,
-        bool dryRun)
+        bool dryRun,
+        ILogHandler logger)
     {
         if (dryRun)
         {
@@ -135,19 +135,19 @@ internal static class CdnBackfillCommand
 
         foreach (CdnBackfillSectionDisplay section in BuildSections(result, library, mirror))
         {
-            PrintSection(section);
+            PrintSection(section, logger);
         }
 
         CdnBackfillSectionDisplay? skippedSection = BuildSkippedSection(result, library);
         if (skippedSection != null)
         {
-            PrintSection(skippedSection);
+            PrintSection(skippedSection, logger);
         }
 
         return result.Success ? 0 : 1;
     }
 
-    private static void PrintSection(CdnBackfillSectionDisplay section)
+    private static void PrintSection(CdnBackfillSectionDisplay section, ILogHandler logger)
     {
         ConsoleOutput.WriteSection(section.Title);
         ConsoleOutput.WriteKeyValue("  Source: ", section.SourceRoot);
@@ -156,10 +156,10 @@ internal static class CdnBackfillCommand
             ConsoleOutput.WriteKeyValue("  Destination: ", section.DestinationRoot);
         }
 
-        var rowColors = new RowColorAlternator();
+        var rows = new ProgressReporter(logger);
         foreach (string row in section.Rows)
         {
-            ConsoleOutput.WriteRowLine($"  {row}", rowColors);
+            rows.Event($"  {row}", ConsoleOutput.BodyColor);
         }
     }
 

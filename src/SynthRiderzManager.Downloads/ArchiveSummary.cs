@@ -91,6 +91,12 @@ internal static class ArchiveSummary
         bool purge = false)
     {
         var totalTimer = Stopwatch.StartNew();
+        ProgressReporter reporter = progress is not null
+            ? progress
+            : new ProgressReporter(
+                logHandler ?? new ConsoleLogHandler { Verbose = verbose },
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true);
         if (!Directory.Exists(customSongsDirectory))
         {
             ConsoleOutput.WriteErrorLine($"Custom songs directory not found: {customSongsDirectory}");
@@ -106,13 +112,13 @@ internal static class ArchiveSummary
         if (!dryRun && File.Exists(FileUtils.SynthDBPath))
         {
             synthDbManager = new CustomFileManager(
-                logHandler ?? progress?.Logger ?? new ConsoleLogHandler { Verbose = false });
+                logHandler ?? reporter.Logger);
         }
 
         List<(string Path, string Folder, bool IsCurrent)> files;
         try
         {
-            LogStep(progress, verbose, "Enumerating CustomSongs and archive folders...");
+            LogStep(reporter, verbose, "Enumerating CustomSongs and archive folders...");
             files = EnumerateFiles(customSongsDirectory);
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -121,12 +127,12 @@ internal static class ArchiveSummary
             return;
         }
 
-        LogStep(progress, verbose, $"Found {NumberFormatter.FormatCount(files.Count)} map files. Reading metadata...");
-        var maps = BuildArchiveFiles(files, localDb, verbose, progress);
-        LogStep(progress, verbose, $"Read {NumberFormatter.FormatCount(maps.Count)} identifiable map records.");
+        LogStep(reporter, verbose, $"Found {NumberFormatter.FormatCount(files.Count)} map files. Reading metadata...");
+        var maps = BuildArchiveFiles(files, localDb, verbose, reporter);
+        LogStep(reporter, verbose, $"Read {NumberFormatter.FormatCount(maps.Count)} identifiable map records.");
         var plannedMoves = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        LogStep(progress, verbose, "Checking for duplicate current versions...");
+        LogStep(reporter, verbose, "Checking for duplicate current versions...");
         bool databaseChanged = ReconcileCurrentVersions(
             customSongsDirectory,
             maps,
@@ -136,21 +142,21 @@ internal static class ArchiveSummary
             plannedMoves,
             plannedDeletes,
             verbose,
-            progress,
+            reporter,
             synthDbManager);
 
-        LogStep(progress, verbose, "Checking archived versions against current files...");
+        LogStep(reporter, verbose, "Checking archived versions against current files...");
         plannedDeletes.UnionWith(
             RemoveIdenticalArchivedCopies(
                 customSongsDirectory,
                 dryRun,
                 purge,
                 verbose,
-                progress,
+                reporter,
                 synthDbManager));
         if (databaseChanged && !dryRun)
         {
-            LogStep(progress, verbose, "Saving local database changes...");
+            LogStep(reporter, verbose, "Saving local database changes...");
             if (!await localDb.Save())
             {
                 ConsoleOutput.WriteErrorLine("Failed to save local database after archive summary reconciliation.");
@@ -159,18 +165,18 @@ internal static class ArchiveSummary
 
         if (!dryRun)
         {
-            LogStep(progress, verbose, "Rebuilding inventory after archive reconciliation...");
+            LogStep(reporter, verbose, "Rebuilding inventory after archive reconciliation...");
             files = EnumerateFiles(customSongsDirectory);
-            LogStep(progress, verbose, $"Found {NumberFormatter.FormatCount(files.Count)} map files. Reading metadata...");
-            maps = BuildArchiveFiles(files, localDb, verbose, progress);
+            LogStep(reporter, verbose, $"Found {NumberFormatter.FormatCount(files.Count)} map files. Reading metadata...");
+            maps = BuildArchiveFiles(files, localDb, verbose, reporter);
         }
         else if (plannedDeletes.Count > 0)
         {
             files = files.Where(file => !plannedDeletes.Contains(Path.GetFullPath(file.Path))).ToList();
-            maps = BuildArchiveFiles(files, localDb, verbose, progress);
+            maps = BuildArchiveFiles(files, localDb, verbose, reporter);
         }
 
-        LogStep(progress, verbose, "Preparing summary report...");
+        LogStep(reporter, verbose, "Preparing summary report...");
         PrintVersionSummary(customSongsDirectory, maps, plannedMoves, dryRun);
 
         var identifiedPaths = maps.Select(map => Path.GetFullPath(map.Path))
@@ -188,7 +194,7 @@ internal static class ArchiveSummary
                 $"UNPUBLISHED: {unpublishedUnidentified} counted as UNPUBLISHED, archives omitted from version groups).");
         }
 
-        LogStep(progress, verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
+        LogStep(reporter, verbose, $"Summary complete in {totalTimer.Elapsed.TotalSeconds:F1}s.");
         PrintCurrentCounts(localDb, maps, files);
     }
 
@@ -236,7 +242,7 @@ internal static class ArchiveSummary
         List<(string Path, string Folder, bool IsCurrent)> files,
         LocalDatabase localDb,
         bool verbose,
-        ProgressReporter? progress)
+        ProgressReporter progress)
     {
         var cachedMapsById = localDb.GetLocalMapsCopy()
             .Where(map => map.HasApiStatus)
@@ -333,7 +339,7 @@ internal static class ArchiveSummary
         HashSet<string> plannedMoves,
         HashSet<string> plannedDeletes,
         bool verbose,
-        ProgressReporter? progress,
+        ProgressReporter progress,
         CustomFileManager? synthDbManager)
     {
         bool databaseChanged = false;
@@ -343,7 +349,6 @@ internal static class ArchiveSummary
         int completedComparisons = 0;
         var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
-        var rowColors = new RowColorAlternator();
         foreach (var idGroup in maps.GroupBy(map => map.Id))
         {
             var currentFiles = idGroup.Where(map => map.IsCurrent).ToList();
@@ -384,8 +389,7 @@ internal static class ArchiveSummary
                             progress,
                             $"Would remove byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
-                            ConsoleOutput.WarningColor,
-                            alternator: rowColors);
+                            ConsoleOutput.WarningColor);
                     }
                     else if (!purge)
                     {
@@ -394,8 +398,7 @@ internal static class ArchiveSummary
                             $"Keeping byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}; " +
                             "pass --purge to remove it.",
-                            ConsoleOutput.WarningColor,
-                            alternator: rowColors);
+                            ConsoleOutput.WarningColor);
                     }
                     else
                     {
@@ -404,8 +407,7 @@ internal static class ArchiveSummary
                             progress,
                             $"Removed byte-identical current version " +
                             $"{Path.GetRelativePath(customSongsDirectory, duplicateCandidate.Path)}",
-                            ConsoleOutput.SuccessColor,
-                            alternator: rowColors);
+                            ConsoleOutput.SuccessColor);
                         databaseChanged |= localDb.RemoveMapByPath(duplicateCandidate.Path);
                         synthDbManager?.DeleteSynthDbRowsForFileName(
                             Path.GetFileName(duplicateCandidate.Path),
@@ -467,8 +469,7 @@ internal static class ArchiveSummary
                         progress,
                         $"Would move superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                         $"to {destinationFolder}",
-                        ConsoleOutput.WarningColor,
-                        alternator: rowColors);
+                        ConsoleOutput.WarningColor);
                     continue;
                 }
 
@@ -480,8 +481,7 @@ internal static class ArchiveSummary
                     progress,
                     $"Moved superseded version {Path.GetRelativePath(customSongsDirectory, oldFile.Path)} " +
                     $"to {Path.GetRelativePath(customSongsDirectory, destinationPath)}",
-                    ConsoleOutput.SuccessColor,
-                    alternator: rowColors);
+                    ConsoleOutput.SuccessColor);
                 databaseChanged |= localDb.RemoveMapByPath(oldFile.Path);
                 synthDbManager?.DeleteSynthDbRowsForFileName(
                     Path.GetFileName(oldFile.Path),
@@ -498,7 +498,7 @@ internal static class ArchiveSummary
         bool dryRun,
         bool purge,
         bool verbose,
-        ProgressReporter? progress,
+        ProgressReporter progress,
         CustomFileManager? synthDbManager)
     {
         var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -521,7 +521,6 @@ internal static class ArchiveSummary
         int archivedFileCount = archivedFilesByFolder.Values.Sum(paths => paths.Length);
         var totalTimer = Stopwatch.StartNew();
         var progressTimer = Stopwatch.StartNew();
-        var rowColors = new RowColorAlternator();
         int processed = 0;
         foreach (string archiveName in new[] { "OLD_DRAFTS", "OLD_VERSIONS" })
         {
@@ -586,8 +585,7 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progress,
                         $"Would remove byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
-                        ConsoleOutput.WarningColor,
-                        alternator: rowColors);
+                        ConsoleOutput.WarningColor);
                 }
                 else if (!purge)
                 {
@@ -595,8 +593,7 @@ internal static class ArchiveSummary
                         progress,
                         $"Keeping byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}; " +
                         "pass --purge to remove it.",
-                        ConsoleOutput.WarningColor,
-                        alternator: rowColors);
+                        ConsoleOutput.WarningColor);
                 }
                 else
                 {
@@ -604,8 +601,7 @@ internal static class ArchiveSummary
                     WriteSummaryLine(
                         progress,
                         $"Removed byte-identical archived copy {Path.GetRelativePath(customSongsDirectory, archivedPath)}",
-                        ConsoleOutput.SuccessColor,
-                        alternator: rowColors);
+                        ConsoleOutput.SuccessColor);
                     synthDbManager?.DeleteSynthDbRowsForFileName(
                         Path.GetFileName(archivedPath),
                         null);
@@ -625,70 +621,44 @@ internal static class ArchiveSummary
         return plannedDeletes;
     }
 
-    private static void LogStep(ProgressReporter? progress, bool verbose, string message)
+    private static void LogStep(ProgressReporter progress, bool verbose, string message)
     {
         if (!verbose)
         {
             return;
         }
 
-        string text = $"[summary] {message}";
-        if (progress != null)
-        {
-            progress.Event(text);
-        }
-        else
-        {
-            ConsoleOutput.WriteLogLine(text);
-        }
+        progress.Event($"[summary] {message}");
     }
 
-    private static void LogProgress(ProgressReporter? progress, bool verbose, string message)
+    private static void LogProgress(ProgressReporter progress, bool verbose, string message)
     {
         if (!verbose)
         {
             return;
         }
 
-        string text = $"[summary] {message}";
-        if (progress != null)
-        {
-            progress.Status(text);
-        }
-        else
-        {
-            ConsoleOutput.WriteLogLine(text);
-        }
+        progress.Status($"[summary] {message}");
     }
 
-    private static void CompleteProgress(ProgressReporter? progress)
+    private static void CompleteProgress(ProgressReporter progress)
     {
-        progress?.Close();
+        progress.Close();
     }
 
     private static void WriteSummaryLine(
-        ProgressReporter? progress,
+        ProgressReporter progress,
         string message,
         ConsoleColor color,
-        bool isError = false,
-        RowColorAlternator? alternator = null)
+        bool isError = false)
     {
         if (isError)
         {
-            alternator?.Reset();
+            progress.Error(message);
         }
         else
-        {
-            color = alternator?.Next(color) ?? color;
-        }
-
-        if (progress != null && !Console.IsOutputRedirected)
         {
             progress.Event(message, color, consoleWhenNotLive: true);
-        }
-        else
-        {
-            ConsoleOutput.WriteLine(message, color, isError);
         }
     }
 

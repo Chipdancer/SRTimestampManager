@@ -112,19 +112,26 @@ namespace SynthRiderzManager.Content
             var database = new LocalDatabase(_logger);
             string previousOverride = FileUtils.OverrideSynthCustomContentDir;
             FileUtils.OverrideSynthCustomContentDir = libraryRoot;
+            var progress = new ProgressReporter(
+                _logger,
+                liveProgress: !Console.IsOutputRedirected);
+            progress.Start("Scanning library...");
             try
             {
+                progress.Status("Loading local library database...");
                 await LoadDatabaseAsync(database, cancellationToken);
                 return await ScanAndCopyAsync(
                     options,
                     libraryRoot,
                     mirrorRoot,
                     database,
+                    progress,
                     cancellationToken);
             }
             finally
             {
                 FileUtils.OverrideSynthCustomContentDir = previousOverride;
+                progress.Close();
             }
         }
 
@@ -149,6 +156,7 @@ namespace SynthRiderzManager.Content
             string libraryRoot,
             string mirrorRoot,
             LocalDatabase database,
+            ProgressReporter progress,
             CancellationToken cancellationToken)
         {
             var candidates = new List<LocalAssetCandidate>();
@@ -156,10 +164,17 @@ namespace SynthRiderzManager.Content
             int scanned = 0;
             foreach (ContentType contentType in GetContentTypes(options))
             {
+                progress.Status($"Scanning {contentType.ToString().ToLowerInvariant()} content...");
                 foreach (string path in EnumerateContentFiles(contentType, libraryRoot))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     scanned++;
+                    if (scanned % 100 == 0)
+                    {
+                        progress.Detail(
+                            $"{NumberFormatter.FormatCount(scanned)} files scanned | " +
+                            $"{NumberFormatter.FormatCount(candidates.Count)} identified");
+                    }
                     if (!TryResolveContentId(contentType, path, database, out int contentId))
                     {
                         skipped.Add(new CdnBackfillSkip(path, "missing a Z ID"));
@@ -179,9 +194,18 @@ namespace SynthRiderzManager.Content
                 .GroupBy(candidate => (candidate.ContentType, candidate.ContentId))
                 .ToDictionary(group => group.Key, group => group.Count());
             var items = new List<CdnBackfillItem>();
+            progress.Status("Preparing CDN mirror...");
+            int prepared = 0;
             foreach (LocalAssetCandidate candidate in candidates)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                prepared++;
+                if (prepared % 100 == 0 || prepared == candidates.Count)
+                {
+                    progress.Detail(
+                        $"{NumberFormatter.FormatCount(prepared)}/{NumberFormatter.FormatCount(candidates.Count)} " +
+                        "local assets prepared");
+                }
                 bool onlyLocalFileForId =
                     localFileCounts[(candidate.ContentType, candidate.ContentId)] == 1;
                 string? fileName = GetPreferredFileName(
@@ -240,12 +264,21 @@ namespace SynthRiderzManager.Content
             var seenTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var missing = new List<CdnBackfillItem>();
             int alreadyPresent = 0;
+            int checkedItems = 0;
+            progress.Status("Checking existing mirror files...");
             foreach (CdnBackfillItem item in items
                          .OrderBy(item => item.ContentType)
                          .ThenBy(item => item.ContentId)
                          .ThenBy(item => item.SourcePath, StringComparer.OrdinalIgnoreCase))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                checkedItems++;
+                if (checkedItems % 100 == 0 || checkedItems == items.Count)
+                {
+                    progress.Detail(
+                        $"{NumberFormatter.FormatCount(checkedItems)}/{NumberFormatter.FormatCount(items.Count)} " +
+                        $"mirror files checked | {NumberFormatter.FormatCount(missing.Count)} missing");
+                }
                 if (!seenTargets.Add(item.TargetPath))
                 {
                     skipped.Add(new CdnBackfillSkip(
@@ -295,6 +328,8 @@ namespace SynthRiderzManager.Content
 
             if (options.DryRun)
             {
+                progress.Status(
+                    $"Backfill preview complete: {NumberFormatter.FormatCount(missing.Count)} assets missing.");
                 return new CdnBackfillResult(
                     true,
                     scanned,
@@ -309,10 +344,20 @@ namespace SynthRiderzManager.Content
 
             int copied = 0;
             int failed = 0;
+            int copiedItems = 0;
             long bytesCopied = 0;
+            progress.Status("Copying CDN assets...");
             foreach (CdnBackfillItem item in missing)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                copiedItems++;
+                if (copiedItems % 100 == 0 || copiedItems == missing.Count)
+                {
+                    progress.Detail(
+                        $"{NumberFormatter.FormatCount(copiedItems)}/{NumberFormatter.FormatCount(missing.Count)} " +
+                        $"assets copied | {NumberFormatter.FormatCount(copied)} copied | " +
+                        $"{NumberFormatter.FormatCount(failed)} failed");
+                }
                 if (CopyAsset(item, options.Overwrite))
                 {
                     copied++;
@@ -324,6 +369,10 @@ namespace SynthRiderzManager.Content
                 }
             }
 
+            progress.Status(
+                $"Backfill complete: {NumberFormatter.FormatCount(copied)} assets copied, " +
+                $"{NumberFormatter.FormatCount(alreadyPresent)} already present, " +
+                $"{NumberFormatter.FormatCount(failed)} failed.");
             return new CdnBackfillResult(
                 failed == 0,
                 scanned,

@@ -53,7 +53,36 @@ namespace SynthRiderzManager.Tests
             }
         }
 
-        private sealed class RecordingProgressLogger : ILogHandler, IProgressLogHandler
+        [Fact]
+        public async Task Print_CreatesAProgressReporterWhenNoneIsProvided()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "srm-summary-" + Guid.NewGuid().ToString("N"));
+            string customSongs = Path.Combine(root, "CustomSongs");
+            Directory.CreateDirectory(customSongs);
+            File.WriteAllBytes(Path.Combine(customSongs, "1-v1.synth"), Array.Empty<byte>());
+
+            try
+            {
+                var logger = new RecordingProgressLogger();
+                var database = new LocalDatabase(logger, Path.Combine(root, "local.db"));
+
+                await ArchiveSummary.Print(
+                    customSongs,
+                    database,
+                    dryRun: true,
+                    verbose: true,
+                    progress: null,
+                    logHandler: logger);
+
+                Assert.NotEmpty(logger.ProgressMessages);
+            }
+            finally
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+
+        private sealed class RecordingProgressLogger : ILogHandler, IInfoLogHandler, IProgressLogHandler
         {
             public List<string> ProgressMessages { get; } = new();
 
@@ -64,6 +93,8 @@ namespace SynthRiderzManager.Tests
             public void ErrorLog(string message)
             {
             }
+
+            public void InfoLog(string message) => ProgressMessages.Add(message);
 
             public void ProgressLog(string message, int line)
             {

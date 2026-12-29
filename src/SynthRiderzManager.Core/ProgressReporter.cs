@@ -116,6 +116,18 @@ namespace SynthRiderzManager.Core
             }
         }
 
+        public void Error(string message)
+        {
+            if (_live)
+            {
+                Event(message, ConsoleOutput.ErrorColor);
+            }
+            else
+            {
+                _logger.ErrorLog(message);
+            }
+        }
+
         public void Phase(string message)
         {
             if (!_live)

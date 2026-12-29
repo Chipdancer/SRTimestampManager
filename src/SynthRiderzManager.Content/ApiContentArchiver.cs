@@ -44,177 +44,207 @@ namespace SynthRiderzManager.Content
                     nameof(contentType));
             }
 
-            List<ContentItem>? items = await _contentApiSource.GetItemsAsync<ContentItem>(
-                contentType,
+            string typeLabel = contentType.ToString().ToLowerInvariant();
+            var progress = new ProgressReporter(
                 _logger,
-                cancellationToken,
-                options.TimeoutSeconds);
-            if (items == null)
+                liveProgress: !Console.IsOutputRedirected);
+            progress.Start($"Listing {typeLabel} content from the Synthriderz API...");
+            try
             {
-                return new CdnDownloadResult(false, 0, 0, 0, 0, 0, 0, 0, 1, 0);
-            }
+                List<ContentItem>? items = await _contentApiSource.GetItemsAsync<ContentItem>(
+                    contentType,
+                    _logger,
+                    cancellationToken,
+                    options.TimeoutSeconds);
+                if (items == null)
+                {
+                    progress.Status($"Failed to list {typeLabel} content.");
+                    return new CdnDownloadResult(false, 0, 0, 0, 0, 0, 0, 0, 1, 0);
+                }
 
-            List<ContentItem> found = items
-                .Where(item => item.id > 0)
-                .Where(item => !options.StartId.HasValue || item.id >= options.StartId.Value)
-                .Where(item => !options.EndId.HasValue || item.id <= options.EndId.Value)
-                .ToList();
-            List<ContentItem> selected = found
-                .Where(item => options.IncludeDrafts || item.Status != ContentStatus.Draft)
-                .Where(item => options.IncludeUnpublished || item.Status != ContentStatus.Unpublished)
-                .Where(item => item.Status != ContentStatus.Unknown)
-                .OrderBy(item => item.id)
-                .ToList();
+                List<ContentItem> found = items
+                    .Where(item => item.id > 0)
+                    .Where(item => !options.StartId.HasValue || item.id >= options.StartId.Value)
+                    .Where(item => !options.EndId.HasValue || item.id <= options.EndId.Value)
+                    .ToList();
+                List<ContentItem> selected = found
+                    .Where(item => options.IncludeDrafts || item.Status != ContentStatus.Draft)
+                    .Where(item => options.IncludeUnpublished || item.Status != ContentStatus.Unpublished)
+                    .Where(item => item.Status != ContentStatus.Unknown)
+                    .OrderBy(item => item.id)
+                    .ToList();
 
-            DateTime fetchedAtUtc = DateTime.UtcNow;
-            foreach (ContentItem item in found.Where(item => item.id > 0))
-            {
-                _database?.RecordContentMetadata(
-                    ContentMetadataSnapshot.FromContentItem(item, contentType, fetchedAtUtc));
-            }
+                progress.Status(
+                    $"Found {NumberFormatter.FormatCount(found.Count)} {typeLabel} records; " +
+                    $"{NumberFormatter.FormatCount(selected.Count)} selected.");
+                DateTime fetchedAtUtc = DateTime.UtcNow;
+                foreach (ContentItem item in found.Where(item => item.id > 0))
+                {
+                    _database?.RecordContentMetadata(
+                        ContentMetadataSnapshot.FromContentItem(item, contentType, fetchedAtUtc));
+                }
 
-            if (options.DryRun)
-            {
+                if (options.DryRun)
+                {
+                    progress.Status(
+                        $"Dry run: {NumberFormatter.FormatCount(selected.Count)} {typeLabel} items selected.");
+                    return new CdnDownloadResult(
+                        true,
+                        found.Select(item => item.id).Distinct().Count(),
+                        found.Count,
+                        selected.Count,
+                        selected.Count,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0);
+                }
+
+                string outputRoot = Path.GetFullPath(options.OutputDirectory);
+                Directory.CreateDirectory(outputRoot);
+                int downloaded = 0;
+                int skipped = 0;
+                int failed = 0;
+                int processed = 0;
+                long bytesDownloaded = 0;
+                foreach (ContentItem item in selected)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    processed++;
+                    progress.Status($"Downloading {typeLabel} {item.id}...");
+                    progress.Detail(
+                        $"{NumberFormatter.FormatCount(processed)}/{NumberFormatter.FormatCount(selected.Count)} | " +
+                        $"{NumberFormatter.FormatCount(downloaded)} downloaded | " +
+                        $"{NumberFormatter.FormatCount(skipped)} skipped | " +
+                        $"{NumberFormatter.FormatCount(failed)} failed");
+                    Uri? downloadUri = GetDownloadUri(contentType, item);
+                    if (downloadUri == null)
+                    {
+                        _logger.ErrorLog($"No download URL for {contentType} {item.id}");
+                        failed++;
+                        continue;
+                    }
+
+                    string? sourceName = item.filename_original ?? item.filename;
+                    string normalizedSource = ContentFileNameBuilder.NormalizeSourceFileName(sourceName);
+                    string extension = Path.GetExtension(normalizedSource);
+                    if (extension.Length > 0 &&
+                        !ContentFileExtensions.IsAllowed(contentType, "file" + extension))
+                    {
+                        normalizedSource = "";
+                    }
+                    string? fileName = ContentDownloadManager.GetSafeContentFileName(
+                        contentType,
+                        ContentFileNameBuilder.Build(contentType, item, normalizedSource),
+                        item.id);
+
+                    if (fileName == null)
+                    {
+                        _logger.ErrorLog($"Refusing unsafe {contentType} filename for {item.id}");
+                        failed++;
+                        continue;
+                    }
+
+                    string directory = Path.Combine(
+                        outputRoot,
+                        CdnContentPaths.GetBucketPrefix(contentType)
+                            .Replace('/', Path.DirectorySeparatorChar),
+                        item.id.ToString());
+                    string finalPath = Path.GetFullPath(Path.Combine(directory, fileName));
+                    if (!FileUtils.IsPathInside(outputRoot, finalPath))
+                    {
+                        _logger.ErrorLog($"Refusing {contentType} path outside {outputRoot}: {fileName}");
+                        failed++;
+                        continue;
+                    }
+
+                    if (!options.Overwrite && File.Exists(finalPath))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    Directory.CreateDirectory(directory);
+                    string tempPath = Path.Combine(
+                        directory,
+                        $".srm-cdn-{Guid.NewGuid():N}.partial");
+                    try
+                    {
+                        var result = await HttpUtils.Instance.DownloadToFileAsync(
+                            downloadUri,
+                            tempPath,
+                            options.TimeoutSeconds,
+                            _logger,
+                            cancellationToken);
+                        if (!result.Success || !File.Exists(tempPath))
+                        {
+                            _logger.ErrorLog(
+                                $"Failed to download {contentType} {item.id} from {downloadUri}");
+                            failed++;
+                            continue;
+                        }
+
+                        if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
+                        {
+                            _logger.ErrorLog($"Failed to move {contentType} {item.id} into {finalPath}");
+                            failed++;
+                            continue;
+                        }
+
+                        DateTime? timestamp = item.GetBestAvailableTimestampUtc();
+                        if (timestamp.HasValue)
+                        {
+                            FileUtils.TrySetDateModifiedUtcIfDifferent(
+                                finalPath,
+                                timestamp.Value,
+                                _logger);
+                        }
+
+                        (string? sha256, _) =
+                            await FileUtils.ComputeFileHashesAsync(finalPath, cancellationToken);
+                        RecordFirstDownload(contentType, item, fileName, sha256);
+                        downloaded++;
+                        bytesDownloaded += new FileInfo(finalPath).Length;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception e)
+                    {
+                        _logger.ErrorLog($"Failed to save {contentType} {item.id}: {e.Message}");
+                        failed++;
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempPath))
+                        {
+                            FileUtils.DeleteFile(tempPath, _logger);
+                        }
+                    }
+                }
+
+                progress.Status(
+                    $"Archived {typeLabel} content: {NumberFormatter.FormatCount(downloaded)} downloaded, " +
+                    $"{NumberFormatter.FormatCount(skipped)} skipped, " +
+                    $"{NumberFormatter.FormatCount(failed)} failed.");
                 return new CdnDownloadResult(
-                    true,
+                    failed == 0,
                     found.Select(item => item.id).Distinct().Count(),
                     found.Count,
                     selected.Count,
                     selected.Count,
                     0,
-                    0,
-                    0,
-                    0,
-                    0);
+                    downloaded,
+                    skipped,
+                    failed,
+                    bytesDownloaded);
             }
-
-            string outputRoot = Path.GetFullPath(options.OutputDirectory);
-            Directory.CreateDirectory(outputRoot);
-            int downloaded = 0;
-            int skipped = 0;
-            int failed = 0;
-            long bytesDownloaded = 0;
-            foreach (ContentItem item in selected)
+            finally
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                Uri? downloadUri = GetDownloadUri(contentType, item);
-                if (downloadUri == null)
-                {
-                    _logger.ErrorLog($"No download URL for {contentType} {item.id}");
-                    failed++;
-                    continue;
-                }
-
-                string? sourceName = item.filename_original ?? item.filename;
-                string normalizedSource = ContentFileNameBuilder.NormalizeSourceFileName(sourceName);
-                string extension = Path.GetExtension(normalizedSource);
-                if (extension.Length > 0 &&
-                    !ContentFileExtensions.IsAllowed(contentType, "file" + extension))
-                {
-                    normalizedSource = "";
-                }
-                string? fileName = ContentDownloadManager.GetSafeContentFileName(
-                    contentType,
-                    ContentFileNameBuilder.Build(contentType, item, normalizedSource),
-                    item.id);
-
-                if (fileName == null)
-                {
-                    _logger.ErrorLog($"Refusing unsafe {contentType} filename for {item.id}");
-                    failed++;
-                    continue;
-                }
-
-                string directory = Path.Combine(
-                    outputRoot,
-                    CdnContentPaths.GetBucketPrefix(contentType)
-                        .Replace('/', Path.DirectorySeparatorChar),
-                    item.id.ToString());
-                string finalPath = Path.GetFullPath(Path.Combine(directory, fileName));
-                if (!FileUtils.IsPathInside(outputRoot, finalPath))
-                {
-                    _logger.ErrorLog($"Refusing {contentType} path outside {outputRoot}: {fileName}");
-                    failed++;
-                    continue;
-                }
-
-                if (!options.Overwrite && File.Exists(finalPath))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                Directory.CreateDirectory(directory);
-                string tempPath = Path.Combine(
-                    directory,
-                    $".srm-cdn-{Guid.NewGuid():N}.partial");
-                try
-                {
-                    var result = await HttpUtils.Instance.DownloadToFileAsync(
-                        downloadUri,
-                        tempPath,
-                        options.TimeoutSeconds,
-                        _logger,
-                        cancellationToken);
-                    if (!result.Success || !File.Exists(tempPath))
-                    {
-                        _logger.ErrorLog(
-                            $"Failed to download {contentType} {item.id} from {downloadUri}");
-                        failed++;
-                        continue;
-                    }
-
-                    if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
-                    {
-                        _logger.ErrorLog($"Failed to move {contentType} {item.id} into {finalPath}");
-                        failed++;
-                        continue;
-                    }
-
-                    DateTime? timestamp = item.GetBestAvailableTimestampUtc();
-                    if (timestamp.HasValue)
-                    {
-                        FileUtils.TrySetDateModifiedUtcIfDifferent(
-                            finalPath,
-                            timestamp.Value,
-                            _logger);
-                    }
-
-                    (string? sha256, _) =
-                        await FileUtils.ComputeFileHashesAsync(finalPath, cancellationToken);
-                    RecordFirstDownload(contentType, item, fileName, sha256);
-                    downloaded++;
-                    bytesDownloaded += new FileInfo(finalPath).Length;
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception e)
-                {
-                    _logger.ErrorLog($"Failed to save {contentType} {item.id}: {e.Message}");
-                    failed++;
-                }
-                finally
-                {
-                    if (File.Exists(tempPath))
-                    {
-                        FileUtils.DeleteFile(tempPath, _logger);
-                    }
-                }
+                progress.Close();
             }
-
-            return new CdnDownloadResult(
-                failed == 0,
-                found.Select(item => item.id).Distinct().Count(),
-                found.Count,
-                selected.Count,
-                selected.Count,
-                0,
-                downloaded,
-                skipped,
-                failed,
-                bytesDownloaded);
         }
 
         private void RecordFirstDownload(

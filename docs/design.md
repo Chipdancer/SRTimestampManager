@@ -197,7 +197,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D83 | Stage platform and template defaults | Implemented | `StageLibraryProfile`, `StagePlatformSelection`, `StageTemplateSelection`, `ContentCommand` |
 | D84 | Database cleanup reporting | Implemented | `ProgressReporter`, database cleanup tests |
 | D85 | One content-type descriptor and content-type-aware deferred writes | Implemented | `ContentTypeCatalog`, `ContentTypeDescriptor`, `ContentTypeCatalogTests`, `CustomFileManagerMarkerTests`, `SqliteSchemaTests`; one profile owns API, CDN, folder, filename, capability, and SynthDB facts; pending stage timestamps replay through `ApplyPendingSynthDbUpdates` |
-| D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract |
+| D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract. All CLI, content, download, database, archive, and retry clients use it; no direct progress or row-rendering APIs remain. |
 
 ## 1. Product and CLI
 
@@ -1195,13 +1195,14 @@ one section level, and body text; commands do not assign heading colors directly
 
 `RowColorAlternator` returns the base color for the first row and its dark counterpart for
 the next row with the same base color. A color change or `Reset()` starts a new block.
-Colors without a dark counterpart keep the base color. `ConsoleOutput.WriteRowLine` applies
+Colors without a dark counterpart keep the base color. `ProgressReporter.Event` applies
 the alternator, and redirected output is unaffected because color is not written. Bulk
 one-line lists such as archive cleanup, availability reports, local-file reports, CDN
-missing-file lists, and metadata reviews use it; headings, summaries, errors, progress
+missing-file lists, and metadata reviews use `Event`; headings, summaries, errors, progress
 lines, and help text do not. `IRowLogHandler` applies the alternator through the console
 logger, including while a progress block is active, so archive cleanup and republished-map
-rows keep their alternation.
+rows keep their alternation. All clients render rows through `ProgressReporter`; the old
+`ConsoleOutput.WriteRowLine` and `WriteProgress` bypasses are removed.
 
 ### D72 — Hash-first non-map content identity
 
