@@ -681,6 +681,28 @@ namespace SynthRiderzManager.Tests
             public void Write(string message, ConsoleColor color) => Rows.Add(message);
         }
 
+        [Fact]
+        public void AppendOnlyProgress_FlushesBlocksWithoutBlankRows()
+        {
+            var console = new FakeConsole { WindowWidth = 80 };
+            var logger = new ConsoleLogHandler(console, cursorRendering: false);
+
+            logger.ProgressLog("Reconciling avatar files...", 0);
+            logger.ProgressLog("Scanned 91 files", 1);
+            logger.CompleteProgressLog();
+            logger.ProgressLog("Processing avatar 72/72: avatar 91...", 0);
+            logger.CompleteProgressLog();
+
+            Assert.Equal(
+                new[]
+                {
+                    "Reconciling avatar files...",
+                    "Scanned 91 files",
+                    "Processing avatar 72/72: avatar 91...",
+                },
+                console.Rows.Where(row => !string.IsNullOrEmpty(row)));
+        }
+
         private sealed class FakeConsole : IConsoleProgressTarget
         {
             private readonly List<StringBuilder> _rows = new();

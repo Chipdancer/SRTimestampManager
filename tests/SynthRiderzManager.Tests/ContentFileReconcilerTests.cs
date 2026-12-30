@@ -412,6 +412,12 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.Unmanaged);
             Assert.Empty(database.GetAllContentFilesCopy());
             Assert.True(File.Exists(path));
+            string expectedDisplayPath = Path.Combine(
+                "<Content Root>",
+                "CustomStages",
+                "unmanaged.stage");
+            Assert.Contains(_logger.DebugMessages, message => message.Contains(expectedDisplayPath));
+            Assert.DoesNotContain(_logger.DebugMessages, message => message.Contains(path));
         }
 
         private static async Task<(string Sha256, string Md5)> HashAsync(string path)

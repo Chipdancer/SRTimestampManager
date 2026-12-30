@@ -654,13 +654,13 @@ namespace SynthRiderzManager.Content
                     Path.GetFullPath(Path.Combine(targetDirectory, fileName));
                 if (!FileUtils.IsPathInside(targetDirectory, finalPath))
                 {
-                    _logger.ErrorLog($"Refusing {type} download outside {targetDirectory}: {fileName}");
+                    _logger.ErrorLog($"Refusing {type} download outside {PathDisplay.Abbreviate(targetDirectory)}: {fileName}");
                     return TargetDownloadOutcome.Failed;
                 }
 
                 if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
                 {
-                    _logger.ErrorLog($"Failed to move {type} {item.id} into {finalPath}");
+                    _logger.ErrorLog($"Failed to move {type} {item.id} into {PathDisplay.Abbreviate(finalPath)}");
                     return TargetDownloadOutcome.Failed;
                 }
 

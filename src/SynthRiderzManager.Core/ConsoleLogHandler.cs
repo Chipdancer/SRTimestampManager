@@ -119,14 +119,23 @@ namespace SynthRiderzManager.Core
 
 #if !UNITY_2021_3_OR_NEWER
         private readonly IConsoleProgressTarget _console;
+        private readonly bool _cursorRendering;
 
         public ConsoleLogHandler() : this(new SystemConsoleProgressTarget())
         {
         }
 
         internal ConsoleLogHandler(IConsoleProgressTarget console)
+            : this(console, console is not SystemConsoleProgressTarget)
+        {
+        }
+
+        internal ConsoleLogHandler(IConsoleProgressTarget console, bool cursorRendering)
         {
             _console = console;
+            // Cursor tracking is not reliable through every host (PowerShell pipelines,
+            // PTYs, and some Windows terminals), so real consoles use append-only rows.
+            _cursorRendering = cursorRendering;
         }
 #endif
 
@@ -514,7 +523,7 @@ namespace SynthRiderzManager.Core
             {
                 ProgressBlock block = EnsureImplicitBlock();
                 block.SetLine(line, text, null);
-                if (!_console.IsOutputRedirected)
+                if (CanRenderProgress)
                 {
                     RenderProgressRegion();
                 }
@@ -543,7 +552,7 @@ namespace SynthRiderzManager.Core
             lock (ConsoleLock)
             {
                 block.SetLine(line, text, null);
-                if (!_console.IsOutputRedirected)
+                if (CanRenderProgress)
                 {
                     RenderProgressRegion();
                 }
@@ -579,7 +588,7 @@ namespace SynthRiderzManager.Core
             {
                 ProgressBlock block = EnsureImplicitBlock();
                 block.SetLine(line, plain, segments);
-                if (!_console.IsOutputRedirected)
+                if (CanRenderProgress)
                 {
                     RenderProgressRegion();
                 }
@@ -615,7 +624,7 @@ namespace SynthRiderzManager.Core
             lock (ConsoleLock)
             {
                 block.SetLine(line, plain, segments);
-                if (!_console.IsOutputRedirected)
+                if (CanRenderProgress)
                 {
                     RenderProgressRegion();
                 }
@@ -637,7 +646,7 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_console.IsOutputRedirected || _progressBlocks.Count == 0)
+                if (!_cursorRendering || _console.IsOutputRedirected || _progressBlocks.Count == 0)
                 {
                     FileLogWriter.WriteLine(text);
                     using (FileLogWriter.Suppress())
@@ -744,7 +753,7 @@ namespace SynthRiderzManager.Core
                         return;
                     }
 
-                    if (_console.IsOutputRedirected)
+                    if (!_cursorRendering || _console.IsOutputRedirected)
                     {
                         foreach (string line in block.Lines)
                         {
@@ -810,7 +819,7 @@ namespace SynthRiderzManager.Core
 
         private void RenderProgressRegion(int oldStart, int oldHeight)
         {
-            if (_console.IsOutputRedirected)
+            if (!CanRenderProgress)
             {
                 return;
             }
@@ -1150,6 +1159,8 @@ namespace SynthRiderzManager.Core
             }
         }
 
+
+        private bool CanRenderProgress => _cursorRendering && !_console.IsOutputRedirected;
 
         private int GetProgressLineWidth() => Math.Max(1, _console.WindowWidth - 2);
 #endif

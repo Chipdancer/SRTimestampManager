@@ -67,7 +67,7 @@ namespace SynthRiderzManager.Core
             }
             catch (Exception e)
             {
-                logger.ErrorLog($"Failed to scan {fullDirectory}: {e.Message}");
+                logger.ErrorLog($"Failed to scan {PathDisplay.Abbreviate(fullDirectory)}: {e.Message}");
                 return new ContentFileReconcileResult(0, 0, 0, 0, 0, 0, Array.Empty<ContentFileRename>());
             }
 
@@ -120,7 +120,7 @@ namespace SynthRiderzManager.Core
                     {
                         logger.DebugLog(
                             $"Skipping unreadable {contentType.ToString().ToLowerInvariant()} " +
-                            $"file {fullPath}: {e.Message}");
+                            $"file {PathDisplay.Abbreviate(fullPath)}: {e.Message}");
                         continue;
                     }
 
@@ -139,7 +139,7 @@ namespace SynthRiderzManager.Core
                             if (string.IsNullOrWhiteSpace(sha256) || string.IsNullOrWhiteSpace(md5))
                             {
                                 logger.ErrorLog(
-                                    $"Failed to hash {fullPath}; leaving the record unchanged.");
+                                    $"Failed to hash {PathDisplay.Abbreviate(fullPath)}; leaving the record unchanged.");
                                 continue;
                             }
 
@@ -172,7 +172,7 @@ namespace SynthRiderzManager.Core
                         string.IsNullOrWhiteSpace(hashes.md5))
                     {
                         logger.ErrorLog(
-                            $"Failed to hash {fullPath}; leaving the file unmanaged.");
+                            $"Failed to hash {PathDisplay.Abbreviate(fullPath)}; leaving the file unmanaged.");
                         unmanaged++;
                         continue;
                     }
@@ -253,7 +253,7 @@ namespace SynthRiderzManager.Core
                         matched++;
                         duplicates++;
                         logger.DebugLog(
-                            $"Duplicate {contentType.ToString().ToLowerInvariant()} file {fullPath} " +
+                            $"Duplicate {contentType.ToString().ToLowerInvariant()} file {PathDisplay.Abbreviate(fullPath)} " +
                             $"registered under content ID {source.ContentId}.");
                         continue;
                     }
@@ -282,7 +282,7 @@ namespace SynthRiderzManager.Core
                                 seenAtUtc);
                             matched++;
                             logger.DebugLog(
-                                $"Recognized stage file {fullPath} as stage {stageMatch.SiteId} " +
+                                $"Recognized stage file {PathDisplay.Abbreviate(fullPath)} as stage {stageMatch.SiteId} " +
                                 (fromApiCache
                                     ? "from the API cache."
                                     : "from its embedded stage ID."));
@@ -334,14 +334,14 @@ namespace SynthRiderzManager.Core
                         });
                         matched++;
                         logger.DebugLog(
-                            $"Recovered {contentType.ToString().ToLowerInvariant()} file {fullPath} " +
+                            $"Recovered {contentType.ToString().ToLowerInvariant()} file {PathDisplay.Abbreviate(fullPath)} " +
                             $"from the API cache hash for content ID {apiHashMatch.SiteId}.");
                         continue;
                     }
 
                     unmanaged++;
                     logger.DebugLog(
-                        $"Unmanaged {contentType.ToString().ToLowerInvariant()} file {fullPath}; " +
+                        $"Unmanaged {contentType.ToString().ToLowerInvariant()} file {PathDisplay.Abbreviate(fullPath)}; " +
                         "no content record matches its hash.");
                 }
             }

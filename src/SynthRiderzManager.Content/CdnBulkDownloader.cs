@@ -408,7 +408,7 @@ namespace SynthRiderzManager.Content
             string? mapDirectory = Path.GetDirectoryName(finalPath);
             if (string.IsNullOrEmpty(mapDirectory))
             {
-                _logger.ErrorLog($"CDN destination has no directory: {finalPath}");
+                _logger.ErrorLog($"CDN destination has no directory: {PathDisplay.Abbreviate(finalPath)}");
                 return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
             }
 
@@ -474,7 +474,7 @@ namespace SynthRiderzManager.Content
 
                 if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
                 {
-                    _logger.ErrorLog($"Failed to move CDN file into {finalPath}");
+                    _logger.ErrorLog($"Failed to move CDN file into {PathDisplay.Abbreviate(finalPath)}");
                     FileUtils.DeleteFile(tempPath, _logger);
                     return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
                 }

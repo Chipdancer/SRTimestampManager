@@ -187,7 +187,7 @@ namespace SynthRiderzManager.Content
 
                         if (!FileUtils.MoveFileOverwrite(tempPath, finalPath, _logger))
                         {
-                            _logger.ErrorLog($"Failed to move {contentType} {item.id} into {finalPath}");
+                            _logger.ErrorLog($"Failed to move {contentType} {item.id} into {PathDisplay.Abbreviate(finalPath)}");
                             failed++;
                             continue;
                         }

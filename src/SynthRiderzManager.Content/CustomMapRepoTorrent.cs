@@ -472,7 +472,7 @@ namespace SynthRiderzManager.Content
                 MapMetadata map = downloadedMaps[i];
                 if (File.Exists(map.FilePath) && new FileInfo(map.FilePath).Length == 0)
                 {
-                    logger.ErrorLog($"Downloaded map is empty; deleting {map.FilePath}");
+                    logger.ErrorLog($"Downloaded map is empty; deleting {PathDisplay.Abbreviate(map.FilePath)}");
                     if (FileUtils.DeleteFile(map.FilePath, logger))
                     {
                         deleted++;
