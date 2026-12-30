@@ -1,6 +1,6 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Normal lines stay unprefixed in every mode; warnings always carry `[WARN]`, and errors always carry `[ERROR]` on the error stream; `--verbose` adds detailed rows tagged `[INFO]`, and `--debug` includes those rows and appends every progress update as a new line. Help is available with `--help`, `-h`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; progress rows are append-only, `--verbose` adds detailed processing rows, and `--debug` streams every progress update as a new line. Normal lines stay unprefixed in every mode; warnings always carry `[WARN]`, and errors always carry `[ERROR]` on the error stream; `--verbose` adds detailed rows tagged `[INFO]`, and `--debug` includes those rows and appends every progress update as a new line. Help is available with `--help`, `-h`, or `srm help [command]`.
 
 ## Repository layout
 
@@ -100,8 +100,10 @@ are unchanged: `0` success, `1` runtime failure, and `2` invalid arguments.
 
 Bulk one-line-per-item lists alternate between the base color and its dark shade, so long
 reports, CDN missing-file lists, metadata reviews, and archive cleanup rows are easier to
-scan. Headings, summaries, errors, progress lines, help text, and redirected output are
-unchanged.
+scan. Progress is append-only: status and detail rows appear when a phase finishes, and
+permanent events are written immediately. This avoids cursor overwrites in PowerShell,
+PTYs, and terminals that do not report cursor position reliably. `--debug` streams every
+progress update instead.
 
 ## Download (`srm download`)
 
@@ -763,6 +765,14 @@ srm fix --archive-drafts
 - `srm fix` accepts `--type` to limit timestamp repair to `beatmap`, `stage`, `avatar`,
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
+
+## Version 1.26.14
+
+- Console progress is append-only on real terminals. Status and detail rows are written
+  when a phase completes, and permanent rows are written immediately, so PowerShell and
+  other hosts no longer duplicate status lines or leave blank rows behind.
+- Content reconciliation and download errors abbreviate paths to `<Content Root>` for
+  avatars, stages, playlists, CDN files, archives, and maps.
 
 ## Version 1.26.13
 
