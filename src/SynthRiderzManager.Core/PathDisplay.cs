@@ -10,12 +10,12 @@ namespace SynthRiderzManager.Core
     public static class PathDisplay
     {
         public static string AppDataLabel => GetFolderLabel(
-            Environment.SpecialFolder.ApplicationData,
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "%APPDATA%",
             "~/.config");
 
         public static string LocalAppDataLabel => GetFolderLabel(
-            Environment.SpecialFolder.LocalApplicationData,
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "%LOCALAPPDATA%",
             "~/.local/share");
 
@@ -54,7 +54,7 @@ namespace SynthRiderzManager.Core
         }
 
         private static string GetFolderLabel(
-            Environment.SpecialFolder folder,
+            string path,
             string windowsLabel,
             string fallback)
         {
@@ -63,13 +63,21 @@ namespace SynthRiderzManager.Core
                 return windowsLabel;
             }
 
-            string path = Environment.GetFolderPath(folder);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return fallback;
+            }
+
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (!string.IsNullOrWhiteSpace(path) && !string.IsNullOrWhiteSpace(home))
+            if (!string.IsNullOrWhiteSpace(home))
             {
                 try
                 {
                     string relative = Path.GetRelativePath(home, path);
+                    if (relative == ".")
+                    {
+                        return "~";
+                    }
                     if (relative != ".." &&
                         !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     {
@@ -81,7 +89,7 @@ namespace SynthRiderzManager.Core
                 }
             }
 
-            return fallback;
+            return path;
         }
 
         private static bool TryReplacePrefix(

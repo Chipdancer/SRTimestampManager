@@ -29,9 +29,37 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void Abbreviate_ReplacesApplicationData()
+        {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrWhiteSpace(appData))
+            {
+                return;
+            }
+
+            string path = Path.Combine(
+                appData,
+                "SynthRiderzManager",
+                "api-cache.sqlite");
+
+            Assert.Equal(
+                Path.Combine(
+                    PathDisplay.AppDataLabel,
+                    "SynthRiderzManager",
+                    "api-cache.sqlite"),
+                PathDisplay.Abbreviate(path));
+        }
+
+        [Fact]
         public void Abbreviate_ReplacesLocalApplicationData()
         {
-            string localAppData = FileUtils.GetLocalAppDataFolder();
+            string localAppData = Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                return;
+            }
+
             string path = Path.Combine(
                 localAppData,
                 "SynthRiderzManager",
