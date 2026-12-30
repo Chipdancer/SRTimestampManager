@@ -102,7 +102,7 @@ namespace SynthRiderzManager.Tests
 
             capture.Clear();
             Assert.Equal(2, await Program.RunAsync(new[] { "not-a-command" }));
-            Assert.Contains("Unknown command", capture.Error);
+            Assert.Contains("[ERROR] Unknown command", capture.Error);
         }
 
 

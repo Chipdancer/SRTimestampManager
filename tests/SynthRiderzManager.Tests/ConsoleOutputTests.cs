@@ -66,7 +66,10 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(ConsoleOutput.SuccessColor, alternator.Next(ConsoleOutput.SuccessColor));
 
             Assert.Equal(ConsoleOutput.WarningColor, alternator.Next(ConsoleOutput.WarningColor));
-            Assert.Equal(ConsoleColor.DarkYellow, alternator.Next(ConsoleOutput.WarningColor));
+            Assert.Equal(ConsoleOutput.WarningAlternateColor, alternator.Next(ConsoleOutput.WarningColor));
+
+            Assert.Equal(ConsoleOutput.ErrorColor, alternator.Next(ConsoleOutput.ErrorColor));
+            Assert.Equal(ConsoleOutput.ErrorAlternateColor, alternator.Next(ConsoleOutput.ErrorColor));
         }
 
         [Fact]

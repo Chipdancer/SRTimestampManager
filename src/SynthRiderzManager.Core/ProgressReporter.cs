@@ -144,13 +144,16 @@ namespace SynthRiderzManager.Core
 
         public void Error(string message)
         {
+            string text = message.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase)
+                ? message
+                : $"[ERROR] {message}";
             if (_live)
             {
-                Event(message, ConsoleOutput.ErrorColor);
+                Event(text, ConsoleOutput.ErrorColor);
             }
             else
             {
-                _logger.ErrorLog(message);
+                _logger.ErrorLog(text);
             }
         }
 

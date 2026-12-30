@@ -19,7 +19,9 @@ namespace SynthRiderzManager.Core
         public const ConsoleColor InfoColor = ConsoleColor.Blue;
         public const ConsoleColor SuccessColor = ConsoleColor.Green;
         public const ConsoleColor WarningColor = ConsoleColor.Yellow;
+        public const ConsoleColor WarningAlternateColor = ConsoleColor.DarkYellow;
         public const ConsoleColor ErrorColor = ConsoleColor.Red;
+        public const ConsoleColor ErrorAlternateColor = ConsoleColor.DarkRed;
         public const ConsoleColor HelpOptionColor = ConsoleColor.DarkGreen;
         public const ConsoleColor HelpPlaceholderColor = ConsoleColor.DarkCyan;
         public const ConsoleColor ProgressColor = ConsoleColor.Blue;
@@ -40,12 +42,14 @@ namespace SynthRiderzManager.Core
         public static void WriteSuccess(string message) =>
             WriteLine(message, SuccessColor);
 
-        public static void WriteWarning(string message) =>
-            WriteLine(
-                message.StartsWith("[WARN] ", System.StringComparison.OrdinalIgnoreCase)
-                    ? message
-                    : $"[WARN] {message}",
-                WarningColor);
+        public static void WriteWarning(string message)
+        {
+            string text = EnsurePrefix("[WARN] ", message);
+            lock (OutputLock)
+            {
+                WriteLine(text, WarningColors.Next(WarningColor));
+            }
+        }
 
         public static void WriteBody(string message) =>
             WriteLine(message, BodyColor);
@@ -218,6 +222,18 @@ namespace SynthRiderzManager.Core
 
         public static void WriteLogLine(string message)
         {
+            if (message.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteErrorLine(message);
+                return;
+            }
+
+            if (message.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase))
+            {
+                WriteWarning(message);
+                return;
+            }
+
             foreach (string prefix in HeadingPrefixes)
             {
                 if (message.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -230,6 +246,9 @@ namespace SynthRiderzManager.Core
 
             WriteLine(message, GetLogColor(message));
         }
+
+        private static readonly RowColorAlternator WarningColors = new();
+        private static readonly RowColorAlternator ErrorColors = new();
 
         public static void Write(string message, ConsoleColor color, bool isError = false)
         {
@@ -262,8 +281,19 @@ namespace SynthRiderzManager.Core
             Write(message + Environment.NewLine, color, isError);
         }
 
-        public static void WriteErrorLine(string? message) =>
-            WriteLine(message ?? "", ErrorColor, isError: true);
+        public static void WriteErrorLine(string? message)
+        {
+            string text = EnsurePrefix("[ERROR] ", message ?? "");
+            lock (OutputLock)
+            {
+                WriteLine(text, ErrorColors.Next(ErrorColor), isError: true);
+            }
+        }
+
+        private static string EnsurePrefix(string prefix, string message) =>
+            message.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                ? message
+                : prefix + message;
     }
 
     /// <summary>

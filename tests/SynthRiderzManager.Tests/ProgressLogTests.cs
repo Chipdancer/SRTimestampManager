@@ -214,6 +214,34 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void WarningAndErrorRows_AlternateTheirColorPairs()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger);
+
+            progress.Start("Checking");
+            progress.Warning("first warning");
+            progress.Warning("second warning");
+            progress.Error("first error");
+            progress.Error("second error");
+            progress.Complete("Check complete");
+
+            IReadOnlyList<string> rows = console.Rows;
+            int firstWarning = rows.ToList().FindIndex(row => row.Contains("first warning"));
+            int secondWarning = rows.ToList().FindIndex(row => row.Contains("second warning"));
+            int firstError = rows.ToList().FindIndex(row => row.Contains("[ERROR] first error"));
+            int secondError = rows.ToList().FindIndex(row => row.Contains("[ERROR] second error"));
+
+            Assert.True(firstWarning >= 0 && secondWarning > firstWarning);
+            Assert.True(firstError >= 0 && secondError > firstError);
+            Assert.Equal(ConsoleOutput.WarningColor, console.RowColors[firstWarning]);
+            Assert.Equal(ConsoleOutput.WarningAlternateColor, console.RowColors[secondWarning]);
+            Assert.Equal(ConsoleOutput.ErrorColor, console.RowColors[firstError]);
+            Assert.Equal(ConsoleOutput.ErrorAlternateColor, console.RowColors[secondError]);
+        }
+
+        [Fact]
         public void ProgressReporter_ErrorWritesAPermanentErrorRow()
         {
             var console = new FakeConsole { WindowWidth = 100 };
@@ -225,7 +253,7 @@ namespace SynthRiderzManager.Tests
             progress.Complete("Check complete");
 
             int errorRow = console.Rows.ToList().FindIndex(
-                row => row.Contains("Failed to read map 42"));
+                row => row.Contains("[ERROR] Failed to read map 42"));
             Assert.True(errorRow >= 0);
             Assert.Equal(ConsoleOutput.ErrorColor, console.RowColors[errorRow]);
         }
@@ -282,7 +310,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains(rows, row => row.Contains("info one") && !row.Contains("[INFO]"));
             Assert.Contains(rows, row => row.Contains("[INFO] debug one"));
             Assert.Contains(rows, row => row.Contains("[WARN] warning"));
-            Assert.Contains(rows, row => row.Contains("error") && !row.Contains("[ERROR]"));
+            Assert.Contains(rows, row => row.Contains("[ERROR] error"));
             Assert.Contains(rows, row => row.Contains("status") && !row.Contains("[INFO]"));
             Assert.Contains(rows, row => row.Contains("[DEBUG] detail"));
             Assert.Contains(rows, row => row.Contains("event") && !row.Contains("[INFO]"));

@@ -301,7 +301,9 @@ namespace SynthRiderzManager.Core
 
         public void ErrorLog(string message)
         {
-            string text = message;
+            string text = message.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase)
+                ? message
+                : $"[ERROR] {message}";
 #if UNITY_2021_3_OR_NEWER
             Debug.LogError(text);
 #else
@@ -315,7 +317,7 @@ namespace SynthRiderzManager.Core
             {
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog($"ERROR: {message}", ConsoleOutput.ErrorColor);
+                    RecordProgressLog(text, _errorRowColors.Next(ConsoleOutput.ErrorColor));
                 }
                 else
                 {
@@ -343,7 +345,9 @@ namespace SynthRiderzManager.Core
             {
                 if (_progressStartRow >= 0)
                 {
-                    RecordProgressLog(warningMessage, ConsoleOutput.WarningColor);
+                    RecordProgressLog(
+                        warningMessage,
+                        _warningRowColors.Next(ConsoleOutput.WarningColor));
                 }
                 else
                 {
@@ -355,6 +359,8 @@ namespace SynthRiderzManager.Core
 
 #if !UNITY_2021_3_OR_NEWER
         private readonly RowColorAlternator _appendOnlyColors = new();
+        private readonly RowColorAlternator _warningRowColors = new();
+        private readonly RowColorAlternator _errorRowColors = new();
 
         private void WriteDebugLog(string message, ConsoleColor color)
         {
