@@ -43,10 +43,12 @@ namespace SynthRiderzManager.Tests
                 "SynthRiderzManager",
                 "Temp",
                 "Download-1234");
-            string label = OperatingSystem.IsWindows() ? "%LOCALAPPDATA%" : "~/.local/share";
-
             Assert.Equal(
-                Path.Combine(label, "SynthRiderzManager", "Temp", "Download-1234"),
+                Path.Combine(
+                    PathDisplay.LocalAppDataLabel,
+                    "SynthRiderzManager",
+                    "Temp",
+                    "Download-1234"),
                 PathDisplay.Abbreviate(path));
         }
 
