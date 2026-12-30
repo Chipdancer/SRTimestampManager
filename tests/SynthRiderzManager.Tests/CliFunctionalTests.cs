@@ -705,6 +705,30 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Srm_PolicyDryRunReportsWithoutWriting()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "set", "--min-upvotes", "12", "--dry-run",
+            }));
+            Assert.Contains("Dry run: policy thresholds would be updated.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "policy", "block", "uploader", "7", "--dry-run",
+            }));
+            Assert.Contains("Dry run: would block uploader 7.", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "policy", "show" }));
+            Assert.Contains("minimum upvotes: disabled", capture.Out);
+            Assert.DoesNotContain("user 7", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_PolicyCanBeScopedToALibrary()
         {
             using var capture = new ConsoleCapture();
@@ -1015,6 +1039,28 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Srm_MapperReportDryRunDoesNotSaveTheRefreshedCache()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, """
+                {"count":1,"total":1,"page":1,"pagecount":1,"data":[
+                  {"id":11,"beatmap_count":11,"is_hot":true,"user":{"id":62,"username":"fractal"}}
+                ]}
+                """);
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await ReportCommand.RunAsync(
+                new[] { "mapper", "--refresh", "--dry-run" },
+                new ContentApiSource(server.BaseUrl)));
+            Assert.Contains("Dry run: report output only", capture.Out);
+            Assert.Contains("Refreshed 1 mapper record.", capture.Out);
+
+            var database = new LocalDatabase(new TestLogger());
+            await database.LoadExisting();
+            Assert.Empty(database.GetMapperSnapshotsCopy());
+        }
+
+        [Fact]
         public async Task Srm_MapperReportRefreshFailureReturnsAnError()
         {
             using var server = new TestHttpServer();
@@ -1277,6 +1323,27 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Srm_OverrideDryRunReportsWithoutWriting()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[]
+            {
+                "override", "map:42", "--title", "Dry Run Title", "--dry-run",
+            }));
+            Assert.Contains("Dry run: would save override for beatmap:42", capture.Out);
+            Assert.Contains("title 'Dry Run Title'", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "override", "map:42", "--clear", "--dry-run" }));
+            Assert.Contains("No override exists for beatmap:42.", capture.Out);
+
+            var database = new LocalDatabase(new TestLogger());
+            await database.LoadExisting();
+            Assert.Null(database.GetContentOverride(ContentType.Map, 42));
+        }
+
+        [Fact]
         public async Task Srm_OverrideDetectPromotesSynthDbMetadata()
         {
             using (var connection = new SQLiteConnection(FileUtils.SynthDBPath))
@@ -1334,6 +1401,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("--fix-song-names", capture.Out);
             Assert.Contains("--archive-drafts", capture.Out);
             Assert.Contains("--type <types>", capture.Out);
+            Assert.Contains("--dry-run", capture.Out);
             Assert.Contains("--verbose", capture.Out);
 
             capture.Clear();
@@ -1361,6 +1429,31 @@ namespace SynthRiderzManager.Tests
                 new[] { _contentRoot, "--type", "stage" });
             Assert.DoesNotContain("Invalid arguments.", capture.Error);
             Assert.DoesNotContain("Unhandled exception", capture.Error);
+        }
+
+        [Fact]
+        public async Task TimestampFixerCommand_DryRunDoesNotWriteFilesOrDatabase()
+        {
+            string mapPath = CreateSynthMap(
+                "dry-run-song.synth",
+                99,
+                "hash-99",
+                withMetadata: false);
+            DateTime originalTimestamp =
+                new(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(mapPath, originalTimestamp);
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { _contentRoot, "--dry-run" }));
+
+            Assert.Equal(originalTimestamp, File.GetLastWriteTimeUtc(mapPath));
+            Assert.Contains("Dry run: no files or databases will be written.", capture.Out);
+            Assert.Contains("would be updated", capture.Out);
+            Assert.False(File.Exists(Path.Combine(
+                _contentRoot,
+                "SynthRiderzManager",
+                "library.sqlite")));
         }
 
         [Fact]

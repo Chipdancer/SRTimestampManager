@@ -109,7 +109,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | --- | --- | --- | --- | --- | --- | --- |
 | `scripts/verify_release.py` | ✅ | ✅ | ➖ | ➖ | ✅ | `scripts/test_verify_release.py`, package CI |
 | `scripts/Publish-Release.ps1` | ➖ | ✅ | ➖ | ➖ | ✅ | Package CI and release workflow |
-| `scripts/coverage_summary.py` | ✅ | ✅ | ➖ | ➖ | ➖ | Coverage job; parse and threshold behavior |
+| `scripts/coverage_summary.py` | ✅ | ✅ | ➖ | ➖ | ➖ | `scripts/test_coverage_summary.py`; report parsing, line and branch floors, and the no-valid-lines case |
 | `scripts/Test-BuildChanges.ps1` | ➖ | ✅ | ➖ | ➖ | ✅ | Local build gate; calls the same checks as CI |
 | `scripts/Install-GitHooks.ps1` | ➖ | ⚠️ | ➖ | ➖ | ➖ | Hook installation is a developer setup step; verified manually on 2026-12-17 (`core.hooksPath=.githooks`, executable hook) |
 

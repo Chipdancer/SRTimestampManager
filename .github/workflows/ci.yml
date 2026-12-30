@@ -230,8 +230,8 @@ jobs:
           cache: true
           cache-dependency-path: Directory.Packages.props
 
-      - name: Test release verifier
-        run: python3 -m unittest scripts/test_verify_release.py
+      - name: Test release tooling
+        run: python3 -m unittest discover -s scripts -p "test_*.py"
 
       # Same script the release uses, so a naming or packaging mistake fails here first.
       - name: Build release archives

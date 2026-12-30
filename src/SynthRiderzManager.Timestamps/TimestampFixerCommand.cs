@@ -30,6 +30,7 @@ namespace SynthRiderzManager.Timestamps
             bool archiveDrafts = false;
             bool purge = false;
             bool verbose = false;
+            bool dryRun = false;
             var types = new List<ContentType>();
             var positional = new List<string>();
             var errors = new CliArgumentErrors();
@@ -51,6 +52,10 @@ namespace SynthRiderzManager.Timestamps
                 else if (arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase))
                 {
                     verbose = true;
+                }
+                else if (arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase))
+                {
+                    dryRun = true;
                 }
                 else if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
                 {
@@ -144,8 +149,16 @@ namespace SynthRiderzManager.Timestamps
                 FileUtils.OverrideSynthCustomContentDir = ContentRootResolver.Resolve(synthDir);
             }
 
-            var customFileManager = new CustomFileManager(logger);
+            var customFileManager = new CustomFileManager(logger)
+            {
+                DryRun = dryRun,
+            };
             using var cancellation = ConsoleCancellationScope.Create();
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLogLine(
+                    "Dry run: no files or databases will be written.");
+            }
 
             var contentTypes = types
                 .Where(type => type != ContentType.Map)
@@ -154,7 +167,14 @@ namespace SynthRiderzManager.Timestamps
             // Initialize
             if (includeMaps)
             {
-                await customFileManager.Initialize(cancellation.Token);
+                if (dryRun)
+                {
+                    await customFileManager.db.LoadExisting();
+                }
+                else
+                {
+                    await customFileManager.Initialize(cancellation.Token);
+                }
                 await customFileManager.ApplyResolvedTimestamps(cancellation.Token);
             }
             else
@@ -182,9 +202,19 @@ namespace SynthRiderzManager.Timestamps
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
             if (includeMaps)
             {
-                logger.DebugLog("Updating SynthDB timestamps...");
-                await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
-                logger.DebugLog("SynthDB timestamp update complete.");
+                if (dryRun)
+                {
+                    int plannedMapRows = customFileManager.db.GetLocalMapsCopy()
+                        .Count(map => map.Timestamp?.DesiredTimestampUtc != null);
+                    ConsoleOutput.WriteLogLine(
+                        $"Dry run: SynthDB timestamp rows for {plannedMapRows} local beatmaps would be updated.");
+                }
+                else
+                {
+                    logger.DebugLog("Updating SynthDB timestamps...");
+                    await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
+                    logger.DebugLog("SynthDB timestamp update complete.");
+                }
             }
 
             List<ContentFileRecord> contentFiles = customFileManager.db.GetAllContentFilesCopy()
@@ -196,20 +226,40 @@ namespace SynthRiderzManager.Timestamps
                     customFileManager.ApplyResolvedContentTimestamps(
                         contentFiles,
                         cancellation.Token);
-                if (contentFilesUpdated > 0)
+                if (dryRun)
+                {
+                    ConsoleOutput.WriteLogLine(
+                        $"Dry run: {contentFilesUpdated} of {contentFiles.Count} " +
+                        $"content files would be updated.");
+                }
+                else if (contentFilesUpdated > 0)
                 {
                     logger.DebugLog(
                         $"Content timestamp update complete: " +
                         $"{Pluralize.Count(contentFilesUpdated, "file")} updated.");
                 }
-                SynthDbUpdateResult contentResult =
-                    customFileManager.UpdateSynthDbContentTimestamps(
-                        contentFiles,
-                        cancellation.Token);
-                logger.DebugLog(
-                    contentResult.Success
-                        ? "Content timestamp update complete."
-                        : "Content timestamp update deferred.");
+
+                if (dryRun)
+                {
+                    int plannedContentRows = contentFiles.Count(file =>
+                        ContentTypeCatalog.UsesSynthDbTimestamps(file.ContentType) &&
+                        file.Timestamp?.DesiredTimestampUtc.HasValue == true &&
+                        File.Exists(file.FilePath));
+                    ConsoleOutput.WriteLogLine(
+                        $"Dry run: SynthDB timestamp rows for {plannedContentRows} " +
+                        $"content files would be updated.");
+                }
+                else
+                {
+                    SynthDbUpdateResult contentResult =
+                        customFileManager.UpdateSynthDbContentTimestamps(
+                            contentFiles,
+                            cancellation.Token);
+                    logger.DebugLog(
+                        contentResult.Success
+                            ? "Content timestamp update complete."
+                            : "Content timestamp update deferred.");
+                }
             }
 
             var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates()
@@ -217,23 +267,48 @@ namespace SynthRiderzManager.Timestamps
                 .ToList();
             if (pendingSynthDbUpdates.Count > 0)
             {
-                logger.DebugLog(
-                    $"Applying {Pluralize.Count(pendingSynthDbUpdates.Count, "pending SynthDB update")}...");
-                await customFileManager.ApplyPendingSynthDbUpdates(
-                    customFileManager.GetCachedApiMapMetadataFromCache(),
-                    cancellation.Token,
-                    contentTypes: typesSpecified ? types : null);
+                if (dryRun)
+                {
+                    ConsoleOutput.WriteLogLine(
+                        $"Dry run: {pendingSynthDbUpdates.Count} pending SynthDB updates " +
+                        $"would be applied.");
+                }
+                else
+                {
+                    logger.DebugLog(
+                        $"Applying {Pluralize.Count(pendingSynthDbUpdates.Count, "pending SynthDB update")}...");
+                    await customFileManager.ApplyPendingSynthDbUpdates(
+                        customFileManager.GetCachedApiMapMetadataFromCache(),
+                        cancellation.Token,
+                        contentTypes: typesSpecified ? types : null);
+                }
             }
 
-            await customFileManager.db.Save(reportProgress: false);
+            if (!dryRun)
+            {
+                await customFileManager.db.Save(reportProgress: false);
+            }
 
             if (fixSongNames && includeMaps)
             {
-                logger.DebugLog("Updating SynthDB song names...");
-                await customFileManager.FixSynthDBSongNames(
-                    customFileManager.GetCachedApiMapMetadataFromCache(),
-                    cancellation.Token);
-                logger.DebugLog("SynthDB song-name update complete.");
+                if (dryRun)
+                {
+                    ConsoleOutput.WriteLogLine(
+                        "Dry run: SynthDB song names would be repaired.");
+                }
+                else
+                {
+                    logger.DebugLog("Updating SynthDB song names...");
+                    await customFileManager.FixSynthDBSongNames(
+                        customFileManager.GetCachedApiMapMetadataFromCache(),
+                        cancellation.Token);
+                    logger.DebugLog("SynthDB song-name update complete.");
+                }
+            }
+
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLogLine("Dry run complete: no changes were written.");
             }
 
             return 0;
@@ -290,6 +365,8 @@ namespace SynthRiderzManager.Timestamps
             ConsoleOutput.WriteHelpLine("  --purge");
             ConsoleOutput.WriteHelpLine("      Allow removal of byte-identical duplicate map copies. Without this");
             ConsoleOutput.WriteHelpLine("      flag, duplicates are kept and a notice is logged.");
+            ConsoleOutput.WriteHelpLine("  --dry-run");
+            ConsoleOutput.WriteHelpLine("      Show what would change without writing files or databases.");
             ConsoleOutput.WriteHelpLine("  --verbose");
             ConsoleOutput.WriteHelpLine("      Show detailed processing logs.");
             ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");

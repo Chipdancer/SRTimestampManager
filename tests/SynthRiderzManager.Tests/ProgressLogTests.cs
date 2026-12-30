@@ -202,6 +202,37 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void WarningInsideProgress_WrappedWarningsDoNotLeaveBlankRows()
+        {
+            var console = new FakeConsole { WindowWidth = 60 };
+            var logger = new ConsoleLogHandler(console);
+
+            logger.ProgressLog("Reconciling stage files...", 0);
+            logger.ProgressLog("Scanned 0 files", 1);
+            logger.WarningLog(
+                "StagesCache.file_name for stage 125 may still reference Hex Tunnel by " +
+                "Jaysterr (#125) (Remastered Edition).stage; SRM left the row unchanged.");
+            logger.WarningLog(
+                "StagesCache.file_name for stage 288 may still reference PlanetsRibbon by " +
+                "spidermonkeynr1 (#288) (Remastered v2).stagedroid; SRM left the row unchanged.");
+            logger.WarningLog(
+                "StagesCache.file_name for stage 292 may still reference SignalRidge 1.0 by " +
+                "Onkel J (#292) (Remastered v2).stagedroid; SRM left the row unchanged.");
+            logger.ProgressLog("Reconciling stage files...", 0);
+            logger.ProgressLog("Scanned 106 files", 1);
+            logger.CompleteProgressLog();
+
+            IReadOnlyList<string> rows = console.Rows;
+            string layout = string.Join("\n", rows.Select((row, index) => $"{index}:{row}"));
+            Assert.Equal(1, rows.Count(row => row.Contains("Reconciling stage files...")));
+            Assert.DoesNotContain(rows, row => row.Contains("Scanned 0 files"));
+            Assert.Contains(rows, row => row.Contains("Scanned 106 files"));
+            Assert.DoesNotContain(
+                rows.Take(rows.Count - 1),
+                row => string.IsNullOrWhiteSpace(row));
+        }
+
+        [Fact]
         public void DebugMode_KeepsNestedProgressRows()
         {
             var console = new FakeConsole { WindowWidth = 120 };

@@ -17,6 +17,12 @@ internal static class ReportCommand
         }
         args = commandArgs;
 
+        bool dryRun = args.Any(IsDryRunOption);
+        if (dryRun)
+        {
+            args = args.Where(arg => !IsDryRunOption(arg)).ToArray();
+        }
+
         if (args.Length == 0)
         {
             PrintHelp();
@@ -25,12 +31,12 @@ internal static class ReportCommand
 
         if (args[0].Equals("mapper", StringComparison.OrdinalIgnoreCase))
         {
-            return await RunMapperReportAsync(args.Skip(1).ToArray(), mapperSource);
+            return await RunMapperReportAsync(args.Skip(1).ToArray(), mapperSource, dryRun);
         }
 
         if (args[0].Equals("summary", StringComparison.OrdinalIgnoreCase))
         {
-            return await RunSummaryReportAsync(args.Skip(1).ToArray());
+            return await RunSummaryReportAsync(args.Skip(1).ToArray(), dryRun);
         }
 
         if (args.Any(IsHelpOption))
@@ -357,7 +363,7 @@ internal static class ReportCommand
     private static string FormatDelta(double? value) =>
         value.HasValue ? $"{value.Value:0.###}s" : "-";
 
-    private static async Task<int> RunSummaryReportAsync(string[] args)
+    private static async Task<int> RunSummaryReportAsync(string[] args, bool dryRun)
     {
         if (args.Any(IsHelpOption))
         {
@@ -515,12 +521,17 @@ internal static class ReportCommand
                     }
                 }
             }
-            if (changed && !await database.Save())
+            if (changed && !dryRun && !await database.Save())
             {
                 ConsoleOutput.WriteErrorLine("Failed to save refreshed availability cache.");
                 return 1;
             }
             ConsoleOutput.WriteLogLine($"Checked SynthRiderz availability for {Pluralize.Count(mapIds.Length, "map ID", "map IDs")}.");
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLogLine(
+                    "Dry run: refreshed availability was not written to the cache.");
+            }
             Console.WriteLine();
         }
 
@@ -861,7 +872,8 @@ internal static class ReportCommand
 
     private static async Task<int> RunMapperReportAsync(
         string[] args,
-        ContentApiSource? mapperSource)
+        ContentApiSource? mapperSource,
+        bool dryRun)
     {
         if (args.Any(IsHelpOption))
         {
@@ -943,6 +955,11 @@ internal static class ReportCommand
         }
 
         List<MapperSnapshot> snapshots = database.GetMapperSnapshotsCopy();
+        if (dryRun)
+        {
+            ConsoleOutput.WriteLogLine(
+                "Dry run: report output only; caches will not be written.");
+        }
         if (!refresh)
         {
             WarnIfMapperCacheIsStale(snapshots);
@@ -950,7 +967,7 @@ internal static class ReportCommand
 
         if (refresh)
         {
-            int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource);
+            int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource, dryRun);
             if (refreshed < 0)
             {
                 ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
@@ -970,7 +987,7 @@ internal static class ReportCommand
             {
                 ConsoleOutput.WriteInfo(
                     "No cached mapper history; refreshing the mapper cache...");
-                int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource);
+                int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource, dryRun);
                 if (refreshed < 0)
                 {
                     ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
@@ -995,7 +1012,7 @@ internal static class ReportCommand
         {
             ConsoleOutput.WriteInfo(
                 $"Mapper '{selector}' is not cached; refreshing the mapper cache...");
-            int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource);
+            int refreshed = await RefreshMapperCacheAsync(logger, database, mapperSource, dryRun);
             if (refreshed < 0)
             {
                 ConsoleOutput.WriteErrorLine("Failed to refresh the mapper cache.");
@@ -1018,12 +1035,14 @@ internal static class ReportCommand
     private static Task<int> RefreshMapperCacheAsync(
         ILogHandler logger,
         LocalDatabase database,
-        ContentApiSource? mapperSource) =>
+        ContentApiSource? mapperSource,
+        bool dryRun) =>
         MapperCacheSync.RefreshAsync(
             logger,
             database,
             mapperSource,
-            saveLocalDatabase: false);
+            saveLocalDatabase: false,
+            save: !dryRun);
 
     private static MapperSnapshot? FindMapper(LocalDatabase database, string selector) =>
         int.TryParse(selector, out int userId)
@@ -1282,25 +1301,28 @@ internal static class ReportCommand
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsDryRunOption(string arg) =>
+        arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase);
+
     private static void PrintHelp()
     {
         ConsoleOutput.WriteHelpTitle(
             "srm report - inspect cached site history and local content.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Usage");
-        ConsoleOutput.WriteHelpLine("  srm report <type>:<id> [directory] [--synth-password <value>|--synth-password-file <path>]");
+        ConsoleOutput.WriteHelpLine("  srm report <type>:<id> [directory] [--synth-password <value>|--synth-password-file <path>] [--dry-run]");
         ConsoleOutput.WriteHelpLine("  srm report --help | -h");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Shows cached site versions, vote history buckets, local files, timestamp provenance,");
-        ConsoleOutput.WriteHelpLine("and retained map-version history.");
+        ConsoleOutput.WriteHelpLine("and retained map-version history. --dry-run keeps --refresh from writing the cache.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Encrypted .synth metadata is read only when a runtime password is supplied:");
         ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Subcommands");
         ConsoleOutput.WriteHelpLine("  srm report <type>:<id>");
-        ConsoleOutput.WriteHelpLine("  srm report mapper [username|user-id] [--refresh]");
-        ConsoleOutput.WriteHelpLine("  srm report summary [--type <types>] [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [directory]");
+        ConsoleOutput.WriteHelpLine("  srm report mapper [username|user-id] [--refresh] [--dry-run]");
+        ConsoleOutput.WriteHelpLine("  srm report summary [--type <types>] [--refresh] [--verbose] [--only <categories>] [--exclude <categories>] [--dry-run] [directory]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Availability categories for `srm report summary --only/--exclude`:");
         WriteAvailabilityCategoryHelp();
@@ -1349,6 +1371,7 @@ internal static class ReportCommand
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("Without --refresh, uses cached availability and removed tombstones and makes no");
         ConsoleOutput.WriteHelpLine("network requests. --refresh rechecks every current map ID and updates the cache.");
+        ConsoleOutput.WriteHelpLine("--dry-run performs the refresh checks without saving the updated availability cache.");
     }
 
     private static void PrintMapperHelp()
@@ -1358,6 +1381,7 @@ internal static class ReportCommand
         ConsoleOutput.WriteHelpLine("  srm report mapper [--refresh] [directory]");
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("--refresh fetches /api/beatmappers and updates the shared mapper cache.");
+        ConsoleOutput.WriteHelpLine("--dry-run prints the report without writing caches.");
         ConsoleOutput.WriteHelpLine("Without a selector, lists the current cached mapper snapshot for each user.");
         ConsoleOutput.WriteHelpLine("An empty cache or an uncached selector refreshes automatically. A cache older than 7 days");
         ConsoleOutput.WriteHelpLine("prints a warning with the --refresh command.");

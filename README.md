@@ -764,6 +764,24 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.13
+
+- `srm fix`, `srm policy`, `srm override`, and `srm report` accept `--dry-run` and report
+  what would change without writing files, databases, or caches. Mapper refresh, policy
+  edits, metadata overrides, timestamp repair, and availability refreshes all honour it.
+- `srm fix --dry-run` loads the existing library without initializing a new one and counts
+  map and content files that would receive a new timestamp, including SynthDB rows.
+- `srm override --detect --dry-run` reports the detected metadata overrides before any
+  review prompts or saves.
+- Warnings and errors written during a live progress block clear the status rows first, so
+  wrapped messages no longer leave duplicate status lines or blank rows.
+- Timestamp and SynthDB finalization summaries are emitted once, even when the caller
+  supplies its own progress block.
+- The coverage summary now derives its rates from covered and valid counts, so an empty
+  report is treated as complete instead of failing the floor. Its parsing and floor
+  behaviour are covered by `scripts/test_coverage_summary.py`, and the release workflows
+  run all release-tooling tests.
+
 ## Version 1.26.11
 
 - Nested progress blocks are supported. A completed inner block is written above its

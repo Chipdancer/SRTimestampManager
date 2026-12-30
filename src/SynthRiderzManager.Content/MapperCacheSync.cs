@@ -22,7 +22,8 @@ namespace SynthRiderzManager.Content
             ContentApiSource? source = null,
             int pageSize = DefaultPageSize,
             CancellationToken cancellationToken = default,
-            bool saveLocalDatabase = true)
+            bool saveLocalDatabase = true,
+            bool save = true)
         {
             source ??= new ContentApiSource();
             int recorded = 0;
@@ -74,9 +75,10 @@ namespace SynthRiderzManager.Content
                 }
 
                 progress.Status($"Mapper cache refreshed: {recorded} records.");
-                bool saved = saveLocalDatabase
-                    ? await database.Save()
-                    : await database.SaveApiCache();
+                bool saved = !save ||
+                    (saveLocalDatabase
+                        ? await database.Save()
+                        : await database.SaveApiCache());
                 if (!saved)
                 {
                     progress.Error("Failed to save the mapper cache.");

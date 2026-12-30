@@ -651,11 +651,8 @@ public class DownloadAllCommand
                 reportProgress: false,
                 status: timestampProgress.Status,
                 suppressSynthDbWrites: deferSynthDbTimestampWrites || !canWriteSynthDb,
-                progressStatus: message =>
-                {
-                    timestampSummary = message;
-                    timestampProgress.Detail(message);
-                });
+                progressStatus: message => timestampProgress.Detail(message),
+                progressSummary: message => timestampSummary = message);
             timestampProgress.Complete(
                 timestampSummary ?? "Timestamp update complete",
                 includeElapsed: timestampSummary == null);
@@ -685,11 +682,8 @@ public class DownloadAllCommand
                     suppressDatabaseSave: true,
                     reportProgress: false,
                     status: hasSynthDbInsertWork ? insertProgress.Status : null,
-                    progressStatus: message =>
-                    {
-                        insertSummary = message;
-                        insertProgress.Detail(message);
-                    });
+                    progressStatus: message => insertProgress.Detail(message),
+                    progressSummary: message => insertSummary = message);
             if (hasSynthDbInsertWork)
             {
                 insertProgress.Complete(

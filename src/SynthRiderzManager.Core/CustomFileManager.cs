@@ -1065,9 +1065,10 @@ namespace SynthRiderzManager.Core
         }
 
         /// <summary>
-        /// Applies the resolved timestamp to every local map file.
+        /// Applies the resolved timestamp to every local map file. Returns the number of
+        /// files that were updated, or would be updated during a dry run.
         /// </summary>
-        public async Task ApplyResolvedTimestamps(CancellationToken cancellationToken = default)
+        public async Task<int> ApplyResolvedTimestamps(CancellationToken cancellationToken = default)
         {
             int numProcessed = 0;
             int numUpdated = 0;
@@ -1144,7 +1145,7 @@ namespace SynthRiderzManager.Core
                     if (cancellationToken.IsCancellationRequested)
                     {
                         logger.DebugLog("Timestamp update cancelled.");
-                        return;
+                        return numUpdated;
                     }
 
                     numProcessed++;
@@ -1187,6 +1188,20 @@ namespace SynthRiderzManager.Core
                         continue;
                     }
 
+                    if (DryRun)
+                    {
+                        if (FileUtils.TryGetDateModifiedUtc(
+                                mapPath,
+                                logger,
+                                out DateTime currentTimestamp) &&
+                            currentTimestamp != selectedTimestamp.Value)
+                        {
+                            numUpdated++;
+                        }
+                        ReportProgress();
+                        continue;
+                    }
+
                     if (FileUtils.TrySetDateModifiedUtcIfDifferent(
                             mapPath,
                             selectedTimestamp.Value,
@@ -1212,13 +1227,18 @@ namespace SynthRiderzManager.Core
                 }
 
                 ReportProgress(force: true);
-                progress.Complete(
-                    $"Timestamp update complete: {total} local map files checked ({numUpdated} updated).");
+                progress.Complete(DryRun
+                    ? $"Dry run: {total} local map files checked " +
+                      $"({numUpdated} would be updated)."
+                    : $"Timestamp update complete: {total} local map files checked " +
+                      $"({numUpdated} updated).");
             }
             finally
             {
                 progress.Close();
             }
+
+            return numUpdated;
         }
 
         /// <summary>
@@ -1234,7 +1254,8 @@ namespace SynthRiderzManager.Core
             bool reportProgress = true,
             Action<string>? status = null,
             bool suppressSynthDbWrites = false,
-            Action<string>? progressStatus = null)
+            Action<string>? progressStatus = null,
+            Action<string>? progressSummary = null)
         {
             if (DryRun)
             {
@@ -1801,6 +1822,10 @@ namespace SynthRiderzManager.Core
             {
                 progress.Complete(timestampSummary);
             }
+            else if (progressSummary != null)
+            {
+                progressSummary(timestampSummary);
+            }
             else if (progressStatus != null)
             {
                 progressStatus(timestampSummary);
@@ -1831,7 +1856,7 @@ namespace SynthRiderzManager.Core
             foreach (ContentFileRecord file in contentFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (DryRun || !File.Exists(file.FilePath))
+                if (!File.Exists(file.FilePath))
                 {
                     continue;
                 }
@@ -1856,6 +1881,20 @@ namespace SynthRiderzManager.Core
                         metadata?.SiteHash,
                         file.FilePath,
                         state);
+                }
+
+                if (DryRun)
+                {
+                    if (selected.HasValue &&
+                        FileUtils.TryGetDateModifiedUtc(
+                            file.FilePath,
+                            logger,
+                            out DateTime currentTimestamp) &&
+                        currentTimestamp != selected.Value)
+                    {
+                        updated++;
+                    }
+                    continue;
                 }
 
                 if (selected.HasValue &&
@@ -2666,7 +2705,8 @@ namespace SynthRiderzManager.Core
             bool suppressDatabaseSave = false,
             bool reportProgress = true,
             Action<string>? status = null,
-            Action<string>? progressStatus = null)
+            Action<string>? progressStatus = null,
+            Action<string>? progressSummary = null)
         {
             if (DryRun)
             {
@@ -2780,6 +2820,10 @@ namespace SynthRiderzManager.Core
                     logger,
                     liveProgress: !Console.IsOutputRedirected);
                 progress.Complete(insertSummary);
+            }
+            else if (progressSummary != null)
+            {
+                progressSummary(insertSummary);
             }
             else if (progressStatus != null)
             {
@@ -2914,6 +2958,7 @@ namespace SynthRiderzManager.Core
         {
             if (DryRun)
             {
+                logger.DebugLog("Dry run: skipping SynthDB song-marker updates");
                 return;
             }
 

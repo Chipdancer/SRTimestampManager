@@ -56,6 +56,9 @@ jobs:
       - name: Check analyzer fixes
         run: dotnet format analyzers SynthRiderzManager.sln --verify-no-changes --no-restore
 
+      - name: Test release tooling
+        run: python3 -m unittest discover -s scripts -p "test_*.py"
+
       - name: Test
         run: dotnet test SynthRiderzManager.sln -c Release --no-restore
 

@@ -22,6 +22,7 @@ internal static class OverrideCommand
         string? author = null;
         string? detectDirectory = null;
         bool clear = false;
+        bool dryRun = false;
         bool detect = args.Any(arg => arg.Equals("--detect", StringComparison.OrdinalIgnoreCase));
         bool acceptAll = false;
         var errors = new CliArgumentErrors();
@@ -64,6 +65,9 @@ internal static class OverrideCommand
                     clear = true;
                     break;
                 case "--detect":
+                    break;
+                case "--dry-run":
+                    dryRun = true;
                     break;
                 case "--yes":
                     acceptAll = true;
@@ -164,7 +168,7 @@ internal static class OverrideCommand
 
         if (detect)
         {
-            return await RunDetectAsync(detectDirectory, acceptAll);
+            return await RunDetectAsync(detectDirectory, acceptAll, dryRun);
         }
 
         var logger = new ConsoleLogHandler();
@@ -173,6 +177,17 @@ internal static class OverrideCommand
 
         if (clear)
         {
+            bool exists = database.GetContentOverride(type, id) != null;
+            if (dryRun)
+            {
+                ConsoleOutput.WriteLogLine(exists
+                    ? $"Dry run: would clear override for " +
+                      $"{DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
+                    : $"No override exists for " +
+                      $"{DownloadPolicy.FormatContentKeyForDisplay(type, id)}.");
+                return 0;
+            }
+
             bool removed = database.ClearContentOverride(type, id);
             if (removed)
             {
@@ -181,6 +196,20 @@ internal static class OverrideCommand
             ConsoleOutput.WriteLogLine(removed
                 ? $"Cleared override for {DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
                 : $"No override exists for {DownloadPolicy.FormatContentKeyForDisplay(type, id)}.");
+            return 0;
+        }
+
+        if (dryRun)
+        {
+            ConsoleOutput.WriteLogLine(
+                $"Dry run: would save override for " +
+                $"{DownloadPolicy.FormatContentKeyForDisplay(type, id)}" +
+                (title == null ? "" : $" title '{title.Trim()}'") +
+                (artist == null ? "" : $" artist '{artist.Trim()}'") +
+                (mapper == null ? "" : $" mapper '{mapper.Trim()}'") +
+                (name == null ? "" : $" name '{name.Trim()}'") +
+                (author == null ? "" : $" author '{author.Trim()}'") +
+                ".");
             return 0;
         }
 
@@ -206,7 +235,10 @@ internal static class OverrideCommand
         return 0;
     }
 
-    private static async Task<int> RunDetectAsync(string? directory, bool acceptAll)
+    private static async Task<int> RunDetectAsync(
+        string? directory,
+        bool acceptAll,
+        bool dryRun)
     {
         if (!string.IsNullOrWhiteSpace(directory))
         {
@@ -237,6 +269,13 @@ internal static class OverrideCommand
         if (reviews.Count == 0)
         {
             ConsoleOutput.WriteLogLine("SynthDB metadata matches the cached API metadata.");
+            return 0;
+        }
+
+        if (dryRun)
+        {
+            ConsoleOutput.WriteLogLine(
+                $"Dry run: {reviews.Count} metadata override(s) would be saved.");
             return 0;
         }
 
@@ -312,8 +351,10 @@ internal static class OverrideCommand
         ConsoleOutput.WriteHelpLine("                              [--mapper <text>] [--name <text>] [--author <text>]");
         ConsoleOutput.WriteHelpLine("  srm override <type>:<id> --clear");
         ConsoleOutput.WriteHelpLine("  srm override --detect [content-directory] [--yes]");
+        ConsoleOutput.WriteHelpLine("  srm override <type>:<id> [options] --dry-run");
         ConsoleOutput.WriteHelpLine("  srm override --help | -h");
         Console.WriteLine();
+        ConsoleOutput.WriteHelpLine("--dry-run reports the override that would be saved or cleared without writing.");
         ConsoleOutput.WriteHelpLine("--detect compares SynthDB TracksCache and StagesCache metadata with the API");
         ConsoleOutput.WriteHelpLine("cache and asks, per file, whether to keep the SynthDB values as overrides.");
         ConsoleOutput.WriteHelpLine("--yes accepts every detected file without prompting.");

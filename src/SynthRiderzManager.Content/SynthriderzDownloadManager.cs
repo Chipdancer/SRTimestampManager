@@ -2009,7 +2009,9 @@ namespace SynthRiderzManager.Content
                 removed += await RemoveIdenticalMapCopiesInDirectory(directory);
             }
 
-            if (removed > 0 && !await customFileManager.db.Save(true))
+            if (!customFileManager.DryRun &&
+                removed > 0 &&
+                !await customFileManager.db.Save(true))
             {
                 logger.ErrorLog("Failed to save local database after removing identical map copies");
             }

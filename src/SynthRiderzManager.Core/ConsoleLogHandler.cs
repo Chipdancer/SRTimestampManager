@@ -168,7 +168,7 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_progressStartRow >= 0)
+                if (_progressBlocks.Count > 0)
                 {
                     RecordProgressLog(text, ConsoleOutput.GetLogColor(text));
                 }
@@ -194,7 +194,7 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_progressStartRow >= 0)
+                if (_progressBlocks.Count > 0)
                 {
                     RecordProgressLog(text, ConsoleOutput.GetLogColor(text));
                 }
@@ -251,7 +251,7 @@ namespace SynthRiderzManager.Core
             lock (ConsoleLock)
             {
                 ConsoleColor color = alternator.Next(baseColor);
-                if (_progressStartRow >= 0)
+                if (_progressBlocks.Count > 0)
                 {
                     RecordProgressLog(text, color);
                 }
@@ -286,7 +286,7 @@ namespace SynthRiderzManager.Core
             lock (ConsoleLock)
             {
                 ConsoleColor color = alternator.Next(baseColor);
-                if (_progressStartRow >= 0)
+                if (_progressBlocks.Count > 0)
                 {
                     RecordProgressLog(text, color);
                 }
@@ -314,9 +314,12 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_progressStartRow >= 0)
+                if (_progressBlocks.Count > 0)
                 {
-                    RecordProgressLog(text, _errorRowColors.Next(ConsoleOutput.ErrorColor));
+                    RecordProgressLog(
+                        text,
+                        _errorRowColors.Next(ConsoleOutput.ErrorColor),
+                        clearStatus: true);
                 }
                 else
                 {
@@ -342,11 +345,12 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_progressStartRow >= 0)
+                if (_progressBlocks.Count > 0)
                 {
                     RecordProgressLog(
                         warningMessage,
-                        _warningRowColors.Next(ConsoleOutput.WarningColor));
+                        _warningRowColors.Next(ConsoleOutput.WarningColor),
+                        clearStatus: true);
                 }
                 else
                 {
@@ -633,8 +637,7 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_console.IsOutputRedirected || _progressStartRow < 0 ||
-                    _progressBlocks.Count == 0)
+                if (_console.IsOutputRedirected || _progressBlocks.Count == 0)
                 {
                     FileLogWriter.WriteLine(text);
                     using (FileLogWriter.Suppress())
@@ -651,15 +654,46 @@ namespace SynthRiderzManager.Core
 
 #if !UNITY_2021_3_OR_NEWER
         // Caller holds ConsoleLock so the rows and the cursor move as one operation.
-        private void RecordProgressLog(string message, ConsoleColor color)
+        private void RecordProgressLog(string message, ConsoleColor color, bool clearStatus = false)
         {
             FileLogWriter.WriteLine(message);
             using (FileLogWriter.Suppress())
             {
+                int lineWidth = GetProgressLineWidth();
+                if (_progressStartRow < 0 || _progressBlocks.Count == 0)
+                {
+                    foreach (string line in WrapProgressMessage(message, lineWidth))
+                    {
+                        _console.Write(line, color);
+                        _console.WriteLine();
+                    }
+                    return;
+                }
+
+                if (clearStatus)
+                {
+                    // Drop the live status instead of flushing it above a warning or
+                    // error. The next ProgressLog redraws the status below the event;
+                    // this avoids duplicate status rows and stale blank rows when the
+                    // warning wraps across several console lines.
+                    ClearProgressRows(
+                        _progressStartRow,
+                        _progressStartRow + _progressHeight,
+                        lineWidth);
+                    SetCursorPositionSafe(_progressStartRow);
+                    _progressStartRow = -1;
+                    _progressHeight = 0;
+                    foreach (string line in WrapProgressMessage(message, lineWidth))
+                    {
+                        _console.Write(line, color);
+                        _console.WriteLine();
+                    }
+                    return;
+                }
+
                 int start = _progressStartRow;
                 int oldHeight = _progressHeight;
                 SetCursorPositionSafe(start);
-                int lineWidth = GetProgressLineWidth();
                 int flushed = 0;
                 foreach (string line in WrapProgressMessage(message, lineWidth))
                 {

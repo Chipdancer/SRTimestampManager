@@ -2048,7 +2048,7 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.12 is the current release. Warnings always carry `[WARN]` and errors always
+Version 1.26.13 is the current release. Warnings always carry `[WARN]` and errors always
 carry `[ERROR]` on the error stream, including inside progress blocks; warning rows alternate
 yellow/dark yellow and error rows alternate red/dark red. Nested progress blocks flush
 completed inner work above the parent and support arbitrary depth and detail-line counts.

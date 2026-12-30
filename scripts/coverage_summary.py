@@ -21,12 +21,12 @@ def main() -> int:
     args = parser.parse_args()
 
     root = ET.parse(args.report).getroot()
-    line_rate = float(root.attrib.get("line-rate", 0.0)) * 100.0
-    branch_rate = float(root.attrib.get("branch-rate", 0.0)) * 100.0
     lines_covered = int(root.attrib.get("lines-covered", 0))
     lines_valid = int(root.attrib.get("lines-valid", 0))
     branches_covered = int(root.attrib.get("branches-covered", 0))
     branches_valid = int(root.attrib.get("branches-valid", 0))
+    line_rate = percent(lines_covered, lines_valid)
+    branch_rate = percent(branches_covered, branches_valid)
 
     print(f"Overall: {line_rate:.1f}% lines ({lines_covered}/{lines_valid}), "
           f"{branch_rate:.1f}% branches ({branches_covered}/{branches_valid})")

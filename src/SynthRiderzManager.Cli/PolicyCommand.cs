@@ -16,6 +16,12 @@ internal static class PolicyCommand
             return 0;
         }
 
+        bool dryRun = args.Any(IsDryRunOption);
+        if (dryRun)
+        {
+            args = args.Where(arg => !IsDryRunOption(arg)).ToArray();
+        }
+
         string? libraryDirectory = null;
         if (args.Length > 0 &&
             !args[^1].StartsWith("-", StringComparison.Ordinal) &&
@@ -50,9 +56,9 @@ internal static class PolicyCommand
         return subcommand switch
         {
             "show" => Show(store, args.Skip(1).ToArray()),
-            "block" => await ChangeBlockAsync(args, store, block: true),
-            "unblock" => await ChangeBlockAsync(args, store, block: false),
-            "set" => await SetThresholdsAsync(args, store),
+            "block" => await ChangeBlockAsync(args, store, block: true, dryRun),
+            "unblock" => await ChangeBlockAsync(args, store, block: false, dryRun),
+            "set" => await SetThresholdsAsync(args, store, dryRun),
             _ => Invalid($"Unknown policy command: {args[0]}"),
         };
     }
@@ -241,7 +247,8 @@ internal static class PolicyCommand
     private static async Task<int> ChangeBlockAsync(
         string[] args,
         DownloadPolicyStore store,
-        bool block)
+        bool block,
+        bool dryRun)
     {
         if (args.Length < 3)
         {
@@ -316,12 +323,14 @@ internal static class PolicyCommand
             changed = block
                 ? store.BlockUploader(userId, username, hasTypes ? types : null, reason)
                 : store.UnblockUploader(userId, username, hasTypes ? types : null);
-            if (changed && !await SaveAsync(store))
+            if (changed && !dryRun && !await SaveAsync(store))
             {
                 return 1;
             }
             ConsoleOutput.WriteLogLine(changed
-                ? $"{(block ? "Blocked" : "Unblocked")} uploader {userId}."
+                ? dryRun
+                    ? $"Dry run: would {(block ? "block" : "unblock")} uploader {userId}."
+                    : $"{(block ? "Blocked" : "Unblocked")} uploader {userId}."
                 : "No policy change.");
             return 0;
         }
@@ -335,12 +344,16 @@ internal static class PolicyCommand
             changed = block
                 ? store.BlockContent(type, id, reason)
                 : store.UnblockContent(type, id);
-            if (changed && !await SaveAsync(store))
+            if (changed && !dryRun && !await SaveAsync(store))
             {
                 return 1;
             }
             ConsoleOutput.WriteLogLine(changed
-                ? $"{(block ? "Blocked" : "Unblocked")} {DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
+                ? dryRun
+                    ? $"Dry run: would {(block ? "block" : "unblock")} " +
+                      $"{DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
+                    : $"{(block ? "Blocked" : "Unblocked")} " +
+                      $"{DownloadPolicy.FormatContentKeyForDisplay(type, id)}."
                 : "No policy change.");
             return 0;
         }
@@ -350,7 +363,8 @@ internal static class PolicyCommand
 
     private static async Task<int> SetThresholdsAsync(
         string[] args,
-        DownloadPolicyStore store)
+        DownloadPolicyStore store,
+        bool dryRun)
     {
         bool changed = false;
         for (int i = 1; i < args.Length; i++)
@@ -466,11 +480,15 @@ internal static class PolicyCommand
             }
         }
 
-        if (changed && !await SaveAsync(store))
+        if (changed && !dryRun && !await SaveAsync(store))
         {
             return 1;
         }
-        ConsoleOutput.WriteLogLine(changed ? "Policy thresholds updated." : "No policy change.");
+        ConsoleOutput.WriteLogLine(changed
+            ? dryRun
+                ? "Dry run: policy thresholds would be updated."
+                : "Policy thresholds updated."
+            : "No policy change.");
         return 0;
     }
 
@@ -601,6 +619,9 @@ internal static class PolicyCommand
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
         arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsDryRunOption(string arg) =>
+        arg.Equals("--dry-run", StringComparison.OrdinalIgnoreCase);
+
     private static void PrintHelp()
     {
         ConsoleOutput.WriteHelpTitle("srm policy - inspect and edit the local download policy.");
@@ -618,7 +639,9 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("                [--skip-converts <true|false>] [--skip-automapper <true|false>]");
         ConsoleOutput.WriteHelpLine("                [--stage-platform <pc|quest|all|none>]");
         ConsoleOutput.WriteHelpLine("                [--stage-template <current|legacy|all|none>]");
+        ConsoleOutput.WriteHelpLine("    [--dry-run]");
         Console.WriteLine();
+        ConsoleOutput.WriteHelpLine("--dry-run reports the policy change without saving the policy file.");
         ConsoleOutput.WriteHelpLine("Pass a SynthRidersUC path to read or write that library's policy. The library");
         ConsoleOutput.WriteHelpLine("file overrides only the settings it contains; everything else comes from global.");
         ConsoleOutput.WriteHelpLine("Without a directory, policy commands read and write the global policy.");

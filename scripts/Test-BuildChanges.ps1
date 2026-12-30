@@ -35,7 +35,7 @@ try {
         $python = Get-Command 'python' -ErrorAction Stop
     }
     Invoke-Checked -Command $python.Source -Arguments @(
-        '-m', 'unittest', 'scripts/test_verify_release.py')
+        '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_*.py')
 
     if (-not $SkipPackage) {
         Invoke-Checked -Command 'pwsh' -Arguments @(
