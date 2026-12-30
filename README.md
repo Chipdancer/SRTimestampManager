@@ -766,6 +766,17 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.15
+
+- Verbose `[INFO]` rows use body gray with alternating light and dark shades instead of
+  blue. `Loaded API cache` and `Loaded local library database` keep their blue key labels
+  while the path and value stay body gray in normal, verbose, and debug output.
+- Verbose rows raised during content reconciliation are buffered behind the
+  `Reconciling ...` and `Scanned ...` status rows, so unmanaged-file lines no longer appear
+  before the phase heading.
+- Content downloads finish with `Processed N/M <type> items.` instead of leaving the last
+  `Processing ...` item as the final progress row.
+
 ## Version 1.26.14
 
 - Console progress is append-only on real terminals. Status and detail rows are written

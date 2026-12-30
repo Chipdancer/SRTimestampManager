@@ -1195,6 +1195,8 @@ raw `ConsoleColor` values:
 - Subsections: magenta (`WriteSubsection`, `WriteHelpSubsection`).
 - Body text: gray.
 - Status: info blue, success green, warning yellow, error red.
+- Verbose `[INFO]` rows: body gray, alternating with dark gray.
+- Key/value headings: info-blue key, body-gray value.
 - Help syntax: dark green options, dark cyan placeholders.
 - Progress: blue primary line, gray detail line.
 
