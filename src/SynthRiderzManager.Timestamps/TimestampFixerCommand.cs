@@ -30,10 +30,12 @@ namespace SynthRiderzManager.Timestamps
             bool archiveDrafts = false;
             bool purge = false;
             bool verbose = false;
+            var types = new List<ContentType>();
             var positional = new List<string>();
             var errors = new CliArgumentErrors();
-            foreach (string arg in args)
+            for (int i = 0; i < args.Length; i++)
             {
+                string arg = args[i];
                 if (arg.Equals("--fix-song-names", StringComparison.OrdinalIgnoreCase))
                 {
                     fixSongNames = true;
@@ -50,6 +52,27 @@ namespace SynthRiderzManager.Timestamps
                 {
                     verbose = true;
                 }
+                else if (arg.Equals("--type", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 >= args.Length)
+                    {
+                        errors.MissingValue("--type", "<types>");
+                        continue;
+                    }
+                    string value = args[++i];
+                    if (!TryParseContentTypes(value, types))
+                    {
+                        errors.InvalidValue(value, "--type", "<types>");
+                    }
+                }
+                else if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string value = arg["--type=".Length..];
+                    if (!TryParseContentTypes(value, types))
+                    {
+                        errors.InvalidValue(value, "--type", "<types>");
+                    }
+                }
                 else if (arg.StartsWith("-", StringComparison.Ordinal))
                 {
                     errors.UnknownOption(arg);
@@ -65,6 +88,26 @@ namespace SynthRiderzManager.Timestamps
                 foreach (string extra in positional.Skip(1))
                 {
                     errors.Unexpected(extra);
+                }
+            }
+
+            bool typesSpecified = types.Count > 0;
+            bool includeMaps = !typesSpecified || types.Contains(ContentType.Map);
+            if (typesSpecified && !includeMaps)
+            {
+                if (fixSongNames)
+                {
+                    errors.Incompatible(
+                        "--fix-song-names",
+                        "--type",
+                        "beatmap must be selected");
+                }
+                if (archiveDrafts)
+                {
+                    errors.Incompatible(
+                        "--archive-drafts",
+                        "--type",
+                        "beatmap must be selected");
                 }
             }
 
@@ -104,11 +147,22 @@ namespace SynthRiderzManager.Timestamps
             var customFileManager = new CustomFileManager(logger);
             using var cancellation = ConsoleCancellationScope.Create();
 
-            // Initialize
-            await customFileManager.Initialize(cancellation.Token);
-            await customFileManager.ApplyResolvedTimestamps(cancellation.Token);
+            var contentTypes = types
+                .Where(type => type != ContentType.Map)
+                .ToHashSet();
 
-            if (archiveDrafts)
+            // Initialize
+            if (includeMaps)
+            {
+                await customFileManager.Initialize(cancellation.Token);
+                await customFileManager.ApplyResolvedTimestamps(cancellation.Token);
+            }
+            else
+            {
+                await customFileManager.db.LoadExisting();
+            }
+
+            if (archiveDrafts && includeMaps)
             {
                 logger.DebugLog("Archiving draft maps that have a published version...");
                 var downloadManager = new SynthriderzDownloadManager(logger, customFileManager)
@@ -126,15 +180,28 @@ namespace SynthRiderzManager.Timestamps
             }
 
             // Update the actual SR database as well, for faster game import (and ensured accuracy)
-            logger.DebugLog("Updating SynthDB timestamps...");
-            await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
-            logger.DebugLog("SynthDB timestamp update complete.");
+            if (includeMaps)
+            {
+                logger.DebugLog("Updating SynthDB timestamps...");
+                await customFileManager.UpdateSynthDBTimestamps(cancellationToken: cancellation.Token);
+                logger.DebugLog("SynthDB timestamp update complete.");
+            }
 
             List<ContentFileRecord> contentFiles = customFileManager.db.GetAllContentFilesCopy()
-                .Where(file => ContentTypeCatalog.UsesSynthDbTimestamps(file.ContentType))
+                .Where(file => !typesSpecified || contentTypes.Contains(file.ContentType))
                 .ToList();
             if (contentFiles.Count > 0)
             {
+                int contentFilesUpdated =
+                    customFileManager.ApplyResolvedContentTimestamps(
+                        contentFiles,
+                        cancellation.Token);
+                if (contentFilesUpdated > 0)
+                {
+                    logger.DebugLog(
+                        $"Content timestamp update complete: " +
+                        $"{Pluralize.Count(contentFilesUpdated, "file")} updated.");
+                }
                 SynthDbUpdateResult contentResult =
                     customFileManager.UpdateSynthDbContentTimestamps(
                         contentFiles,
@@ -145,19 +212,22 @@ namespace SynthRiderzManager.Timestamps
                         : "Content timestamp update deferred.");
             }
 
-            var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates();
+            var pendingSynthDbUpdates = customFileManager.GetPendingSynthDbUpdates()
+                .Where(update => !typesSpecified || types.Contains(update.ContentType))
+                .ToList();
             if (pendingSynthDbUpdates.Count > 0)
             {
                 logger.DebugLog(
                     $"Applying {Pluralize.Count(pendingSynthDbUpdates.Count, "pending SynthDB update")}...");
                 await customFileManager.ApplyPendingSynthDbUpdates(
                     customFileManager.GetCachedApiMapMetadataFromCache(),
-                    cancellation.Token);
+                    cancellation.Token,
+                    contentTypes: typesSpecified ? types : null);
             }
 
             await customFileManager.db.Save(reportProgress: false);
 
-            if (fixSongNames)
+            if (fixSongNames && includeMaps)
             {
                 logger.DebugLog("Updating SynthDB song names...");
                 await customFileManager.FixSynthDBSongNames(
@@ -173,6 +243,30 @@ namespace SynthRiderzManager.Timestamps
             arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
             arg.Equals("-h", StringComparison.OrdinalIgnoreCase);
 
+        private static bool TryParseContentTypes(string value, List<ContentType> types)
+        {
+            string[] tokens = value.Split(
+                new[] { ',', ';' },
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (tokens.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (string token in tokens)
+            {
+                if (!DownloadPolicy.TryParseContentType(token, out ContentType contentType))
+                {
+                    return false;
+                }
+                if (!types.Contains(contentType))
+                {
+                    types.Add(contentType);
+                }
+            }
+            return true;
+        }
+
         private static void PrintHelp()
         {
             ConsoleOutput.WriteHelpTitle("srm fix - apply resolved timestamps to local custom songs.");
@@ -185,6 +279,9 @@ namespace SynthRiderzManager.Timestamps
             ConsoleOutput.WriteHelpLine("The tool updates .synth file timestamps and the Synth Riders database.");
             Console.WriteLine();
             ConsoleOutput.WriteHelpSection("Options");
+            ConsoleOutput.WriteHelpLine("  --type <types>");
+            ConsoleOutput.WriteHelpLine("      Limit the fix to one or more content types: beatmap, stage, avatar,");
+            ConsoleOutput.WriteHelpLine("      or playlist. Comma-separated values are accepted. Defaults to all.");
             ConsoleOutput.WriteHelpLine("  --fix-song-names");
             ConsoleOutput.WriteHelpLine("      Repair SynthDB song names from API cache data (or encrypted beatmap");
             ConsoleOutput.WriteHelpLine("      metadata when a password is supplied); report tracks not validated by the API.");

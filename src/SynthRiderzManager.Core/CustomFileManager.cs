@@ -1820,6 +1820,71 @@ namespace SynthRiderzManager.Core
         }
 
         /// <summary>
+        /// Applies resolved content timestamps to installed stage, avatar, and playlist
+        /// files. Downloads already do this; fix re-runs it after external file changes.
+        /// </summary>
+        public int ApplyResolvedContentTimestamps(
+            IEnumerable<ContentFileRecord> contentFiles,
+            CancellationToken cancellationToken = default)
+        {
+            int updated = 0;
+            foreach (ContentFileRecord file in contentFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (DryRun || !File.Exists(file.FilePath))
+                {
+                    continue;
+                }
+
+                TimestampState state = file.Timestamp ?? new TimestampState();
+                DateTime? selected = state.DesiredTimestampUtc;
+                if (!selected.HasValue)
+                {
+                    ContentMetadataSnapshot? metadata = db.GetContentMetadata(file.ContentKey);
+                    if (metadata != null)
+                    {
+                        state.SitePublishedAtUtc = metadata.PublishedAtUtc;
+                        state.SiteUpdatedAtUtc = metadata.UpdatedAtUtc;
+                        state.SiteCreatedAtUtc = metadata.CreatedAtUtc;
+                        state.SiteUploadedAtUtc = metadata.UploadedAtUtc;
+                        state.CdnLastModifiedUtc = metadata.CdnLastModifiedUtc;
+                    }
+                    selected = TimestampResolver.Resolve(
+                        db,
+                        file.ContentType,
+                        file.ContentId,
+                        metadata?.SiteHash,
+                        file.FilePath,
+                        state);
+                }
+
+                if (selected.HasValue &&
+                    FileUtils.TrySetDateModifiedUtcIfDifferent(
+                        file.FilePath,
+                        selected.Value,
+                        logger,
+                        out _))
+                {
+                    state.FilesystemTimestampUtc = selected;
+                    state.FilesystemTimestampSetAtUtc = DateTime.UtcNow;
+                    state.State = TimestampStates.Applied;
+                    updated++;
+                }
+                else
+                {
+                    state.State = selected.HasValue
+                        ? TimestampStates.Failed
+                        : TimestampStates.Tracked;
+                }
+
+                file.Timestamp = state;
+                file.LastSeenAtUtc = DateTime.UtcNow;
+                db.RecordContentFile(file);
+            }
+            return updated;
+        }
+
+        /// <summary>
         /// Writes content timestamps to the SynthDB table named by the content type.
         /// Types without an approved table stay tracked locally.
         /// </summary>
@@ -2739,9 +2804,16 @@ namespace SynthRiderzManager.Core
             bool suppressDatabaseSave = false,
             bool reportProgress = true,
             Action<string>? status = null,
-            Action<string>? progressStatus = null)
+            Action<string>? progressStatus = null,
+            IReadOnlyCollection<ContentType>? contentTypes = null)
         {
             List<PendingSynthDbUpdate> pending = db.GetPendingSynthDbUpdatesCopy();
+            if (contentTypes != null)
+            {
+                pending = pending
+                    .Where(update => contentTypes.Contains(update.ContentType))
+                    .ToList();
+            }
             if (pending.Count == 0)
             {
                 return 0;

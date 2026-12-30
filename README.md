@@ -1,6 +1,6 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Normal lines stay unprefixed in every mode; warnings always carry `[WARN]`, and errors always carry `[ERROR]` on the error stream; `--verbose` adds detailed rows tagged `[INFO]`, and `--debug` includes those rows and tags its appended progress updates `[DEBUG]`. Help is available with `--help`, `-h`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Normal lines stay unprefixed in every mode; warnings always carry `[WARN]`, and errors always carry `[ERROR]` on the error stream; `--verbose` adds detailed rows tagged `[INFO]`, and `--debug` includes those rows and appends every progress update as a new line. Help is available with `--help`, `-h`, or `srm help [command]`.
 
 ## Repository layout
 
@@ -26,7 +26,7 @@ srm cdn mirror <directory> [options]   # mirror the CDN archive tree
 srm cdn backfill [library] [--source <mirror>] [options]
                                        # add library assets missing from a mirror
 srm content recheck <type>:<id>        # clear a removed tombstone and check one item again
-srm fix [directory] [--fix-song-names] [--archive-drafts] [--verbose] # apply resolved timestamps
+srm fix [directory] [--type <types>] [--fix-song-names] [--archive-drafts] [--verbose] # apply resolved timestamps
 srm policy [command]                   # inspect or edit download policy
 srm report <type>:<id>                 # show cached history and local files
 srm report mapper [selector] [--refresh] [directory]  # show cached mapper history
@@ -687,12 +687,17 @@ srm cdn backfill "C:\...\SynthRidersUC" D:\SynthRiderzCDN --type stages
 ## Fix (`srm fix`)
 
 Applies resolved timestamps to `.synth` files in the Synth Riders content directory and
-updates the Synth Riders database. Both the filesystem timestamps and the database entries
-are updated.
+updates the Synth Riders database. Filesystem timestamps and cached SynthDB timestamp rows
+are updated for beatmaps and for the selected content types.
 
 ```text
-srm fix [directory] [--fix-song-names] [--archive-drafts] [--synth-password <value>|--synth-password-file <path>]
+srm fix [directory] [--type <types>] [--fix-song-names] [--archive-drafts] [--synth-password <value>|--synth-password-file <path>]
 ```
+
+`--type` limits the fix to one or more content types: `beatmap`, `stage`, `avatar`, or
+`playlist`. Comma-separated values are accepted, and the option can be repeated. With no
+`--type`, every supported type is processed. Map-only options such as
+`--fix-song-names` and `--archive-drafts` require `beatmap` to be included.
 
 `--fix-song-names` repairs SynthDB `song_name` values after a full rescan in Synth
 Riders resets them to `.synth` filenames. It updates the existing rows instead of
@@ -711,6 +716,7 @@ Example:
 
 ```powershell
 srm fix 'E:\SteamLibrary\steamapps\common\SynthRiders\SynthRidersUC'
+srm fix --type stage
 srm fix --fix-song-names --synth-password-file .\synth-password.txt
 srm fix --archive-drafts
 ```
@@ -740,6 +746,23 @@ srm fix --archive-drafts
   no longer reports those files as unmanaged.
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
+
+## Version 1.26.12
+
+- Stage, avatar, and playlist downloads report each downloaded item on its own permanent
+  row. The live status uses one line with the item position, and dry-run plans remain
+  available in verbose output.
+- Warnings and permanent events inserted into a live progress block clear the rows they
+  replace, so consecutive reconciliation warnings no longer leave blank gaps or duplicate
+  `Scanned 0 files` rows.
+- Download progress closes its block when the download phase ends, including when the
+  caller defers finalization. The final summary stays above the parent status instead of
+  remaining as a live row after the command completes.
+- `--debug` appends progress updates with `[INFO]` labels. Routine progress detail is no
+  longer mislabelled as `[DEBUG]`.
+- `srm fix` accepts `--type` to limit timestamp repair to `beatmap`, `stage`, `avatar`,
+  or `playlist` content. Selected content file timestamps and pending SynthDB updates are
+  filtered to those types, and map-only options require `beatmap`.
 
 ## Version 1.26.11
 

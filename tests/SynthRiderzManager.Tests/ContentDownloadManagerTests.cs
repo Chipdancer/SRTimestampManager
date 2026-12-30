@@ -251,9 +251,16 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.True(result.Success);
-            Assert.Contains(logger.ProgressMessages, message => message.Contains("Processing stage 41"));
-            Assert.Contains(logger.ProgressMessages, message => message.Contains("Processing stage 42"));
-            Assert.Contains(logger.ProgressMessages, message => message.Contains("2/2"));
+            Assert.Contains(logger.ProgressMessages, message => message.Contains("1/2: stage 41"));
+            Assert.Contains(logger.ProgressMessages, message => message.Contains("2/2: stage 42"));
+            Assert.Contains(
+                logger.ProgressMessages,
+                message => message.Contains("Downloaded stage 41") &&
+                    message.Contains("first (#41)"));
+            Assert.Contains(
+                logger.ProgressMessages,
+                message => message.Contains("Downloaded stage 42") &&
+                    message.Contains("second (#42)"));
         }
 
         [Fact]

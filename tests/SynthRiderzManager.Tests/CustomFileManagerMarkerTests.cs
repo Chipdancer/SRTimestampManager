@@ -977,6 +977,34 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void ApplyResolvedContentTimestamps_SetsStageFileMtime()
+        {
+            string stageDirectory = Path.Combine(_synthRoot, "CustomStages");
+            Directory.CreateDirectory(stageDirectory);
+            string stagePath = Path.Combine(stageDirectory, "Test.stage");
+            File.WriteAllText(stagePath, "stage payload");
+            DateTime original = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(stagePath, original);
+            DateTime expected = new(2023, 7, 6, 15, 20, 40, DateTimeKind.Utc);
+            var record = new ContentFileRecord
+            {
+                ContentKey = "stage:5",
+                ContentType = ContentType.Stage,
+                ContentId = 5,
+                FilePath = stagePath,
+                Timestamp = new TimestampState { DesiredTimestampUtc = expected },
+            };
+            var manager = new CustomFileManager(_logger);
+
+            int updated = manager.ApplyResolvedContentTimestamps(new[] { record });
+
+            Assert.Equal(1, updated);
+            Assert.Equal(expected, File.GetLastWriteTimeUtc(stagePath));
+            Assert.Equal(TimestampStates.Applied, record.Timestamp!.State);
+            Assert.Equal(expected, record.Timestamp.FilesystemTimestampUtc);
+        }
+
+        [Fact]
         public void UpdateSynthDbContentTimestamps_WritesStagesCacheDateCreated()
         {
             string stageDirectory = Path.Combine(_synthRoot, "CustomStages");

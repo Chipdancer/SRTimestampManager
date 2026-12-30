@@ -1333,6 +1333,7 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("srm fix", capture.Out);
             Assert.Contains("--fix-song-names", capture.Out);
             Assert.Contains("--archive-drafts", capture.Out);
+            Assert.Contains("--type <types>", capture.Out);
             Assert.Contains("--verbose", capture.Out);
 
             capture.Clear();
@@ -1341,7 +1342,23 @@ namespace SynthRiderzManager.Tests
             Assert.Contains("Invalid arguments.", capture.Error);
 
             capture.Clear();
+            Assert.Equal(2, await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { "--type", "unknown" }));
+            Assert.Contains("Invalid value 'unknown'", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(2, await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { _contentRoot, "--type", "stage", "--archive-drafts" }));
+            Assert.Contains("cannot be used together", capture.Error);
+
+            capture.Clear();
             await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(new[] { _contentRoot, "--verbose" });
+            Assert.DoesNotContain("Invalid arguments.", capture.Error);
+            Assert.DoesNotContain("Unhandled exception", capture.Error);
+
+            capture.Clear();
+            await SynthRiderzManager.Timestamps.TimestampFixerCommand.RunAsync(
+                new[] { _contentRoot, "--type", "stage" });
             Assert.DoesNotContain("Invalid arguments.", capture.Error);
             Assert.DoesNotContain("Unhandled exception", capture.Error);
         }

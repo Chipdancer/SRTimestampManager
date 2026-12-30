@@ -3140,10 +3140,7 @@ namespace SynthRiderzManager.Content
                     $"Failed {failedDownloads} | " +
                     $"{downloadTimer.Elapsed.TotalSeconds:0.0}s",
                     0);
-                if (finalizeProgress)
-                {
-                    CompleteProgressLog();
-                }
+                CompleteProgressLog();
                 if (!suppressDatabaseSave && !await customFileManager.db.Save())
                 {
                     logger.ErrorLog("Failed to save database after downloads.");
@@ -3151,10 +3148,7 @@ namespace SynthRiderzManager.Content
             }
             catch (System.Exception e)
             {
-                if (finalizeProgress)
-                {
-                    CompleteProgressLog();
-                }
+                CompleteProgressLog();
                 logger.ErrorLog($"Failed to download maps: {e.Message}");
                 return DownloadResult.failure;
             }

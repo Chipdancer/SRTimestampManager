@@ -245,7 +245,8 @@ namespace SynthRiderzManager.Tests
                 await downloadManager.DownloadSongsSinceTime(
                     DateTimeOffset.UtcNow.AddDays(-1),
                     null,
-                    CancellationToken.None);
+                    CancellationToken.None,
+                    finalizeProgress: false);
 
                 Assert.DoesNotContain(progress.ProgressRows, row => row.Line != 0);
                 Assert.True(progress.CompletedBlocks >= 1);

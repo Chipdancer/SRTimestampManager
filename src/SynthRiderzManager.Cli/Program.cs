@@ -211,6 +211,7 @@ internal static class Program
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("  Timestamps");
         ConsoleOutput.WriteHelpLine("    fix [directory] [options]          Apply saved timestamp corrections.");
+        ConsoleOutput.WriteHelpLine("                                       --type limits work to beatmap, stage, avatar, or playlist.");
         ConsoleOutput.WriteHelpLine("                                       --fix-song-names repairs SynthDB song names.");
         ConsoleOutput.WriteHelpLine("                                       --archive-drafts archives older drafts with a published version.");
         Console.WriteLine();

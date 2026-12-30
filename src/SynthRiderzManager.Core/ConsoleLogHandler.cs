@@ -230,8 +230,7 @@ namespace SynthRiderzManager.Core
                 return message;
             }
 
-            string level = DebugMode && line == 1 ? "DEBUG" : "INFO";
-            return $"[{level}] {message}";
+            return $"[INFO] {message}";
         }
 
         public void InfoRowLog(
@@ -658,6 +657,7 @@ namespace SynthRiderzManager.Core
             using (FileLogWriter.Suppress())
             {
                 int start = _progressStartRow;
+                int oldHeight = _progressHeight;
                 SetCursorPositionSafe(start);
                 int lineWidth = GetProgressLineWidth();
                 int flushed = 0;
@@ -669,8 +669,7 @@ namespace SynthRiderzManager.Core
                 }
 
                 _progressStartRow = start + flushed;
-                _progressHeight = 0;
-                RenderProgressRegion();
+                RenderProgressRegion(start, oldHeight);
             }
         }
 #endif
@@ -731,6 +730,7 @@ namespace SynthRiderzManager.Core
                     }
 
                     int start = _progressStartRow;
+                    int oldHeight = _progressHeight;
                     int lineWidth = GetProgressLineWidth();
                     int flushed = 0;
                     SetCursorPositionSafe(start);
@@ -749,14 +749,15 @@ namespace SynthRiderzManager.Core
                     _progressBlocks.RemoveAt(index);
                     if (_progressBlocks.Count == 0)
                     {
+                        ClearProgressRows(start + flushed, start + oldHeight, lineWidth);
                         _progressStartRow = -1;
                         _progressHeight = 0;
+                        SetCursorPositionSafe(start + flushed);
                         return;
                     }
 
                     _progressStartRow = start + flushed;
-                    _progressHeight = 0;
-                    RenderProgressRegion();
+                    RenderProgressRegion(start, oldHeight);
                 }
         }
 
@@ -770,7 +771,10 @@ namespace SynthRiderzManager.Core
             return _progressBlocks[^1];
         }
 
-        private void RenderProgressRegion()
+        private void RenderProgressRegion() =>
+            RenderProgressRegion(_progressStartRow, _progressHeight);
+
+        private void RenderProgressRegion(int oldStart, int oldHeight)
         {
             if (_console.IsOutputRedirected)
             {
@@ -779,32 +783,44 @@ namespace SynthRiderzManager.Core
 
             if (_progressBlocks.Count == 0)
             {
+                if (oldStart >= 0)
+                {
+                    ClearProgressRows(
+                        oldStart,
+                        oldStart + oldHeight,
+                        GetProgressLineWidth());
+                }
+
                 _progressStartRow = -1;
                 _progressHeight = 0;
                 return;
             }
 
             int totalHeight = GetProgressHeight();
-            int oldHeight = _progressHeight;
             if (_progressStartRow < 0)
             {
                 for (int i = 0; i < totalHeight; i++)
                 {
                     _console.WriteLine();
                 }
+
                 _progressStartRow = Math.Max(0, _console.CursorTop - totalHeight);
-                oldHeight = totalHeight;
+                oldStart = _progressStartRow;
+                oldHeight = 0;
             }
-            else if (totalHeight > oldHeight)
+
+            int lineWidth = GetProgressLineWidth();
+            int oldBottom = oldStart + oldHeight;
+            int newBottom = _progressStartRow + totalHeight;
+            if (newBottom > oldBottom)
             {
-                SetCursorPositionSafe(_progressStartRow + oldHeight);
-                for (int i = oldHeight; i < totalHeight; i++)
+                SetCursorPositionSafe(oldBottom);
+                for (int extendRow = oldBottom; extendRow < newBottom; extendRow++)
                 {
                     _console.WriteLine();
                 }
             }
 
-            int lineWidth = GetProgressLineWidth();
             int row = _progressStartRow;
             foreach (ProgressBlock block in _progressBlocks)
             {
@@ -817,14 +833,28 @@ namespace SynthRiderzManager.Core
                 row += height;
             }
 
-            for (int i = totalHeight; i < oldHeight; i++)
+            if (oldBottom > newBottom)
             {
-                SetCursorPositionSafe(_progressStartRow + i);
-                _console.Write(new string(' ', lineWidth), ConsoleOutput.ProgressDetailColor);
+                ClearProgressRows(newBottom, oldBottom, lineWidth);
             }
 
             _progressHeight = totalHeight;
-            SetCursorPositionSafe(_progressStartRow + totalHeight);
+            SetCursorPositionSafe(newBottom);
+        }
+
+        private void ClearProgressRows(int firstRow, int lastRowExclusive, int lineWidth)
+        {
+            if (lastRowExclusive <= firstRow)
+            {
+                return;
+            }
+
+            string blank = new(' ', lineWidth);
+            for (int row = firstRow; row < lastRowExclusive; row++)
+            {
+                SetCursorPositionSafe(row);
+                _console.Write(blank, ConsoleOutput.ProgressDetailColor);
+            }
         }
 
         private void WriteProgressLine(ProgressBlock block, int line, int lineWidth)

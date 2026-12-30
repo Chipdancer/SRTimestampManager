@@ -149,9 +149,9 @@ namespace SynthRiderzManager.Content
             string typeLabel = type.ToString().ToLowerInvariant();
             if (progress.IsLive)
             {
-                progress.Status($"Processing {typeLabel} content...");
-                progress.Detail(
-                    $"0/{NumberFormatter.FormatCount(eligible.Count)} {typeLabel} items");
+                progress.Status(
+                    $"Processing {typeLabel} content... 0/" +
+                    $"{NumberFormatter.FormatCount(eligible.Count)} {typeLabel} items");
             }
             try
             {
@@ -161,11 +161,11 @@ namespace SynthRiderzManager.Content
                     processed++;
                     if (progress.IsLive)
                     {
-                        progress.Status($"Processing {typeLabel} {item.id}...");
-                        progress.Detail(
+                        progress.Status(
+                            $"Processing {typeLabel} " +
                             $"{NumberFormatter.FormatCount(processed)}/" +
                             $"{NumberFormatter.FormatCount(eligible.Count)}: " +
-                            $"{typeLabel} {item.id}");
+                            $"{typeLabel} {item.id}...");
                     }
                     _database?.RecordVoteObservation(item, type, DateTime.UtcNow);
                     if (_downloadPolicy != null)
@@ -272,6 +272,7 @@ namespace SynthRiderzManager.Content
                             timeoutSec,
                             installed,
                             contentRecords,
+                            progress,
                             cancellationToken);
                         switch (outcome)
                         {
@@ -597,6 +598,7 @@ namespace SynthRiderzManager.Content
             int timeoutSec,
             InstalledContentResolution installed,
             List<ContentFileRecord> contentRecords,
+            ProgressReporter progress,
             CancellationToken cancellationToken)
         {
             ContentItem item = target.Item;
@@ -662,7 +664,7 @@ namespace SynthRiderzManager.Content
                     return TargetDownloadOutcome.Failed;
                 }
 
-                _logger.DebugLog(
+                progress.Event(
                     $"Downloaded {DescribeTarget(target)} to {Path.GetFileName(finalPath)}.");
                 TimestampState timestampState = TimestampSelector.FromContentItem(item, DateTime.UtcNow);
                 DateTime? selectedTimestamp = TimestampResolver.Resolve(

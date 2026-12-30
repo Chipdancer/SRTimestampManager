@@ -101,7 +101,7 @@ Legend: ✅ covered, ➖ not applicable, ⚠️ partial or manual gate.
 | `srm download` argument parsing and help | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`; `--since`, `--scan-all`, `--ids`, `--reconcile`, `--move-old-versions`, scan-only flag validation, missing directory, named `--all`/`--since` conflict, `--override-policy` without `--reason`, and unknown/unexpected flag reporting |
 | `srm download --reconcile` flow | ✅ | ✅ | ➖ | ➖ | `CliFunctionalTests`, `ReleaseEngineeringTests`; empty-library reconcile, removed and unconfirmed categories, cached type-marker fallback, newer-draft retention, published-newer draft archiving, and a real local map through `ArchiveSummary.Print` |
 | `srm download` map flow | ✅ | ✅ | ✅ | ➖ | `NetworkMockTests`, `MapRepoFunctionalTests`; published-only default, `--include-drafts`, `--include-unpublished`, and `--all-versions` CDN reuse |
-| `srm-fix` (`SynthRiderzManager.Timestamps`) | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests`, `CustomFileManagerMarkerTests`; resolved timestamps, `--fix-song-names` SynthDB repair, stage timestamp retries, and content-type-aware pending replay |
+| `srm-fix` (`SynthRiderzManager.Timestamps`) | ✅ | ✅ | ➖ | ✅ | `CliFunctionalTests`, `CustomFileManagerTimestampTests`, `CustomFileManagerMarkerTests`; resolved timestamps, `--fix-song-names` SynthDB repair, `--type` filtering, stage timestamp retries, and content-type-aware pending replay |
 
 ### Scripts and release tooling
 

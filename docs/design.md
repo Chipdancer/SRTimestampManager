@@ -200,11 +200,12 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract. All CLI, content, download, database, archive, and retry clients use it; no direct progress or row-rendering APIs remain. |
 | D87 | Version banner and append-only debug output | Implemented | `Program`, `ConsoleLogHandler`, `ProgressLogTests`, `CliFunctionalTests`; every invocation prints `SynthRiderzManager <version>` first, and `--debug` enables verbose logs while appending progress updates instead of rewriting rows. |
 | D88 | Timestamped rolling file logs | Implemented | `FileLogWriter`, `FileUtils.GetLogFolder`, `PathDisplay`, `FileLogWriterTests`; one `srm-YYYY-MM-DD_HHmmss.log` per run under local application data, retaining at most the newest 10 logs and removing logs older than 30 days. |
-| D89 | Level tags identify non-default rows and severity | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; baseline output stays unprefixed, `--verbose` adds `[INFO]` rows, `--debug` adds `[DEBUG]` progress rows, warnings carry `[WARN]`, and errors carry `[ERROR]` on the error stream. Warning rows alternate yellow/dark yellow; error rows alternate red/dark red. |
+| D89 | Level tags identify non-default rows and severity | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; baseline output stays unprefixed, `--verbose` adds `[INFO]` rows, `--debug` appends progress rows without changing their level labels, warnings carry `[WARN]`, and errors carry `[ERROR]` on the error stream. Warning rows alternate yellow/dark yellow; error rows alternate red/dark red. |
 | D90 | Verbose progress parity | Implemented | `ConsoleLogHandler`, `DownloadAllCommand`, `TimestampFixerCommand`, `CustomFileManager`, `ProgressLogTests`; `--verbose` labels verbose-only progress and diagnostics while leaving baseline rows plain, and unchanged timestamp status rows are suppressed. |
-| D91 | Debug includes verbose rows | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; `--debug` keeps verbose `[INFO]` rows and labels appended progress updates `[DEBUG]`; empty progress slots are not prefixed. |
+| D91 | Debug includes verbose rows | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; `--debug` keeps verbose `[INFO]` rows and appends progress updates as `[INFO]` rows; routine progress detail is not treated as debug output, and empty progress slots are not prefixed. |
 | D92 | Finalization reports completed phases | Implemented | `ProgressReporter`, `DownloadAllCommand`, `ProgressLogTests`; timestamp, SynthDB insert, pending-update, and save work each own a verbose progress block that logs its start and completion with elapsed time, and post-download cleanup reports stage status in every mode. |
 | D93 | Retry attempts use a request progress block | Implemented | `HttpUtils`, `HttpUtilsTests`; the first transient failure opens a request progress block, each retry is a detail/status row, and success or exhausted failure closes the block with elapsed time and the attempt count. |
+| D94 | Content downloads use the beatmap progress model | Implemented | `ContentDownloadManager`, `ProgressReporter`, `ContentDownloadManagerTests`, `ProgressLogTests`; stage, avatar, and playlist downloads share the same live status, permanent per-item rows, and warning-safe block rendering as beatmaps. `srm fix --type` limits timestamp repair and pending SynthDB updates to the selected content types. |
 
 ## 1. Product and CLI
 
@@ -219,7 +220,7 @@ srm cdn install [directory] --source <mirror> [options]
 srm cdn mirror <directory> [options]
 srm cdn backfill [library] --source <mirror> [options]
 srm content recheck <type>:<id> [directory]
-srm fix [directory]
+srm fix [directory] [--type <types>]
 srm policy [command]
 srm report <type>:<id>
 srm report mapper [username|user-id] [--refresh] [directory]
@@ -2047,7 +2048,7 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.11 is the current release. Warnings always carry `[WARN]` and errors always
+Version 1.26.12 is the current release. Warnings always carry `[WARN]` and errors always
 carry `[ERROR]` on the error stream, including inside progress blocks; warning rows alternate
 yellow/dark yellow and error rows alternate red/dark red. Nested progress blocks flush
 completed inner work above the parent and support arbitrary depth and detail-line counts.
