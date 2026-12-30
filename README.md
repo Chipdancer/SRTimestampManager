@@ -1,6 +1,6 @@
 # SynthRiderzManager
 
-Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Normal lines stay unprefixed in every mode; `--verbose` adds detailed rows tagged `[INFO]`, and `--debug` includes those rows and tags its appended progress updates `[DEBUG]`. Help is available with `--help`, `-h`, or `srm help [command]`.
+Standalone utilities for downloading Synth Riders custom beatmaps and repairing song timestamps. Every run starts with `SynthRiderzManager <version>`. The command-line tools show concise, color-coded status output; use `--verbose` for detailed processing and progress information, or `--debug` to also append every progress update as a new line instead of overwriting the live display. Normal lines stay unprefixed in every mode; warnings always carry `[WARN]`, and errors always carry `[ERROR]` on the error stream; `--verbose` adds detailed rows tagged `[INFO]`, and `--debug` includes those rows and tags its appended progress updates `[DEBUG]`. Help is available with `--help`, `-h`, or `srm help [command]`.
 
 ## Repository layout
 
@@ -740,6 +740,19 @@ srm fix --archive-drafts
   no longer reports those files as unmanaged.
 - Verbose stage timestamp warnings name the stage ID, creator, and v1/v2 template. The
   final refresh reminder appears only when Synth Riders is running.
+
+## Version 1.26.11
+
+- Nested progress blocks are supported. A completed inner block is written above its
+  parent, and blocks can have any depth or number of detail lines. HTTP retries and
+  download finalization use their own progress blocks.
+- Warnings always carry `[WARN]`, including warnings written inside a progress block and
+  retry notices. Errors always carry `[ERROR]` and use the error stream. Prefixes are not
+  doubled when a caller already supplied them.
+- Warning rows alternate yellow and dark yellow; error rows alternate red and dark red.
+- Path display uses `%APPDATA%` and `%LOCALAPPDATA%` on Windows and follows remapped
+  locations instead of assuming the home-directory layout. Other platforms use
+  home-relative paths, or the resolved path when it is outside the home directory.
 
 ## Version 1.26.10
 

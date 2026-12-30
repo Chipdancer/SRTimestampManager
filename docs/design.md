@@ -200,7 +200,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D86 | One application-level progress model | Implemented | `ProgressReporter`, `ProgressLogTests`, `LoggingUnitTests`, download tests; status, detail, permanent events, phases, summaries, completion, and close share one live/redirected contract. All CLI, content, download, database, archive, and retry clients use it; no direct progress or row-rendering APIs remain. |
 | D87 | Version banner and append-only debug output | Implemented | `Program`, `ConsoleLogHandler`, `ProgressLogTests`, `CliFunctionalTests`; every invocation prints `SynthRiderzManager <version>` first, and `--debug` enables verbose logs while appending progress updates instead of rewriting rows. |
 | D88 | Timestamped rolling file logs | Implemented | `FileLogWriter`, `FileUtils.GetLogFolder`, `PathDisplay`, `FileLogWriterTests`; one `srm-YYYY-MM-DD_HHmmss.log` per run under local application data, retaining at most the newest 10 logs and removing logs older than 30 days. |
-| D89 | Level tags identify only non-default rows | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; baseline output stays unprefixed, `--verbose` adds `[INFO]` rows, and `--debug` adds `[DEBUG]` progress rows. Warnings, errors, and permanent rows never receive level tags. |
+| D89 | Level tags identify non-default rows and severity | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; baseline output stays unprefixed, `--verbose` adds `[INFO]` rows, `--debug` adds `[DEBUG]` progress rows, warnings carry `[WARN]`, and errors carry `[ERROR]` on the error stream. Warning rows alternate yellow/dark yellow; error rows alternate red/dark red. |
 | D90 | Verbose progress parity | Implemented | `ConsoleLogHandler`, `DownloadAllCommand`, `TimestampFixerCommand`, `CustomFileManager`, `ProgressLogTests`; `--verbose` labels verbose-only progress and diagnostics while leaving baseline rows plain, and unchanged timestamp status rows are suppressed. |
 | D91 | Debug includes verbose rows | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; `--debug` keeps verbose `[INFO]` rows and labels appended progress updates `[DEBUG]`; empty progress slots are not prefixed. |
 | D92 | Finalization reports completed phases | Implemented | `ProgressReporter`, `DownloadAllCommand`, `ProgressLogTests`; timestamp, SynthDB insert, pending-update, and save work each own a verbose progress block that logs its start and completion with elapsed time, and post-download cleanup reports stage status in every mode. |
@@ -2047,11 +2047,15 @@ Archives:
 
 ## 15. Current release state
 
-Version 1.26.10 is the current release. Baseline output stays unprefixed in every mode;
-`--verbose` tags only its added rows `[INFO]`, and `--debug` keeps those rows and tags
-appended progress updates `[DEBUG]`. It keeps the 1.26.9 no-empty-prefix fix, the 1.26.8
-verbose parity and duplicate-status suppression, the 1.26.6 locale-aware counts, zero-work
-timestamp suppression, and single-reporting phase behavior; the 1.26.5
+Version 1.26.11 is the current release. Warnings always carry `[WARN]` and errors always
+carry `[ERROR]` on the error stream, including inside progress blocks; warning rows alternate
+yellow/dark yellow and error rows alternate red/dark red. Nested progress blocks flush
+completed inner work above the parent and support arbitrary depth and detail-line counts.
+Windows path labels use `%APPDATA%` and `%LOCALAPPDATA%` so remapped locations are
+respected. It keeps the 1.26.10 baseline
+unprefixed output, the 1.26.9 no-empty-prefix fix, the 1.26.8 verbose parity and
+duplicate-status suppression, the 1.26.6 locale-aware counts, zero-work timestamp
+suppression, and single-reporting phase behavior; the 1.26.5
 `SynthRiderzManager <version>` startup banner, `--debug` append-only progress output, and
 timestamped rolling logs under the platform local application-data folder. The 1.26.1
 progress model remains: one
