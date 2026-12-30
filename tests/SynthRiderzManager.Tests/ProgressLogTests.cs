@@ -703,6 +703,31 @@ namespace SynthRiderzManager.Tests
                 console.Rows.Where(row => !string.IsNullOrEmpty(row)));
         }
 
+        [Fact]
+        public void AppendOnlyProgress_FlushesBufferedEventsAfterStatusRows()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console, cursorRendering: false) { Verbose = true };
+
+            logger.ProgressLog("Reconciling avatar files...", 0);
+            logger.ProgressLog("Scanned 0 files", 1);
+            logger.DebugLog("Unmanaged avatar file <Content Root>\\Avatars\\one.vrm");
+            logger.DebugLog("Unmanaged avatar file <Content Root>\\Avatars\\two.vrm");
+            logger.CompleteProgressLog();
+
+            Assert.Equal(
+                new[]
+                {
+                    "Reconciling avatar files...",
+                    "[INFO] Scanned 0 files",
+                    "[INFO] Unmanaged avatar file <Content Root>\\Avatars\\one.vrm",
+                    "[INFO] Unmanaged avatar file <Content Root>\\Avatars\\two.vrm",
+                },
+                console.Rows.Where(row => !string.IsNullOrEmpty(row)));
+            Assert.Equal(ConsoleOutput.BodyColor, console.RowColors[2]);
+            Assert.Equal(ConsoleColor.DarkGray, console.RowColors[3]);
+        }
+
         private sealed class FakeConsole : IConsoleProgressTarget
         {
             private readonly List<StringBuilder> _rows = new();

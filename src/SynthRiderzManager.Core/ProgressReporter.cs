@@ -30,6 +30,8 @@ namespace SynthRiderzManager.Core
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private string? _title;
         private string? _phase;
+        private string? _lastStatus;
+        private string? _lastDetail;
         private bool _completed;
         private bool _hasDetail;
 
@@ -63,6 +65,8 @@ namespace SynthRiderzManager.Core
         public void Start(string title)
         {
             _title = title;
+            _lastStatus = null;
+            _lastDetail = null;
             _timer.Restart();
             if (_verboseRows)
             {
@@ -84,6 +88,12 @@ namespace SynthRiderzManager.Core
         {
             if (_live)
             {
+                if (_appendOnly && string.Equals(_lastStatus, message, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                _lastStatus = message;
                 EnsureBlock();
                 _progress!.ProgressLog(message, 0);
             }
@@ -101,6 +111,13 @@ namespace SynthRiderzManager.Core
         {
             if (_live)
             {
+                if (_appendOnly && string.Equals(_lastDetail, message, StringComparison.Ordinal))
+                {
+                    _hasDetail = true;
+                    return;
+                }
+
+                _lastDetail = message;
                 EnsureBlock();
                 _hasDetail = true;
                 _progress!.ProgressLog(message, 1);
@@ -366,6 +383,8 @@ namespace SynthRiderzManager.Core
             _blockStarted = false;
             _phase = null;
             _title = null;
+            _lastStatus = null;
+            _lastDetail = null;
             _hasDetail = false;
             _timer.Restart();
         }

@@ -14,6 +14,7 @@ namespace SynthRiderzManager.Core
         public const ConsoleColor TitleColor = ConsoleColor.White;
         public const ConsoleColor AccentTitleColor = ConsoleColor.Yellow;
         public const ConsoleColor SectionColor = ConsoleColor.Cyan;
+        public const ConsoleColor HeadingColor = InfoColor;
         public const ConsoleColor SubsectionColor = ConsoleColor.Magenta;
         public const ConsoleColor BodyColor = ConsoleColor.Gray;
         public const ConsoleColor InfoColor = ConsoleColor.Blue;
@@ -105,7 +106,7 @@ namespace SynthRiderzManager.Core
 
             if (text.StartsWith("[INFO] ", StringComparison.OrdinalIgnoreCase))
             {
-                return InfoColor;
+                return BodyColor;
             }
 
             if (text.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase))
@@ -234,17 +235,35 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
+            foreach (ProgressSegment segment in GetLogLineSegments(message))
+            {
+                Write(segment.Text, segment.Color);
+            }
+            WriteLine(string.Empty, BodyColor);
+        }
+
+        /// <summary>
+        /// Splits a log line into the segments the palette assigns to it. Headings keep a
+        /// distinct colour for their label while the value stays body text; every other
+        /// line uses one severity colour. The console logger uses the same segments so
+        /// append-only output keeps the normal palette.
+        /// </summary>
+        public static IReadOnlyList<ProgressSegment> GetLogLineSegments(string? message)
+        {
+            string text = message ?? string.Empty;
             foreach (string prefix in HeadingPrefixes)
             {
-                if (message.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                if (text.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 {
-                    Write(prefix, GetLogColor(prefix));
-                    WriteLine(message.Substring(prefix.Length), BodyColor);
-                    return;
+                    return new[]
+                    {
+                        new ProgressSegment(prefix, HeadingColor),
+                        new ProgressSegment(text.Substring(prefix.Length), BodyColor),
+                    };
                 }
             }
 
-            WriteLine(message, GetLogColor(message));
+            return new[] { new ProgressSegment(text, GetLogColor(text)) };
         }
 
         private static readonly RowColorAlternator WarningColors = new();

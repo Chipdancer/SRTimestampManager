@@ -371,6 +371,7 @@ namespace SynthRiderzManager.Core
 
 #if !UNITY_2021_3_OR_NEWER
         private readonly RowColorAlternator _appendOnlyColors = new();
+        private readonly RowColorAlternator _infoRowColors = new();
         private readonly RowColorAlternator _warningRowColors = new();
         private readonly RowColorAlternator _errorRowColors = new();
 
@@ -383,8 +384,17 @@ namespace SynthRiderzManager.Core
             }
         }
 
-        private void WriteAppendOnly(string message, ConsoleColor color) =>
-            WriteAppendOnlyRaw(message, _appendOnlyColors.Next(color));
+        private void WriteAppendOnly(string message, ConsoleColor color)
+        {
+            IReadOnlyList<ProgressSegment> segments = ConsoleOutput.GetLogLineSegments(message);
+            if (segments.Count == 1)
+            {
+                WriteAppendOnlyRaw(message, _appendOnlyColors.Next(color));
+                return;
+            }
+
+            WriteAppendOnly(segments);
+        }
 
         private void WriteAppendOnlyRaw(string message, ConsoleColor color)
         {
@@ -393,6 +403,23 @@ namespace SynthRiderzManager.Core
                 _console.Write(message, color);
                 _console.WriteLine();
             }
+        }
+
+        private void WriteAppendOnlyLine(string message, ConsoleColor color)
+        {
+            IReadOnlyList<ProgressSegment> segments = ConsoleOutput.GetLogLineSegments(message);
+            if (segments.Count == 1)
+            {
+                _console.Write(message, color);
+                _console.WriteLine();
+                return;
+            }
+
+            foreach (ProgressSegment segment in segments)
+            {
+                _console.Write(segment.Text, segment.Color);
+            }
+            _console.WriteLine();
         }
 
         private void WriteAppendOnly(IReadOnlyList<ProgressSegment> segments)
@@ -413,6 +440,9 @@ namespace SynthRiderzManager.Core
         {
             public readonly List<string> Lines = new();
             public readonly List<IReadOnlyList<ProgressSegment>?> SegmentLines = new();
+            public readonly List<PendingRow> PendingRows = new();
+
+            public readonly record struct PendingRow(string Text, ConsoleColor Color);
 
             public int Height
             {
@@ -646,7 +676,7 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (!_cursorRendering || _console.IsOutputRedirected || _progressBlocks.Count == 0)
+                if (_console.IsOutputRedirected || _progressBlocks.Count == 0)
                 {
                     FileLogWriter.WriteLine(text);
                     using (FileLogWriter.Suppress())
@@ -668,6 +698,15 @@ namespace SynthRiderzManager.Core
             FileLogWriter.WriteLine(message);
             using (FileLogWriter.Suppress())
             {
+                if (!_cursorRendering &&
+                    !_console.IsOutputRedirected &&
+                    _progressBlocks.Count > 0)
+                {
+                    _progressBlocks[^1].PendingRows.Add(
+                        new ProgressBlock.PendingRow(message, color));
+                    return;
+                }
+
                 int lineWidth = GetProgressLineWidth();
                 if (_progressStartRow < 0 || _progressBlocks.Count == 0)
                 {
@@ -753,7 +792,7 @@ namespace SynthRiderzManager.Core
                         return;
                     }
 
-                    if (!_cursorRendering || _console.IsOutputRedirected)
+                    if (_console.IsOutputRedirected)
                     {
                         foreach (string line in block.Lines)
                         {
@@ -762,6 +801,35 @@ namespace SynthRiderzManager.Core
                                 _console.WriteLine(line);
                             }
                         }
+
+                        _progressBlocks.RemoveAt(index);
+                        return;
+                    }
+
+                    if (!_cursorRendering)
+                    {
+                        for (int i = 0; i < block.Lines.Count; i++)
+                        {
+                            string line = block.Lines[i];
+                            if (string.IsNullOrEmpty(line) && block.SegmentLines[i] == null)
+                            {
+                                continue;
+                            }
+
+                            if (block.SegmentLines[i] is { } segments)
+                            {
+                                WriteAppendOnly(segments);
+                                continue;
+                            }
+
+                            WriteAppendOnlyLine(line, GetProgressLineColor(line, i));
+                        }
+
+                        foreach (ProgressBlock.PendingRow row in block.PendingRows)
+                        {
+                            WriteAppendOnly(row.Text, row.Color);
+                        }
+
                         _progressBlocks.RemoveAt(index);
                         return;
                     }
@@ -1119,11 +1187,6 @@ namespace SynthRiderzManager.Core
 
         private static ConsoleColor GetProgressLineColor(string message, int line)
         {
-            if (line == 0)
-            {
-                return ConsoleOutput.GetLogColor(message);
-            }
-
             string text = message.TrimStart();
             if (text.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase))
             {
@@ -1133,6 +1196,11 @@ namespace SynthRiderzManager.Core
             if (text.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase))
             {
                 return ConsoleOutput.ErrorColor;
+            }
+
+            if (line == 0)
+            {
+                return ConsoleOutput.ProgressColor;
             }
 
             return text.StartsWith("Pub:", StringComparison.OrdinalIgnoreCase) ||

@@ -261,6 +261,9 @@ namespace SynthRiderzManager.Tests
                 logger.ProgressMessages,
                 message => message.Contains("Downloaded stage 42") &&
                     message.Contains("second (#42)"));
+            Assert.Contains(
+                logger.ProgressMessages,
+                message => message == "Processed 2/2 stage items.");
         }
 
         [Fact]

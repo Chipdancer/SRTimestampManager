@@ -291,7 +291,10 @@ namespace SynthRiderzManager.Content
             }
             finally
             {
-                progress.Close();
+                string completion =
+                    $"Processed {NumberFormatter.FormatCount(processed)}/" +
+                    $"{NumberFormatter.FormatCount(eligible.Count)} {typeLabel} items.";
+                progress.Complete(completion);
                 progress.Reset();
             }
 

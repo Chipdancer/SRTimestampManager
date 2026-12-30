@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using SynthRiderzManager.Core;
 using Xunit;
 
@@ -27,6 +28,30 @@ namespace SynthRiderzManager.Tests
         public void GetLogColor_MapsMessagesToSeverityColors(string message, ConsoleColor expected)
         {
             Assert.Equal(expected, ConsoleOutput.GetLogColor(message));
+        }
+
+        [Fact]
+        public void GetLogColor_InfoRowsUseBodyColor()
+        {
+            Assert.Equal(
+                ConsoleOutput.BodyColor,
+                ConsoleOutput.GetLogColor("[INFO] Unmanaged avatar file"));
+            Assert.Equal(
+                ConsoleOutput.BodyColor,
+                ConsoleOutput.GetLogColor("[INFO] Scanned 133 files"));
+        }
+
+        [Fact]
+        public void GetLogLineSegments_KeepsTheHeadingKeyColoredAndTheValueBodyColored()
+        {
+            IReadOnlyList<ProgressSegment> segments =
+                ConsoleOutput.GetLogLineSegments("Loaded API cache from \"%APPDATA%\" (0.4s)");
+
+            Assert.Equal(2, segments.Count);
+            Assert.Equal("Loaded API cache", segments[0].Text);
+            Assert.Equal(ConsoleOutput.HeadingColor, segments[0].Color);
+            Assert.StartsWith(" from ", segments[1].Text, StringComparison.Ordinal);
+            Assert.Equal(ConsoleOutput.BodyColor, segments[1].Color);
         }
 
         [Fact]
