@@ -57,7 +57,7 @@ namespace SynthRiderzManager.Content
                 _attempt = attempt;
                 _progress ??= new ProgressReporter(
                     _logger,
-                    liveProgress: !Console.IsOutputRedirected,
+                    liveProgress: true,
                     infoWhenNotLive: true);
                 if (attempt == 1)
                 {
@@ -65,7 +65,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 string message =
-                    $"Request to {_requestUri} {reason}; retrying ({attempt}/{MaxAttempts})...";
+                    $"[WARN] Request to {_requestUri} {reason}; retrying ({attempt}/{MaxAttempts})...";
                 if (_progress.IsLive)
                 {
                     _progress.Detail(message);
@@ -88,7 +88,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 _progress?.Complete(
-                    $"Request to {_requestUri} succeeded after retry ({_attempt}/{MaxAttempts})",
+                    $"[WARN] Request to {_requestUri} succeeded after retry ({_attempt}/{MaxAttempts})",
                     includeElapsed: true);
                 Reset();
             }
@@ -101,7 +101,7 @@ namespace SynthRiderzManager.Content
                 }
 
                 _progress?.Complete(
-                    $"Request to {_requestUri} failed after {_attempt} attempt(s): {reason}",
+                    $"[WARN] Request to {_requestUri} failed after {_attempt} attempt(s): {reason}",
                     includeElapsed: true);
                 Reset();
             }

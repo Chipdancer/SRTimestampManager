@@ -367,7 +367,7 @@ public class DownloadAllCommand
         }
         var progress = new ProgressReporter(
             logger,
-            liveProgress: false,
+            liveProgress: true,
             infoWhenNotLive: true);
         using var installLock = InstallLock.AcquireOrNull(logger);
         if (installLock == null)
@@ -695,7 +695,7 @@ public class DownloadAllCommand
                 insertProgress.Complete(
                     insertSummary ?? (synthDbResult.Success
                         ? "SynthDB tracks current"
-                        : "SynthDB track update failed"),
+                        : "[WARN] SynthDB track update failed"),
                     includeElapsed: true);
             }
             if (synthDbResult.Success)
@@ -726,7 +726,7 @@ public class DownloadAllCommand
                 needsTimestamp: true);
             if (queuedSynthDbUpdates > 0)
             {
-                logger.InfoLog("Queued SynthDB updates until Synth Riders closes.");
+                logger.WarningLog("Queued SynthDB updates until Synth Riders closes.");
             }
         }
 
@@ -812,7 +812,7 @@ public class DownloadAllCommand
                 saveProgress.Start("Saving local database...");
                 bool saved = await customFileManager.db.Save(reportProgress: false);
                 saveProgress.Complete(
-                    saved ? "Saved local database" : "Failed to save local database",
+                    saved ? "Saved local database" : "[WARN] Failed to save local database",
                     includeElapsed: true);
                 if (!saved)
                 {
@@ -826,7 +826,7 @@ public class DownloadAllCommand
             string queuedSummary = queuedSynthDbUpdates > 0
                 ? $"; {Pluralize.Count(queuedSynthDbUpdates, "SynthDB update")} queued"
                 : "";
-            logger.InfoLog((result.NewMapsFound == 0
+            progress.Complete((result.NewMapsFound == 0
                     ? "No new beatmaps found; nothing downloaded."
                     : $"Downloaded {NumberFormatter.FormatCount(result.NewMapsDownloaded)} of " +
                       $"{NumberFormatter.FormatCount(result.NewMapsFound)} new beatmaps{failedSummary}") +

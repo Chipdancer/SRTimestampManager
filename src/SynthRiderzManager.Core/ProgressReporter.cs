@@ -13,8 +13,9 @@ namespace SynthRiderzManager.Core
     public sealed class ProgressReporter : IDisposable
     {
         private readonly ILogHandler _logger;
-        private readonly IProgressLogHandler? _progress;
-        private readonly IProgressSegmentLogHandler? _segments;
+        private readonly INestedProgressLogHandler? _nested;
+        private IProgressLogHandler? _progress;
+        private IProgressSegmentLogHandler? _segments;
         private readonly IInfoRowLogHandler? _infoRows;
         private readonly bool _appendOnly;
         private readonly IRowLogHandler? _rows;
@@ -25,6 +26,7 @@ namespace SynthRiderzManager.Core
         // Keeps each start and completion as a permanent verbose row instead of
         // replacing a live phase row.
         private readonly bool _verboseRows;
+        private bool _blockStarted;
         private readonly Stopwatch _timer = Stopwatch.StartNew();
         private string? _title;
         private string? _phase;
@@ -39,6 +41,7 @@ namespace SynthRiderzManager.Core
         {
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _progress = logger as IProgressLogHandler;
+            _nested = logger as INestedProgressLogHandler;
             _appendOnly = _progress is IAppendOnlyProgressLogHandler
             {
                 AppendsProgressLines: true,
@@ -70,6 +73,7 @@ namespace SynthRiderzManager.Core
 
             if (_live)
             {
+                EnsureBlock();
                 _hasDetail = true;
                 _progress!.ProgressLog($"{title}...", 0);
                 _progress.ProgressLog("", 1);
@@ -80,6 +84,7 @@ namespace SynthRiderzManager.Core
         {
             if (_live)
             {
+                EnsureBlock();
                 _progress!.ProgressLog(message, 0);
             }
             else if (_infoWhenNotLive)
@@ -96,6 +101,7 @@ namespace SynthRiderzManager.Core
         {
             if (_live)
             {
+                EnsureBlock();
                 _hasDetail = true;
                 _progress!.ProgressLog(message, 1);
             }
@@ -119,17 +125,20 @@ namespace SynthRiderzManager.Core
 
         public void Warning(string message)
         {
+            string text = message.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase)
+                ? message
+                : $"[WARN] {message}";
             if (_live || _infoRows != null)
             {
-                Event(message, ConsoleOutput.WarningColor);
+                Event(text, ConsoleOutput.WarningColor);
             }
             else if (_logger is IWarningLogHandler warnings)
             {
-                warnings.WarningLog(message);
+                warnings.WarningLog(text);
             }
             else
             {
-                _logger.DebugLog(message);
+                _logger.DebugLog(text);
             }
         }
 
@@ -161,6 +170,7 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
+            EnsureBlock();
             if (string.Equals(_phase, message, StringComparison.Ordinal))
             {
                 return;
@@ -246,6 +256,7 @@ namespace SynthRiderzManager.Core
             string plain = string.Concat(segments.Select(segment => segment.Text));
             if (_live)
             {
+                EnsureBlock();
                 if (_segments != null)
                 {
                     _segments.ProgressLog(segments, line);
@@ -285,7 +296,7 @@ namespace SynthRiderzManager.Core
 
             if (_verboseRows)
             {
-                if (_live)
+                if (_live && _blockStarted)
                 {
                     _progress!.CompleteProgressLog();
                 }
@@ -295,6 +306,7 @@ namespace SynthRiderzManager.Core
 
             if (_live)
             {
+                EnsureBlock();
                 if (_phase != null)
                 {
                     if (!_appendOnly)
@@ -333,13 +345,22 @@ namespace SynthRiderzManager.Core
             _timer.Stop();
             if (_live)
             {
-                _progress!.CompleteProgressLog();
+                if (_blockStarted)
+                {
+                    _progress!.CompleteProgressLog();
+                }
+                _blockStarted = false;
             }
         }
 
         public void Reset()
         {
+            if (_live && _blockStarted)
+            {
+                _progress!.CompleteProgressLog();
+            }
             _completed = false;
+            _blockStarted = false;
             _phase = null;
             _title = null;
             _hasDetail = false;
@@ -348,12 +369,32 @@ namespace SynthRiderzManager.Core
 
         public void SuppressCompletion()
         {
+            if (_live && _blockStarted)
+            {
+                _progress!.CompleteProgressLog();
+            }
+            _blockStarted = false;
             _completed = true;
         }
 
         public void Dispose()
         {
             Complete();
+        }
+
+        private void EnsureBlock()
+        {
+            if (!_live || _blockStarted)
+            {
+                return;
+            }
+
+            _blockStarted = true;
+            if (_nested != null)
+            {
+                _progress = _nested.BeginProgressBlock();
+                _segments = _progress as IProgressSegmentLogHandler;
+            }
         }
 
         private void WriteInfo(string message)

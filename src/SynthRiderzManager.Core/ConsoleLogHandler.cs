@@ -45,6 +45,15 @@ namespace SynthRiderzManager.Core
     }
 
     /// <summary>
+    /// Creates an independent progress block so nested reporters can render below
+    /// their parent instead of sharing one set of rows.
+    /// </summary>
+    public interface INestedProgressLogHandler
+    {
+        public IProgressLogHandler BeginProgressBlock();
+    }
+
+    /// <summary>
     /// Reports whether progress is written as append-only rows. In that mode the
     /// phase row is already permanent, so a later phase change must not record it again.
     /// </summary>
@@ -104,7 +113,7 @@ namespace SynthRiderzManager.Core
 
     public class ConsoleLogHandler : ILogHandler, IWarningLogHandler, IInfoLogHandler,
         IInfoRowLogHandler, IProgressLogHandler, IProgressSegmentLogHandler, IRowLogHandler,
-        IAppendOnlyProgressLogHandler
+        IAppendOnlyProgressLogHandler, INestedProgressLogHandler
     {
         private static readonly object ConsoleLock = new();
 
@@ -198,13 +207,27 @@ namespace SynthRiderzManager.Core
         }
 
         private string FormatLevel(string level, string message) =>
-            Verbose ? $"[{level}] {message}" : message;
+            !Verbose ||
+            message.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("[INFO] ", StringComparison.OrdinalIgnoreCase) ||
+            message.StartsWith("[DEBUG] ", StringComparison.OrdinalIgnoreCase)
+                ? message
+                : $"[{level}] {message}";
 
         private string FormatProgressLevel(string message, int line)
         {
             if (!Verbose || string.IsNullOrEmpty(message))
             {
                 return message ?? string.Empty;
+            }
+
+            if (message.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase) ||
+                message.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase) ||
+                message.StartsWith("[INFO] ", StringComparison.OrdinalIgnoreCase) ||
+                message.StartsWith("[DEBUG] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return message;
             }
 
             string level = DebugMode && line == 1 ? "DEBUG" : "INFO";
@@ -304,7 +327,9 @@ namespace SynthRiderzManager.Core
 
         public void WarningLog(string message)
         {
-            string warningMessage = $"WARNING: {message}";
+            string warningMessage = message.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase)
+                ? message
+                : $"[WARN] {message}";
 #if UNITY_2021_3_OR_NEWER
             Debug.LogWarning(warningMessage);
 #else
@@ -327,9 +352,6 @@ namespace SynthRiderzManager.Core
             }
 #endif
         }
-
-        private readonly string[] _progressLines = new string[3];
-        private int _progressStartRow = -1;
 
 #if !UNITY_2021_3_OR_NEWER
         private readonly RowColorAlternator _appendOnlyColors = new();
@@ -368,14 +390,103 @@ namespace SynthRiderzManager.Core
         }
 #endif
 
+#if !UNITY_2021_3_OR_NEWER
+        private sealed class ProgressBlock
+        {
+            public readonly List<string> Lines = new();
+            public readonly List<IReadOnlyList<ProgressSegment>?> SegmentLines = new();
+
+            public int Height
+            {
+                get
+                {
+                    for (int i = Lines.Count - 1; i >= 0; i--)
+                    {
+                        if (!string.IsNullOrEmpty(Lines[i]) || SegmentLines[i] != null)
+                        {
+                            return i + 1;
+                        }
+                    }
+
+                    return 1;
+                }
+            }
+
+            public void SetLine(
+                int line,
+                string? text,
+                IReadOnlyList<ProgressSegment>? segments)
+            {
+                while (Lines.Count <= line)
+                {
+                    Lines.Add(string.Empty);
+                    SegmentLines.Add(null);
+                }
+
+                Lines[line] = text ?? string.Empty;
+                SegmentLines[line] = segments;
+            }
+        }
+
+        private sealed class ProgressScope : IProgressLogHandler, IProgressSegmentLogHandler
+        {
+            private readonly ConsoleLogHandler _owner;
+            private readonly ProgressBlock _block;
+            private bool _completed;
+
+            public ProgressScope(ConsoleLogHandler owner, ProgressBlock block)
+            {
+                _owner = owner;
+                _block = block;
+            }
+
+            public void ProgressLog(string message, int line) =>
+                _owner.ProgressLog(_block, message, line);
+
+            public void RecordProgressLog(string message) =>
+                _owner.RecordProgressLog(message);
+
+            public void CompleteProgressLog()
+            {
+                if (_completed)
+                {
+                    return;
+                }
+
+                _completed = true;
+                _owner.CompleteProgressBlock(_block);
+            }
+
+            public void ProgressLog(IReadOnlyList<ProgressSegment> segments, int line) =>
+                _owner.ProgressLog(_block, segments, line);
+        }
+
+        private readonly List<ProgressBlock> _progressBlocks = new();
+        private int _progressStartRow = -1;
+        private int _progressHeight;
+#endif
+
+        public IProgressLogHandler BeginProgressBlock()
+        {
+#if UNITY_2021_3_OR_NEWER
+            return this;
+#else
+            var block = new ProgressBlock();
+            lock (ConsoleLock)
+            {
+                _progressBlocks.Add(block);
+            }
+
+            return new ProgressScope(this, block);
+#endif
+        }
+
         public void ProgressLog(string message, int line)
         {
 #if UNITY_2021_3_OR_NEWER
             Debug.Log(message);
 #else
-            string text = line == 1
-                ? FormatProgressLevel(message, line)
-                : message;
+            string text = line == 1 ? FormatProgressLevel(message, line) : message;
             if (DebugMode)
             {
                 if (!string.IsNullOrEmpty(message))
@@ -385,39 +496,51 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
-            if (line < 0 || line >= _progressLines.Length)
+            if (line < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(line));
             }
 
-            if (!string.IsNullOrEmpty(message))
+            lock (ConsoleLock)
             {
-                FileLogWriter.WriteLine(text);
-            }
-
-            using (FileLogWriter.Suppress())
-            {
-                lock (ConsoleLock)
+                ProgressBlock block = EnsureImplicitBlock();
+                block.SetLine(line, text, null);
+                if (!_console.IsOutputRedirected)
                 {
-                    if (_console.IsOutputRedirected)
-                    {
-                        _progressLines[line] = text;
-                        return;
-                    }
-
-                    EnsureProgressBlockStarted();
-
-                    int lineWidth = GetProgressLineWidth();
-                    string displayMessage = FitProgressLine(text, lineWidth);
-                    ConsoleColor color = GetProgressLineColor(text, line);
-                    SetCursorPositionSafe(_progressStartRow + line);
-                    _console.Write(PadProgressLine(displayMessage, lineWidth), color);
-                    _progressLines[line] = displayMessage;
-                    SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
+                    RenderProgressRegion();
                 }
             }
 #endif
         }
+
+#if !UNITY_2021_3_OR_NEWER
+        private void ProgressLog(ProgressBlock block, string message, int line)
+        {
+            string text = line == 1 ? FormatProgressLevel(message, line) : message;
+            if (DebugMode)
+            {
+                if (!string.IsNullOrEmpty(message))
+                {
+                    WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
+                }
+                return;
+            }
+
+            if (line < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(line));
+            }
+
+            lock (ConsoleLock)
+            {
+                block.SetLine(line, text, null);
+                if (!_console.IsOutputRedirected)
+                {
+                    RenderProgressRegion();
+                }
+            }
+        }
+#endif
 
         public void ProgressLog(IReadOnlyList<ProgressSegment> segments, int line)
         {
@@ -438,52 +561,58 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
-            if (line < 0 || line >= _progressLines.Length)
+            if (line < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(line));
             }
 
-            if (!string.IsNullOrEmpty(plain))
+            lock (ConsoleLock)
             {
-                FileLogWriter.WriteLine(plain);
-            }
-
-            using (FileLogWriter.Suppress())
-            {
-                lock (ConsoleLock)
+                ProgressBlock block = EnsureImplicitBlock();
+                block.SetLine(line, plain, segments);
+                if (!_console.IsOutputRedirected)
                 {
-                    if (_console.IsOutputRedirected)
-                    {
-                        _progressLines[line] = plain;
-                        return;
-                    }
-
-                    EnsureProgressBlockStarted();
-                    int lineWidth = GetProgressLineWidth();
-                    SetCursorPositionSafe(_progressStartRow + line);
-                    int remaining = lineWidth;
-                    foreach (ProgressSegment segment in segments)
-                    {
-                        if (remaining <= 0)
-                        {
-                            break;
-                        }
-
-                        string text = TakeStart(segment.Text, remaining);
-                        _console.Write(text, segment.Color);
-                        remaining -= GetDisplayWidth(text);
-                    }
-                    if (remaining > 0)
-                    {
-                        _console.Write(new string(' ', remaining), ConsoleOutput.ProgressDetailColor);
-                    }
-
-                    _progressLines[line] = FitProgressLine(plain, lineWidth);
-                    SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
+                    RenderProgressRegion();
                 }
             }
 #endif
         }
+
+#if !UNITY_2021_3_OR_NEWER
+        private void ProgressLog(
+            ProgressBlock block,
+            IReadOnlyList<ProgressSegment> segments,
+            int line)
+        {
+            string plain = string.Concat(segments.Select(segment => segment.Text));
+            if (DebugMode)
+            {
+                if (!string.IsNullOrEmpty(plain))
+                {
+                    FileLogWriter.WriteLine(plain);
+                    using (FileLogWriter.Suppress())
+                    {
+                        WriteAppendOnly(segments);
+                    }
+                }
+                return;
+            }
+
+            if (line < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(line));
+            }
+
+            lock (ConsoleLock)
+            {
+                block.SetLine(line, plain, segments);
+                if (!_console.IsOutputRedirected)
+                {
+                    RenderProgressRegion();
+                }
+            }
+        }
+#endif
 
         public void RecordProgressLog(string message)
         {
@@ -499,7 +628,8 @@ namespace SynthRiderzManager.Core
 
             lock (ConsoleLock)
             {
-                if (_console.IsOutputRedirected || _progressStartRow < 0)
+                if (_console.IsOutputRedirected || _progressStartRow < 0 ||
+                    _progressBlocks.Count == 0)
                 {
                     FileLogWriter.WriteLine(text);
                     using (FileLogWriter.Suppress())
@@ -521,24 +651,20 @@ namespace SynthRiderzManager.Core
             FileLogWriter.WriteLine(message);
             using (FileLogWriter.Suppress())
             {
-                SetCursorPositionSafe(_progressStartRow);
+                int start = _progressStartRow;
+                SetCursorPositionSafe(start);
                 int lineWidth = GetProgressLineWidth();
+                int flushed = 0;
                 foreach (string line in WrapProgressMessage(message, lineWidth))
                 {
                     _console.Write(PadProgressLine(line, lineWidth), color);
                     _console.WriteLine();
+                    flushed++;
                 }
-                int progressHeight = GetProgressHeight();
-                for (int i = 0; i < progressHeight; i++)
-                {
-                    ConsoleColor progressColor = i == 0 && string.IsNullOrEmpty(_progressLines[0])
-                        ? ConsoleOutput.ProgressColor
-                        : GetProgressLineColor(_progressLines[i] ?? string.Empty, i);
-                    _console.Write(PadProgressLine(_progressLines[i] ?? string.Empty, lineWidth), progressColor);
-                    _console.WriteLine();
-                }
-                _progressStartRow = Math.Max(0, _console.CursorTop - progressHeight);
-                SetCursorPositionSafe(_progressStartRow + progressHeight);
+
+                _progressStartRow = start + flushed;
+                _progressHeight = 0;
+                RenderProgressRegion();
             }
         }
 #endif
@@ -546,42 +672,198 @@ namespace SynthRiderzManager.Core
         public void CompleteProgressLog()
         {
 #if !UNITY_2021_3_OR_NEWER
-            using (FileLogWriter.Suppress())
+            lock (ConsoleLock)
             {
-                lock (ConsoleLock)
+                if (_progressBlocks.Count > 0)
                 {
-                    if (DebugMode)
-                    {
-                        _progressStartRow = -1;
-                        Array.Clear(_progressLines, 0, _progressLines.Length);
-                        return;
-                    }
-
-                    if (_console.IsOutputRedirected)
-                    {
-                        foreach (string message in _progressLines)
-                        {
-                            if (!string.IsNullOrEmpty(message))
-                            {
-                                _console.WriteLine(message);
-                            }
-                        }
-                        Array.Clear(_progressLines, 0, _progressLines.Length);
-                        return;
-                    }
-
-                    if (_progressStartRow >= 0)
-                    {
-                        SetCursorPositionSafe(_progressStartRow + GetProgressHeight());
-                        _progressStartRow = -1;
-                        Array.Clear(_progressLines, 0, _progressLines.Length);
-                    }
+                    CompleteProgressBlock(_progressBlocks[^1]);
                 }
             }
 #endif
         }
 
 #if !UNITY_2021_3_OR_NEWER
+        private void CompleteProgressBlock(ProgressBlock block)
+        {
+            lock (ConsoleLock)
+                using (FileLogWriter.Suppress())
+                {
+                    int index = _progressBlocks.IndexOf(block);
+                    if (index < 0)
+                    {
+                        return;
+                    }
+
+                    if (DebugMode)
+                    {
+                        _progressBlocks.RemoveAt(index);
+                        if (_progressBlocks.Count == 0)
+                        {
+                            _progressStartRow = -1;
+                            _progressHeight = 0;
+                        }
+                        return;
+                    }
+
+                    if (_console.IsOutputRedirected)
+                    {
+                        foreach (string line in block.Lines)
+                        {
+                            if (!string.IsNullOrEmpty(line))
+                            {
+                                _console.WriteLine(line);
+                            }
+                        }
+                        _progressBlocks.RemoveAt(index);
+                        return;
+                    }
+
+                    if (_progressStartRow < 0)
+                    {
+                        _progressBlocks.RemoveAt(index);
+                        return;
+                    }
+
+                    int start = _progressStartRow;
+                    int lineWidth = GetProgressLineWidth();
+                    int flushed = 0;
+                    SetCursorPositionSafe(start);
+                    for (int i = 0; i < block.Lines.Count; i++)
+                    {
+                        if (string.IsNullOrEmpty(block.Lines[i]) && block.SegmentLines[i] == null)
+                        {
+                            continue;
+                        }
+
+                        WriteProgressLine(block, i, lineWidth);
+                        _console.WriteLine();
+                        flushed++;
+                    }
+
+                    _progressBlocks.RemoveAt(index);
+                    if (_progressBlocks.Count == 0)
+                    {
+                        _progressStartRow = -1;
+                        _progressHeight = 0;
+                        return;
+                    }
+
+                    _progressStartRow = start + flushed;
+                    _progressHeight = 0;
+                    RenderProgressRegion();
+                }
+        }
+
+        private ProgressBlock EnsureImplicitBlock()
+        {
+            if (_progressBlocks.Count == 0)
+            {
+                _progressBlocks.Add(new ProgressBlock());
+            }
+
+            return _progressBlocks[^1];
+        }
+
+        private void RenderProgressRegion()
+        {
+            if (_console.IsOutputRedirected)
+            {
+                return;
+            }
+
+            if (_progressBlocks.Count == 0)
+            {
+                _progressStartRow = -1;
+                _progressHeight = 0;
+                return;
+            }
+
+            int totalHeight = GetProgressHeight();
+            int oldHeight = _progressHeight;
+            if (_progressStartRow < 0)
+            {
+                for (int i = 0; i < totalHeight; i++)
+                {
+                    _console.WriteLine();
+                }
+                _progressStartRow = Math.Max(0, _console.CursorTop - totalHeight);
+                oldHeight = totalHeight;
+            }
+            else if (totalHeight > oldHeight)
+            {
+                SetCursorPositionSafe(_progressStartRow + oldHeight);
+                for (int i = oldHeight; i < totalHeight; i++)
+                {
+                    _console.WriteLine();
+                }
+            }
+
+            int lineWidth = GetProgressLineWidth();
+            int row = _progressStartRow;
+            foreach (ProgressBlock block in _progressBlocks)
+            {
+                int height = block.Height;
+                for (int i = 0; i < height; i++)
+                {
+                    SetCursorPositionSafe(row + i);
+                    WriteProgressLine(block, i, lineWidth);
+                }
+                row += height;
+            }
+
+            for (int i = totalHeight; i < oldHeight; i++)
+            {
+                SetCursorPositionSafe(_progressStartRow + i);
+                _console.Write(new string(' ', lineWidth), ConsoleOutput.ProgressDetailColor);
+            }
+
+            _progressHeight = totalHeight;
+            SetCursorPositionSafe(_progressStartRow + totalHeight);
+        }
+
+        private void WriteProgressLine(ProgressBlock block, int line, int lineWidth)
+        {
+            string text = block.Lines[line] ?? string.Empty;
+            if (block.SegmentLines[line] is { } segments)
+            {
+                int remaining = lineWidth;
+                foreach (ProgressSegment segment in segments)
+                {
+                    if (remaining <= 0)
+                    {
+                        break;
+                    }
+
+                    string part = TakeStart(segment.Text, remaining);
+                    _console.Write(part, segment.Color);
+                    remaining -= GetDisplayWidth(part);
+                }
+                if (remaining > 0)
+                {
+                    _console.Write(new string(' ', remaining), ConsoleOutput.ProgressDetailColor);
+                }
+                return;
+            }
+
+            string displayMessage = FitProgressLine(text, lineWidth);
+            ConsoleColor color = line == 0 && string.IsNullOrEmpty(text)
+                ? ConsoleOutput.ProgressColor
+                : GetProgressLineColor(text, line);
+            _console.Write(PadProgressLine(displayMessage, lineWidth), color);
+        }
+
+        private int GetProgressHeight()
+        {
+            int height = 0;
+            foreach (ProgressBlock block in _progressBlocks)
+            {
+                height += block.Height;
+            }
+
+            return height;
+        }
+#endif
+
         internal static IEnumerable<string> WrapProgressMessage(string? message, int maxWidth)
         {
             message = (message ?? string.Empty).Replace("\r\n", "\n").Replace('\r', '\n');
@@ -764,12 +1046,23 @@ namespace SynthRiderzManager.Core
             }
 
             string text = message.TrimStart();
+            if (text.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return ConsoleOutput.WarningColor;
+            }
+
+            if (text.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase))
+            {
+                return ConsoleOutput.ErrorColor;
+            }
+
             return text.StartsWith("Pub:", StringComparison.OrdinalIgnoreCase) ||
                 text.StartsWith("Removed:", StringComparison.OrdinalIgnoreCase)
                 ? ConsoleOutput.InfoColor
                 : ConsoleOutput.ProgressDetailColor;
         }
 
+#if !UNITY_2021_3_OR_NEWER
         // Windows can scroll or resize the console between progress writes, leaving the
         // cached row beyond the buffer. Never let a cursor move crash the command.
         private void SetCursorPositionSafe(int top)
@@ -787,32 +1080,6 @@ namespace SynthRiderzManager.Core
             }
         }
 
-        private void EnsureProgressBlockStarted()
-        {
-            if (_progressStartRow >= 0)
-            {
-                return;
-            }
-
-            for (int i = 0; i < _progressLines.Length; i++)
-            {
-                _console.WriteLine();
-            }
-            _progressStartRow = Math.Max(0, _console.CursorTop - _progressLines.Length);
-        }
-
-        private int GetProgressHeight()
-        {
-            for (int i = _progressLines.Length - 1; i >= 0; i--)
-            {
-                if (!string.IsNullOrEmpty(_progressLines[i]))
-                {
-                    return i + 1;
-                }
-            }
-
-            return 1;
-        }
 
         private int GetProgressLineWidth() => Math.Max(1, _console.WindowWidth - 2);
 #endif

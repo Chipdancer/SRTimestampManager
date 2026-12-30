@@ -41,7 +41,11 @@ namespace SynthRiderzManager.Core
             WriteLine(message, SuccessColor);
 
         public static void WriteWarning(string message) =>
-            WriteLine(message, WarningColor);
+            WriteLine(
+                message.StartsWith("[WARN] ", System.StringComparison.OrdinalIgnoreCase)
+                    ? message
+                    : $"[WARN] {message}",
+                WarningColor);
 
         public static void WriteBody(string message) =>
             WriteLine(message, BodyColor);

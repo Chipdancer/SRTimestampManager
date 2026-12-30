@@ -107,6 +107,113 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void NestedProgress_InnerCompletionAppearsAboveOuterFinal()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            var outer = new ProgressReporter(logger);
+            var inner = new ProgressReporter(logger);
+
+            outer.Start("Checking for published beatmaps...");
+            inner.Start("Requesting beatmaps...");
+            inner.Detail("[WARN] Request timed out; retrying (1/3)...");
+            inner.Complete("[WARN] Request succeeded after retry (1/3)");
+            outer.Complete("5,518 local beatmaps | 0 new beatmaps to download");
+
+            IReadOnlyList<string> rows = console.Rows;
+            int innerDone = rows.ToList().FindIndex(
+                row => row.Contains("[WARN] Request succeeded after retry"));
+            int outerDone = rows.ToList().FindIndex(
+                row => row.Contains("5,518 local beatmaps"));
+
+            string layout = string.Join("\n", rows.Select((row, index) => $"{index}:{row}"));
+            Assert.True(innerDone >= 0, layout);
+            Assert.True(outerDone > innerDone, layout);
+            Assert.DoesNotContain(rows, row => row.Contains("retrying (1/3)"));
+            Assert.DoesNotContain(rows, row => row.Contains("Checking for published beatmaps"));
+        }
+
+        [Fact]
+        public void NestedProgress_SupportsArbitraryDepthAndLineCounts()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            var outer = new ProgressReporter(logger);
+            var middle = new ProgressReporter(logger);
+            var inner = new ProgressReporter(logger);
+
+            outer.Start("Outer");
+            middle.Start("Middle");
+            inner.Start("Inner");
+            inner.Detail("inner detail");
+            inner.Complete("Inner complete");
+            middle.Complete("Middle complete");
+            outer.Complete("Outer complete");
+
+            IReadOnlyList<string> rows = console.Rows;
+            int innerDone = rows.ToList().FindIndex(row => row.Contains("Inner complete"));
+            int middleDone = rows.ToList().FindIndex(row => row.Contains("Middle complete"));
+            int outerDone = rows.ToList().FindIndex(row => row.Contains("Outer complete"));
+
+            string layout = string.Join("\n", rows.Select((row, index) => $"{index}:{row}"));
+            Assert.True(innerDone >= 0, layout);
+            Assert.True(middleDone > innerDone, layout);
+            Assert.True(outerDone > middleDone, layout);
+            Assert.DoesNotContain(rows, row => row.Contains("inner detail"));
+
+            var block = ((INestedProgressLogHandler)logger).BeginProgressBlock();
+            block.ProgressLog("line zero", 0);
+            block.ProgressLog("line four", 4);
+            block.CompleteProgressLog();
+
+            Assert.Contains(console.Rows, row => row.Contains("line zero"));
+            Assert.Contains(console.Rows, row => row.Contains("line four"));
+        }
+
+        [Fact]
+        public void DebugMode_KeepsNestedProgressRows()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            try
+            {
+                ConsoleLogHandler.DebugMode = true;
+                var outer = new ProgressReporter(logger);
+                var inner = new ProgressReporter(logger);
+                outer.Start("Outer");
+                inner.Start("Inner");
+                inner.Detail("[WARN] Request timed out; retrying (1/3)...");
+                inner.Complete("[WARN] Request succeeded after retry (1/3)");
+                outer.Complete("Outer complete");
+            }
+            finally
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+
+            IReadOnlyList<string> rows = console.Rows;
+            Assert.Contains(rows, row => row.Contains("Outer"));
+            Assert.Contains(rows, row => row.Contains("Inner"));
+            Assert.Contains(rows, row => row.Contains("[WARN] Request timed out"));
+            Assert.Contains(rows, row => row.Contains("[WARN] Request succeeded"));
+            Assert.Contains(rows, row => row.Contains("Outer complete"));
+        }
+
+        [Fact]
+        public void Warning_UsesTheWarnPrefixInsideAProgressBlock()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger);
+
+            progress.Start("Checking");
+            progress.Warning("Request timed out; retrying (1/3)...");
+            progress.Complete("Check complete");
+
+            Assert.Contains(console.Rows, row => row.Contains("[WARN] Request timed out"));
+        }
+
+        [Fact]
         public void ProgressReporter_ErrorWritesAPermanentErrorRow()
         {
             var console = new FakeConsole { WindowWidth = 100 };
@@ -174,7 +281,7 @@ namespace SynthRiderzManager.Tests
             IReadOnlyList<string> rows = console.Rows;
             Assert.Contains(rows, row => row.Contains("info one") && !row.Contains("[INFO]"));
             Assert.Contains(rows, row => row.Contains("[INFO] debug one"));
-            Assert.Contains(rows, row => row.Contains("WARNING: warning"));
+            Assert.Contains(rows, row => row.Contains("[WARN] warning"));
             Assert.Contains(rows, row => row.Contains("error") && !row.Contains("[ERROR]"));
             Assert.Contains(rows, row => row.Contains("status") && !row.Contains("[INFO]"));
             Assert.Contains(rows, row => row.Contains("[DEBUG] detail"));
