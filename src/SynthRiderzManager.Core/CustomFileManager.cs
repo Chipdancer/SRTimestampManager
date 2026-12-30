@@ -2845,6 +2845,10 @@ namespace SynthRiderzManager.Core
                 return;
             }
 
+            // Capture the password before any await so a later reset cannot make the
+            // metadata read depend on the caller's async context.
+            string? synthPassword = SynthPasswordStore.Current;
+
             if (!skipInitialProcessGuard &&
                 !SynthRidersProcessGuard.EnsureNotRunning(logger, "update SynthDB song markers"))
             {
@@ -3068,7 +3072,9 @@ namespace SynthRiderzManager.Core
                             {
                                 if (!metadataByPath.TryGetValue(filePath, out fileMetadata))
                                 {
-                                    fileMetadata = ReadLocalSongFileMetadata(filePath);
+                                    fileMetadata = ReadLocalSongFileMetadata(
+                                        filePath,
+                                        synthPassword);
                                     metadataByPath[filePath] = fileMetadata;
                                 }
                             }
@@ -3576,7 +3582,9 @@ namespace SynthRiderzManager.Core
             return pathsByName;
         }
 
-        private LocalSongFileMetadata? ReadLocalSongFileMetadata(string filePath)
+        private LocalSongFileMetadata? ReadLocalSongFileMetadata(
+            string filePath,
+            string? password)
         {
             if (!File.Exists(filePath))
             {
@@ -3587,6 +3595,7 @@ namespace SynthRiderzManager.Core
             {
                 SynthArchiveInfo archive = SynthArchiveReader.Read(
                     filePath,
+                    password,
                     contentFilter: SynthArchiveReader.IsMetadataEntry);
                 int id = archive.SynthriderzMetadata?.Id ?? -1;
                 string? hash = archive.SynthriderzMetadata?.Hash;
