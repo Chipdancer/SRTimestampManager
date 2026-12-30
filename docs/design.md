@@ -204,6 +204,7 @@ means the decision is agreed; it does not mean the code is complete. Status valu
 | D90 | Verbose progress parity | Implemented | `ConsoleLogHandler`, `DownloadAllCommand`, `TimestampFixerCommand`, `CustomFileManager`, `ProgressLogTests`; `--verbose` labels verbose-only progress and diagnostics while leaving baseline rows plain, and unchanged timestamp status rows are suppressed. |
 | D91 | Debug includes verbose rows | Implemented | `ConsoleLogHandler`, `ProgressLogTests`; `--debug` keeps verbose `[INFO]` rows and labels appended progress updates `[DEBUG]`; empty progress slots are not prefixed. |
 | D92 | Finalization reports completed phases | Implemented | `ProgressReporter`, `DownloadAllCommand`, `ProgressLogTests`; timestamp, SynthDB insert, pending-update, and save work each own a verbose progress block that logs its start and completion with elapsed time, and post-download cleanup reports stage status in every mode. |
+| D93 | Retry attempts use a request progress block | Implemented | `HttpUtils`, `HttpUtilsTests`; the first transient failure opens a request progress block, each retry is a detail/status row, and success or exhausted failure closes the block with elapsed time and the attempt count. |
 
 ## 1. Product and CLI
 

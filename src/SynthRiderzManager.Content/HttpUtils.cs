@@ -43,8 +43,8 @@ namespace SynthRiderzManager.Content
         {
             private readonly ILogHandler _logger;
             private readonly Uri _requestUri;
+            private ProgressReporter? _progress;
             private int _attempt;
-            private string? _reason;
 
             public RetryNotice(ILogHandler logger, Uri requestUri)
             {
@@ -54,11 +54,30 @@ namespace SynthRiderzManager.Content
 
             public void Warning(string reason, int attempt)
             {
-                _reason = reason;
                 _attempt = attempt;
-                RetryLog.Warning(
+                _progress ??= new ProgressReporter(
                     _logger,
-                    $"Request to {_requestUri} {reason}; retrying ({attempt}/{MaxAttempts})...");
+                    liveProgress: !Console.IsOutputRedirected,
+                    infoWhenNotLive: true);
+                if (attempt == 1)
+                {
+                    _progress.Start($"Requesting {_requestUri}...");
+                }
+
+                string message =
+                    $"Request to {_requestUri} {reason}; retrying ({attempt}/{MaxAttempts})...";
+                if (_progress.IsLive)
+                {
+                    _progress.Detail(message);
+                }
+                else if (_logger is IWarningLogHandler warnings)
+                {
+                    warnings.WarningLog(message);
+                }
+                else
+                {
+                    _progress.Status(message);
+                }
             }
 
             public void Success()
@@ -68,26 +87,37 @@ namespace SynthRiderzManager.Content
                     return;
                 }
 
-                RetryLog.Success(
-                    _logger,
-                    $"Request to {_requestUri} {_reason}; retrying ({_attempt}/{MaxAttempts})... succeeded.");
-                _attempt = 0;
-                _reason = null;
+                _progress?.Complete(
+                    $"Request to {_requestUri} succeeded after retry ({_attempt}/{MaxAttempts})",
+                    includeElapsed: true);
+                Reset();
             }
-        }
 
-        private static class RetryLog
-        {
-            private static readonly ConditionalWeakTable<ILogHandler, ProgressReporter> Reporters = new();
+            public void Failure(string reason)
+            {
+                if (_attempt == 0)
+                {
+                    return;
+                }
 
-            public static void Warning(ILogHandler logger, string message) =>
-                Reporter(logger).Warning(message);
+                _progress?.Complete(
+                    $"Request to {_requestUri} failed after {_attempt} attempt(s): {reason}",
+                    includeElapsed: true);
+                Reset();
+            }
 
-            public static void Success(ILogHandler logger, string message) =>
-                Reporter(logger).Event(message, ConsoleOutput.SuccessColor);
+            public void Cancel()
+            {
+                _progress?.SuppressCompletion();
+                Reset();
+            }
 
-            private static ProgressReporter Reporter(ILogHandler logger) =>
-                Reporters.GetValue(logger, static handler => new ProgressReporter(handler));
+            private void Reset()
+            {
+                _progress?.Dispose();
+                _progress = null;
+                _attempt = 0;
+            }
         }
 
         private static async Task<bool> DelayBeforeRetryAsync(int attempt, CancellationToken cancellationToken)
@@ -137,6 +167,7 @@ namespace SynthRiderzManager.Content
                             }
                             continue;
                         }
+                        retry.Failure($"returned {(int)response.StatusCode}");
                         logger.ErrorLog($"Error getting request: {(int)response.StatusCode} {response.ReasonPhrase}");
                         return null;
                     }
@@ -146,12 +177,14 @@ namespace SynthRiderzManager.Content
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    retry.Cancel();
                     return null;
                 }
                 catch (OperationCanceledException)
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure("timed out");
                         logger.ErrorLog($"Timed out getting {requestUri} after {MaxAttempts} attempts");
                         return null;
                     }
@@ -165,6 +198,7 @@ namespace SynthRiderzManager.Content
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog("Error getting request: " + e.Message);
                         return null;
                     }
@@ -178,6 +212,7 @@ namespace SynthRiderzManager.Content
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog($"Failed to get web page: {e.Message}");
                         return null;
                     }
@@ -221,17 +256,26 @@ namespace SynthRiderzManager.Content
                         }
                         continue;
                     }
-                    retry.Success();
+                    if (response.IsSuccessStatusCode)
+                    {
+                        retry.Success();
+                    }
+                    else
+                    {
+                        retry.Failure($"returned {(int)response.StatusCode}");
+                    }
                     return response;
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    retry.Cancel();
                     return null;
                 }
                 catch (OperationCanceledException)
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure("timed out");
                         logger.ErrorLog($"Timed out getting {requestUri} after {MaxAttempts} attempts");
                         return null;
                     }
@@ -245,6 +289,7 @@ namespace SynthRiderzManager.Content
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog("Error getting request: " + e.Message);
                         return null;
                     }
@@ -258,6 +303,7 @@ namespace SynthRiderzManager.Content
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog($"Failed to get web page: {e.Message}");
                         return null;
                     }
@@ -310,6 +356,7 @@ namespace SynthRiderzManager.Content
                             }
                             continue;
                         }
+                        retry.Failure(getRequest.error ?? "timed out");
                         logger.ErrorLog("Error getting request: " + (getRequest.error ?? "timed out"));
                         return null;
                     }
@@ -321,6 +368,7 @@ namespace SynthRiderzManager.Content
                 {
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog($"Failed to get web page: {e.Message}");
                         return null;
                     }
@@ -424,6 +472,7 @@ namespace SynthRiderzManager.Content
                             continue;
                         }
 
+                        retry.Failure($"returned {(int)response.StatusCode}");
                         return (false, response.StatusCode, GetResponseFileName(response));
                     }
 
@@ -431,6 +480,7 @@ namespace SynthRiderzManager.Content
                     long? contentLength = response.Content.Headers.ContentLength;
                     if (contentLength > MaxDownloadBytes)
                     {
+                        retry.Failure("download limit exceeded");
                         logger.ErrorLog(
                             $"Refusing download of {contentLength} bytes; the limit is {MaxDownloadBytes} bytes.");
                         return (false, response.StatusCode, fileName);
@@ -458,6 +508,7 @@ namespace SynthRiderzManager.Content
                         totalBytes += bytesRead;
                         if (totalBytes > MaxDownloadBytes)
                         {
+                            retry.Failure("download limit exceeded");
                             logger.ErrorLog(
                                 $"Refusing download that exceeds {MaxDownloadBytes} bytes.");
                             DeletePartialDownload(filePath, logger);
@@ -473,6 +524,7 @@ namespace SynthRiderzManager.Content
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
+                    retry.Cancel();
                     if (destinationOpened)
                     {
                         DeletePartialDownload(filePath, logger);
@@ -488,6 +540,7 @@ namespace SynthRiderzManager.Content
                     }
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure("timed out");
                         logger.ErrorLog($"Timed out downloading {requestUri} after {MaxAttempts} attempts");
                         return (false, null, null);
                     }
@@ -506,6 +559,7 @@ namespace SynthRiderzManager.Content
                     }
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog("Error downloading request: " + e.Message);
                         return (false, null, null);
                     }
@@ -524,6 +578,7 @@ namespace SynthRiderzManager.Content
                     }
                     if (attempt == MaxAttempts)
                     {
+                        retry.Failure(e.Message);
                         logger.ErrorLog($"Failed to download request: {e.Message}");
                         return (false, null, null);
                     }
