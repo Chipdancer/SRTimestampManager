@@ -35,6 +35,25 @@ namespace SynthRiderzManager.Core
     /// </summary>
     public static class ContentFileReconciler
     {
+        public static void LogSummary(
+            ILogHandler logger,
+            ContentFileReconcileResult reconciliation)
+        {
+            string message =
+                $"Content Reconciliation: {reconciliation.Renamed} renamed, " +
+                $"{reconciliation.Unmanaged} unmanaged, " +
+                $"{reconciliation.Duplicates} duplicate, " +
+                $"{reconciliation.Removed} removed.";
+            if (logger is IInfoLogHandler info)
+            {
+                info.InfoLog(message);
+            }
+            else
+            {
+                logger.DebugLog(message);
+            }
+        }
+
         public static async Task<ContentFileReconcileResult> ReconcileAsync(
             LocalDatabase database,
             ContentType contentType,

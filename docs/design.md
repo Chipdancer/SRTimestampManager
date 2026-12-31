@@ -1198,7 +1198,7 @@ raw `ConsoleColor` values:
 - Verbose `[INFO]` rows: body gray, alternating with dark gray.
 - Key/value headings: info-blue key, body-gray value.
 - Help syntax: dark green options, dark cyan placeholders.
-- Progress: blue primary line, gray detail line.
+- Progress: white primary line, gray detail line.
 
 `WriteLogLine` maps status prefixes to the same palette. Help output uses one title level,
 one section level, and body text; commands do not assign heading colors directly.

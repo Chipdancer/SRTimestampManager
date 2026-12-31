@@ -25,7 +25,7 @@ namespace SynthRiderzManager.Core
         public const ConsoleColor ErrorAlternateColor = ConsoleColor.DarkRed;
         public const ConsoleColor HelpOptionColor = ConsoleColor.DarkGreen;
         public const ConsoleColor HelpPlaceholderColor = ConsoleColor.DarkCyan;
-        public const ConsoleColor ProgressColor = ConsoleColor.Blue;
+        public const ConsoleColor ProgressColor = ConsoleColor.White;
         public const ConsoleColor ProgressDetailColor = ConsoleColor.Gray;
 
         public static void WriteTitle(string message, ConsoleColor color = TitleColor) =>
@@ -217,6 +217,7 @@ namespace SynthRiderzManager.Core
         {
             "Loaded API cache",
             "Loaded local library database",
+            "Content Reconciliation:",
             "Content Root:",
             "Temporary download directory:",
         };

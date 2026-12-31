@@ -55,6 +55,20 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void GetLogLineSegments_RecognizesTheContentReconciliationHeading()
+        {
+            IReadOnlyList<ProgressSegment> segments =
+                ConsoleOutput.GetLogLineSegments(
+                    "Content Reconciliation: 0 renamed, 10 unmanaged, 0 duplicate, 0 removed.");
+
+            Assert.Equal(2, segments.Count);
+            Assert.Equal("Content Reconciliation:", segments[0].Text);
+            Assert.Equal(ConsoleOutput.HeadingColor, segments[0].Color);
+            Assert.StartsWith(" 0 renamed", segments[1].Text, StringComparison.Ordinal);
+            Assert.Equal(ConsoleOutput.BodyColor, segments[1].Color);
+        }
+
+        [Fact]
         public void Palette_HeadingStatusAndSyntaxColorsAreDistinct()
         {
             ConsoleColor[] colors =

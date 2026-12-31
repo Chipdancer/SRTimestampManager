@@ -134,6 +134,9 @@ namespace SynthRiderzManager.Tests
                 CancellationToken.None);
 
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message.StartsWith("Content Reconciliation:", StringComparison.Ordinal));
             VoteIdentity identity = Assert.Single(database.GetVoteIdentitiesCopy("stage:5"));
             Assert.Equal(2, identity.SiteVersion);
             VoteHistoryBucket bucket = Assert.Single(database.GetVoteHistoryCopy("stage:5"));

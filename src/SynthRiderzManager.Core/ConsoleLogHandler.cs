@@ -539,7 +539,7 @@ namespace SynthRiderzManager.Core
             {
                 if (!string.IsNullOrEmpty(message))
                 {
-                    WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
+                    WriteDebugLog(text, GetProgressLineColor(text, line));
                 }
                 return;
             }
@@ -569,7 +569,7 @@ namespace SynthRiderzManager.Core
             {
                 if (!string.IsNullOrEmpty(message))
                 {
-                    WriteDebugLog(text, ConsoleOutput.GetLogColor(text));
+                    WriteDebugLog(text, GetProgressLineColor(text, line));
                 }
                 return;
             }

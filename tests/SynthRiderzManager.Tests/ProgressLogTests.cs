@@ -704,6 +704,26 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void DebugProgress_UsesWhiteStatusAndGrayDetail()
+        {
+            var console = new FakeConsole { WindowWidth = 80 };
+            var logger = new ConsoleLogHandler(console);
+            try
+            {
+                ConsoleLogHandler.DebugMode = true;
+                logger.ProgressLog("Processing avatar 1/72: avatar 102...", 0);
+                logger.ProgressLog("Scanned 0 files", 1);
+            }
+            finally
+            {
+                ConsoleLogHandler.DebugMode = false;
+            }
+
+            Assert.Equal(ConsoleOutput.ProgressColor, console.RowColors[0]);
+            Assert.Equal(ConsoleOutput.ProgressDetailColor, console.RowColors[1]);
+        }
+
+        [Fact]
         public void AppendOnlyProgress_FlushesBufferedEventsAfterStatusRows()
         {
             var console = new FakeConsole { WindowWidth = 120 };
