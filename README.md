@@ -766,6 +766,19 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.16
+
+- `Content Reconciliation: ...` now prints at normal verbosity without an `[INFO]` prefix.
+  The heading key keeps the blue highlight while the counts stay body text, in normal,
+  verbose, and debug output, for both downloads and CDN installs.
+- Debug progress rows use the progress palette instead of info blue: white status rows and
+  gray detail rows. `Processed N/M <type> items.` uses the same white status color in every
+  mode.
+- Incremental downloads reconcile timestamps only for new maps and writes that were
+  explicitly deferred earlier. A full-library outstanding timestamp pass now belongs to
+  `srm fix` or `download --refresh-timestamps`, so a normal download no longer scans every
+  installed beatmap.
+
 ## Version 1.26.15
 
 - Verbose `[INFO]` rows use body gray with alternating light and dark shades instead of
