@@ -620,9 +620,11 @@ public class DownloadAllCommand
             .Where(update => update.NeedsTimestamp)
             .Select(update => update.FilePath)
             .ToArray();
+        // Incremental downloads flush only writes that were explicitly deferred earlier.
+        // Full outstanding timestamp reconciliation belongs to `srm fix` or
+        // --refresh-timestamps.
         string[] outstandingMapPaths = deferSynthDbTimestampWrites
-            ? customFileManager.GetOutstandingSynthDbMapPaths()
-                .Concat(pendingTimestampMapPaths)
+            ? pendingTimestampMapPaths
                 .Where(path => !newlyAddedMapPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray()
