@@ -80,15 +80,15 @@ namespace SynthRiderzManager.Tests
 
             CdnContentFile file = Assert.Single(files);
             Assert.Equal(rawKey, file.Key);
-            Assert.Equal("Epic-Twilight-PC-v1.stage", file.FileName);
+            Assert.Equal("120-Epic-Twilight-PC-v1.stage", file.FileName);
         }
 
         [Fact]
-        public void Catalog_KeepsUndefinedInBeatmapFileNames()
+        public void Catalog_UsesThePathIdWhenAFilenameStartsWithUndefined()
         {
             Assert.Equal(
-                "undefined-song.synth",
-                CdnCatalog.NormalizeRemoteFileName(ContentType.Map, "undefined-song.synth"));
+                "42-undefined-song.synth",
+                CdnCatalog.NormalizeRemoteFileName(42, "undefined-undefined-song.synth"));
         }
 
         [Fact]
@@ -637,7 +637,7 @@ namespace SynthRiderzManager.Tests
             Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
             Assert.Equal(1, result.Skipped);
             Assert.True(File.Exists(Path.Combine(
-                legacyDirectory, "Epic-Twilight-PC-v1.stage")));
+                legacyDirectory, "120-Epic-Twilight-PC-v1.stage")));
             Assert.False(File.Exists(legacyPath));
         }
 

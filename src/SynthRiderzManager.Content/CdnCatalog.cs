@@ -362,18 +362,17 @@ namespace SynthRiderzManager.Content
             return new Uri(url);
         }
 
-        internal static string NormalizeRemoteFileName(ContentType contentType, string fileName)
+        internal static string NormalizeRemoteFileName(
+            int contentId,
+            string fileName)
         {
-            if (ContentTypeCatalog.Get(contentType).UsesArchiveLayout)
-            {
-                return fileName;
-            }
-
             const string placeholder = "undefined-";
-            while (fileName.StartsWith(placeholder, StringComparison.OrdinalIgnoreCase) &&
+            if (contentId > 0 &&
+                fileName.StartsWith(placeholder, StringComparison.OrdinalIgnoreCase) &&
                 fileName.Length > placeholder.Length)
             {
-                fileName = fileName[placeholder.Length..];
+                return contentId.ToString(CultureInfo.InvariantCulture) +
+                    "-" + fileName[placeholder.Length..];
             }
 
             return fileName;
@@ -437,7 +436,7 @@ namespace SynthRiderzManager.Content
                 return null;
             }
 
-            string fileName = NormalizeRemoteFileName(contentType, rawFileName);
+            string fileName = NormalizeRemoteFileName(contentId, rawFileName);
 
             _ = long.TryParse(
                 entry.Element(S3Namespace + "Size")?.Value,
