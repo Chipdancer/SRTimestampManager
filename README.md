@@ -766,6 +766,16 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.18
+
+- PowerShell paths that end with a backslash before the closing quote no longer hide
+  global flags. Commands such as
+  `srm cdn mirror "C:\...\Z Mirror\" --type all --all --debug` now accept `--debug`
+  instead of reporting it as an unknown option.
+- The cancellation notice now names the interrupted operation and shows its phase,
+  status, detail, and current item. A cancelled CDN mirror reports the CDN mode and
+  content type, the listing or download phase, and the file being fetched.
+
 ## Version 1.26.17
 
 - `--verbose` and `--debug` are accepted by every command, including `cdn mirror`,
