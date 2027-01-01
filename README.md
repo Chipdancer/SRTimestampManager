@@ -766,6 +766,22 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.19
+
+- Avatar and playlist downloads now show the item name and creator while fetching, for
+  example `Downloading avatar 88: Minecraft Enderman Girl | by BeeWitcht...`.
+- CDN mirror progress names the content type, such as `Downloading CDN stages: 275/275
+  files`, instead of the generic `Downloading CDN archives` line. Cancellation notices use
+  the same content type and item description.
+- CDN filenames that start with the upstream `undefined-` placeholder use the ID from
+  their mirror directory, so `models/stages/120/undefined-Epic-Twilight-PC-v1.stage`
+  becomes `models/stages/120/120-Epic-Twilight-PC-v1.stage`. Existing mirror files are
+  renamed in place before the skip check.
+- `Already downloaded` and `Replacing incomplete CDN file` messages show the destination
+  path instead of the raw CDN key.
+- Managed filenames treat an API value of `undefined` as a missing name and fall back to
+  the source filename.
+
 ## Version 1.26.18
 
 - PowerShell paths that end with a backslash before the closing quote no longer hide
