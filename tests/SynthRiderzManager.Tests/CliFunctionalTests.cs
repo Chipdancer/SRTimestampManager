@@ -396,6 +396,47 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CancellationNoticeIncludesPhaseStatusAndCurrentItem()
+        {
+            using var capture = new ConsoleCapture();
+            CancellationContext.Reset();
+            try
+            {
+                CancellationContext.SetOperation("CDN mirror (maps)");
+                CancellationContext.SetPhase("Downloading CDN archives...");
+                CancellationContext.SetStatus("Downloading CDN archives: 2/5 files");
+                CancellationContext.SetDetail("3 downloaded | 1 skipped");
+                CancellationContext.SetItem("maps/42/song.synth (song.synth)");
+
+                Program.WriteCancellationNotice("CDN operation");
+
+                Assert.Contains("Cancelled CDN mirror (maps).", capture.Out);
+                Assert.Contains("Phase: Downloading CDN archives...", capture.Out);
+                Assert.Contains("Status: Downloading CDN archives: 2/5 files", capture.Out);
+                Assert.Contains("Detail: 3 downloaded | 1 skipped", capture.Out);
+                Assert.Contains("Current item: maps/42/song.synth (song.synth)", capture.Out);
+            }
+            finally
+            {
+                CancellationContext.Reset();
+            }
+        }
+
+        [Fact]
+        public async Task Srm_GlobalDebugSurvivesQuotedPathRepair()
+        {
+            using var capture = new ConsoleCapture();
+            const string merged =
+                @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror\""  --type bogus --all --debug";
+
+            int exitCode = await Program.RunAsync(new[] { "cdn", "mirror", merged });
+
+            Assert.Equal(2, exitCode);
+            Assert.Contains("--type", capture.Error);
+            Assert.DoesNotContain("Unknown option '--debug'", capture.Error);
+        }
+
+        [Fact]
         public async Task Srm_DownloadValidatesSinceAndIdRanges()
         {
             using var capture = new ConsoleCapture();

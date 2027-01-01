@@ -82,6 +82,10 @@ internal static class CdnBackfillCommand
             return 2;
         }
 
+        string contentTypes = options.ContentTypes.Count > 0
+            ? string.Join(", ", options.ContentTypes.Select(DescribeContentType))
+            : DescribeContentType(options.ContentType ?? ContentType.Map);
+        CancellationContext.SetOperation($"CDN backfill ({contentTypes})");
         var logger = new ConsoleLogHandler { Verbose = options.Verbose };
         using var cancellation = ConsoleCancellationScope.Create();
         var backfiller = new CdnMirrorBackfiller(logger);
@@ -244,6 +248,16 @@ internal static class CdnBackfillCommand
 
     private static string GetSectionTitle(ContentType contentType) =>
         ContentTypeCatalog.Get(contentType).LibraryTitle;
+
+    private static string DescribeContentType(ContentType contentType) =>
+        contentType switch
+        {
+            ContentType.Map => "maps",
+            ContentType.Stage => "stages",
+            ContentType.Avatar => "avatars",
+            ContentType.Playlist => "playlists",
+            _ => contentType.ToString().ToLowerInvariant(),
+        };
 
     private static bool IsHelpOption(string arg) =>
         arg.Equals("--help", StringComparison.OrdinalIgnoreCase) ||

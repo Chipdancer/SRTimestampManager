@@ -172,6 +172,7 @@ namespace SynthRiderzManager.Content
                     },
                     async (file, token) =>
                     {
+                        CancellationContext.SetItem($"{file.Key} ({file.FileName})");
                         CdnFileDownloadResult fileResult = await DownloadFileAsync(
                             file,
                             outputRoot,

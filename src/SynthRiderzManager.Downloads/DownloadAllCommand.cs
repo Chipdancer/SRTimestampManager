@@ -27,6 +27,7 @@ public class DownloadAllCommand
             return 0;
         }
 
+        CancellationContext.SetOperation("beatmap download");
         bool scanAll = false;
         bool includeDrafts = false;
         bool includeUnpublished = false;

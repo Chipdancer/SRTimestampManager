@@ -255,6 +255,8 @@ internal static class ContentCommand
             return 2;
         }
         contentTypes = contentTypes.Distinct().ToList();
+        CancellationContext.SetOperation(
+            $"content download ({string.Join(", ", contentTypes.Select(ContentTypeName))})");
 
         if (synthDir != null)
         {
@@ -281,6 +283,8 @@ internal static class ContentCommand
             return exitCode;
         }
 
+        CancellationContext.SetOperation(
+            $"content download ({string.Join(", ", nonMapTypes.Select(ContentTypeName))})");
         var logger = new ConsoleLogHandler
         {
             Verbose = verbose

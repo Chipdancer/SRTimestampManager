@@ -73,6 +73,8 @@ internal static class CdnCommand
         string? sourceDirectory)
     {
         bool install = options.Install;
+        CancellationContext.SetOperation(
+            $"CDN {(install ? "install" : "mirror")} ({DescribeContentType(contentType)})");
         string? directory = options.Directory;
         bool dryRun = options.DryRun;
         bool overwrite = options.Overwrite;
@@ -236,11 +238,6 @@ internal static class CdnCommand
 
     internal static string[] RepairWindowsQuotedArguments(string[] args)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return args;
-        }
-
         var repaired = new List<string>(args.Length);
         bool changed = false;
         foreach (string arg in args)
@@ -692,6 +689,16 @@ internal static class CdnCommand
             return 1;
         }
     }
+
+    private static string DescribeContentType(ContentType contentType) =>
+        contentType switch
+        {
+            ContentType.Map => "maps",
+            ContentType.Stage => "stages",
+            ContentType.Avatar => "avatars",
+            ContentType.Playlist => "playlists",
+            _ => contentType.ToString().ToLowerInvariant(),
+        };
 
     private static int PrintMirrorResult(
         ContentType contentType,

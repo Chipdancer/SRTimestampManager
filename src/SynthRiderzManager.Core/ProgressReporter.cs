@@ -64,6 +64,7 @@ namespace SynthRiderzManager.Core
 
         public void Start(string title)
         {
+            CancellationContext.SetPhase(title);
             _title = title;
             _lastStatus = null;
             _lastDetail = null;
@@ -86,6 +87,7 @@ namespace SynthRiderzManager.Core
 
         public void Status(string message)
         {
+            CancellationContext.SetStatus(message);
             if (_live)
             {
                 if (_appendOnly && string.Equals(_lastStatus, message, StringComparison.Ordinal))
@@ -109,6 +111,7 @@ namespace SynthRiderzManager.Core
 
         public void Detail(string message)
         {
+            CancellationContext.SetDetail(message);
             if (_live)
             {
                 if (_appendOnly && string.Equals(_lastDetail, message, StringComparison.Ordinal))
@@ -176,6 +179,7 @@ namespace SynthRiderzManager.Core
 
         public void Phase(string message)
         {
+            CancellationContext.SetPhase(message);
             if (!_live)
             {
                 if (_infoWhenNotLive)

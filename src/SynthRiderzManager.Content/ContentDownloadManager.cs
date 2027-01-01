@@ -255,6 +255,7 @@ namespace SynthRiderzManager.Content
                             continue;
                         }
 
+                        CancellationContext.SetItem(DescribeTarget(target));
                         TargetDownloadOutcome outcome = await DownloadTargetAsync(
                             type,
                             target,

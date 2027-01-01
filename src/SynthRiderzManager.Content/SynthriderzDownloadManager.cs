@@ -3187,6 +3187,7 @@ namespace SynthRiderzManager.Content
         /// <returns></returns>
         public async Task<bool> DownloadMap(MapItem map, string destDir, CancellationToken cancellationToken = default)
         {
+            CancellationContext.SetItem(FormatBeatmap(map, "Downloading"));
             if (customFileManager.ShouldSkipMap(map) ||
                 customFileManager.ShouldSkipByPolicy(map, customFileManager.BypassDownloadPolicy))
             {

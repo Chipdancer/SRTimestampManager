@@ -77,6 +77,32 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public static void ProgressReporterRecordsCancellationContext()
+        {
+            CancellationContext.Reset();
+            try
+            {
+                var logger = new RecordingLogger();
+                using var operation = new ProgressReporter(logger);
+                operation.Start("Downloading CDN archives...");
+                operation.Status("Downloading CDN archives: 2/5 files");
+                operation.Detail("3 downloaded | 1 skipped");
+                CancellationContext.SetItem("maps/42/song.synth (song.synth)");
+
+                CancellationDetails details = CancellationContext.GetDetails();
+
+                Assert.Equal("Downloading CDN archives...", details.Phase);
+                Assert.Equal("Downloading CDN archives: 2/5 files", details.Status);
+                Assert.Equal("3 downloaded | 1 skipped", details.Detail);
+                Assert.Equal("maps/42/song.synth (song.synth)", details.Item);
+            }
+            finally
+            {
+                CancellationContext.Reset();
+            }
+        }
+
+        [Fact]
         public void VerboseModeEnablesVerboseLoggingForEveryLogger()
         {
             try

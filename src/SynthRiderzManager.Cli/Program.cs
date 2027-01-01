@@ -17,6 +17,7 @@ internal static class Program
         bool printBanner,
         bool configureDebug)
     {
+        args = CdnCommand.RepairWindowsQuotedArguments(args);
         bool debug = args.Any(IsDebug);
         bool verbose = args.Any(IsVerbose);
         if (debug || verbose)
@@ -28,6 +29,7 @@ internal static class Program
         {
             ConsoleLogHandler.DebugMode = debug;
             ConsoleLogHandler.VerboseMode = verbose;
+            CancellationContext.Reset();
             FileLogWriter.Start();
         }
 
@@ -46,6 +48,7 @@ internal static class Program
             {
                 ConsoleLogHandler.DebugMode = false;
                 ConsoleLogHandler.VerboseMode = false;
+                CancellationContext.Reset();
                 FileLogWriter.Stop();
             }
         }
@@ -90,6 +93,7 @@ internal static class Program
 
         string command = args[0].ToLowerInvariant();
         string[] commandArgs = args.Skip(1).ToArray();
+        CancellationContext.SetOperation(DescribeCancelledOperation(command, commandArgs));
         try
         {
             switch (command)
@@ -120,8 +124,39 @@ internal static class Program
         }
         catch (OperationCanceledException)
         {
-            ConsoleOutput.WriteInfo($"Cancelled {DescribeCancelledOperation(command, commandArgs)}.");
+            WriteCancellationNotice(DescribeCancelledOperation(command, commandArgs));
             return 130;
+        }
+    }
+
+    internal static void WriteCancellationNotice(string fallbackOperation)
+    {
+        CancellationDetails details = CancellationContext.GetDetails();
+        string operation = details.Operation ?? fallbackOperation;
+        ConsoleOutput.WriteInfo($"Cancelled {operation}.");
+
+        if (!string.IsNullOrWhiteSpace(details.Phase) &&
+            !string.Equals(details.Phase, operation, StringComparison.OrdinalIgnoreCase))
+        {
+            ConsoleOutput.WriteInfo($"  Phase: {details.Phase}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(details.Status) &&
+            !string.Equals(details.Status, details.Phase, StringComparison.OrdinalIgnoreCase))
+        {
+            ConsoleOutput.WriteInfo($"  Status: {details.Status}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(details.Detail) &&
+            !string.Equals(details.Detail, details.Status, StringComparison.OrdinalIgnoreCase))
+        {
+            ConsoleOutput.WriteInfo($"  Detail: {details.Detail}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(details.Item) &&
+            !string.Equals(details.Item, details.Detail, StringComparison.OrdinalIgnoreCase))
+        {
+            ConsoleOutput.WriteInfo($"  Current item: {details.Item}");
         }
     }
 

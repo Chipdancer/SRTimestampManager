@@ -309,6 +309,22 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CdnCommand_RepairsDebugAfterPowerShellTrailingBackslashQuote()
+        {
+            Assert.True(CdnCommand.TryRepairWindowsQuotedArgument(
+                @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror\""  --type all --all --debug",
+                out string[] parts));
+
+            Assert.Equal(
+                new[]
+                {
+                    @"C:\Program Files (x86)\Steam\steamapps\common\SynthRidersShared\Z Mirror\",
+                    "--type", "all", "--all", "--debug",
+                },
+                parts);
+        }
+
+        [Fact]
         public void CdnCommand_RepairsPowerShellConsumedBackslashQuote()
         {
             Assert.True(CdnCommand.TryRepairWindowsQuotedArgument(
