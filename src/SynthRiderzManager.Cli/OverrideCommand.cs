@@ -361,5 +361,9 @@ internal static class OverrideCommand
         Console.WriteLine();
         ConsoleOutput.WriteHelpLine("The override is stored in the API cache and used everywhere the cached");
         ConsoleOutput.WriteHelpLine("API metadata is read. Clear it to return to the original API values.");
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpSection("Common options");
+        ConsoleOutput.WriteHelpLine("  --verbose    Show detailed processing and request logs.");
+        ConsoleOutput.WriteHelpLine("  --debug      Enable verbose logs and append every progress line.");
     }
 }

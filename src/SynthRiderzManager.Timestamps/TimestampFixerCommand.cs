@@ -29,7 +29,7 @@ namespace SynthRiderzManager.Timestamps
             bool fixSongNames = false;
             bool archiveDrafts = false;
             bool purge = false;
-            bool verbose = false;
+            bool verbose = ConsoleLogHandler.VerboseMode;
             bool dryRun = false;
             var types = new List<ContentType>();
             var positional = new List<string>();
@@ -369,6 +369,8 @@ namespace SynthRiderzManager.Timestamps
             ConsoleOutput.WriteHelpLine("      Show what would change without writing files or databases.");
             ConsoleOutput.WriteHelpLine("  --verbose");
             ConsoleOutput.WriteHelpLine("      Show detailed processing logs.");
+            ConsoleOutput.WriteHelpLine("  --debug");
+            ConsoleOutput.WriteHelpLine("      Enable verbose logs and append every progress line instead of overwriting it.");
             ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
             ConsoleOutput.WriteHelpLine("      Read encrypted .synth metadata with a runtime-only password. Use one option.");
         }

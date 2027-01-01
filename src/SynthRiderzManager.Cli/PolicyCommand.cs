@@ -654,6 +654,10 @@ internal static class PolicyCommand
         ConsoleOutput.WriteHelpLine("Policy decisions report explicit reasons; --allow-uploader and --allow-content override");
         ConsoleOutput.WriteHelpLine("one block, and --override-policy --reason bypasses policy for a single download run.");
         Console.WriteLine();
+        ConsoleOutput.WriteHelpSection("Common options");
+        ConsoleOutput.WriteHelpLine("  --verbose    Show detailed processing and request logs.");
+        ConsoleOutput.WriteHelpLine("  --debug      Enable verbose logs and append every progress line.");
+        Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Displayed settings");
         ConsoleOutput.WriteHelpLine("  srm policy show lists thresholds, map filter defaults, blocked uploaders, and");
         ConsoleOutput.WriteHelpLine("  blocked content.");

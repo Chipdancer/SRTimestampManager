@@ -48,7 +48,7 @@ public class DownloadAllCommand
         bool refreshTimestamps = false;
         bool useSynplicity = false;
         bool useTorrent = false;
-        bool verbose = false;
+        bool verbose = ConsoleLogHandler.VerboseMode;
         PublishedMapPeriod since = PublishedMapPeriod.Incremental;
         bool sinceSpecified = false;
         int startId = 1;
@@ -1007,6 +1007,8 @@ public class DownloadAllCommand
         WriteHelpLine("  those files are kept and a notice is logged.");
         WriteHelpLine("--verbose");
         WriteHelpLine("  Show detailed processing and request logs.");
+        WriteHelpLine("--debug");
+        WriteHelpLine("  Enable verbose logs and append every progress line instead of overwriting it.");
         WriteHelpLine("--synth-password <value> | --synth-password-file <path>");
         WriteHelpLine("  Read encrypted .synth metadata with a runtime-only password. Use one option.");
     }

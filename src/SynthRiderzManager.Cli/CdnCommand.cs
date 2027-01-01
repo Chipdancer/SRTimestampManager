@@ -40,7 +40,7 @@ internal static class CdnCommand
             {
                 sourceDirectory = Path.GetFullPath(options.SourceDirectory);
             }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 argumentErrors.Add($"Invalid source directory: {e.Message}");
                 return InvalidArguments(argumentErrors);
@@ -81,7 +81,7 @@ internal static class CdnCommand
         bool includeUnpublished = options.IncludeUnpublished;
         bool verifyEtag = options.VerifyEtag;
         bool raw = options.Raw;
-        bool verbose = options.Verbose;
+        bool verbose = options.Verbose || ConsoleLogHandler.VerboseMode;
         int? startId = options.StartId;
         int? endId = options.EndId;
         int maxConcurrentDownloads = options.MaxConcurrentDownloads;
@@ -149,7 +149,7 @@ internal static class CdnCommand
         {
             fullOutput = Path.GetFullPath(directory);
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"Invalid output path: {e.Message}");
             return 2;
@@ -192,12 +192,7 @@ internal static class CdnCommand
                     cancellation.Token);
                 await apiCache.SaveApiCache();
             }
-            catch (OperationCanceledException)
-            {
-                ConsoleOutput.WriteErrorLine("CDN mirror cancelled.");
-                return 1;
-            }
-            catch (Exception e)
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 ConsoleOutput.WriteErrorLine($"CDN mirror failed: {e.Message}");
                 return 1;
@@ -232,12 +227,7 @@ internal static class CdnCommand
                 cancellation.Token);
             return PrintMirrorResult(contentType, dryRun, result);
         }
-        catch (OperationCanceledException)
-        {
-            ConsoleOutput.WriteErrorLine("CDN mirror cancelled.");
-            return 1;
-        }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"CDN mirror failed: {e.Message}");
             return 1;
@@ -462,12 +452,7 @@ internal static class CdnCommand
 
             return result.Success ? 0 : 1;
         }
-        catch (OperationCanceledException)
-        {
-            ConsoleOutput.WriteErrorLine("CDN install cancelled.");
-            return 1;
-        }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"CDN install failed: {e.Message}");
             return 1;
@@ -569,13 +554,7 @@ internal static class CdnCommand
 
             return result.Success ? 0 : 1;
         }
-        catch (OperationCanceledException)
-        {
-            ConsoleOutput.WriteErrorLine(
-                $"CDN {contentType.ToString().ToLowerInvariant()} install cancelled.");
-            return 1;
-        }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine(
                 $"CDN {contentType.ToString().ToLowerInvariant()} install failed: {e.Message}");
@@ -707,12 +686,7 @@ internal static class CdnCommand
 
             return result.Success ? 0 : 1;
         }
-        catch (OperationCanceledException)
-        {
-            ConsoleOutput.WriteErrorLine("CDN content install cancelled.");
-            return 1;
-        }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"CDN content install failed: {e.Message}");
             return 1;
@@ -805,6 +779,7 @@ internal static class CdnCommand
         ConsoleOutput.WriteHelpLine("  --max-concurrent <1-16>    Parallel downloads. Default: 4.");
         ConsoleOutput.WriteHelpLine("  --timeout <10-3600>        Per-request timeout in seconds. Default: 120.");
         ConsoleOutput.WriteHelpLine("  --verbose                  Show listing pages and skipped files.");
+        ConsoleOutput.WriteHelpLine("  --debug                    Enable verbose logs and append every progress line.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
         ConsoleOutput.WriteHelpLine("  srm cdn install --dry-run");

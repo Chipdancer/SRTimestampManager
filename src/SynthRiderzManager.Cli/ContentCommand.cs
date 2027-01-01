@@ -44,7 +44,7 @@ internal static class ContentCommand
         bool includeUnpublished = false;
         bool bypassPolicy = false;
         bool dryRun = false;
-        bool verbose = false;
+        bool verbose = ConsoleLogHandler.VerboseMode;
         bool recheckRemoved = false;
         bool updateExistingTimestamps = false;
         bool includeAll = false;
@@ -399,7 +399,7 @@ internal static class ContentCommand
 
         string? contentKey = null;
         string? synthDir = null;
-        bool verbose = false;
+        bool verbose = ConsoleLogHandler.VerboseMode;
         var errors = new CliArgumentErrors();
         for (int i = 0; i < args.Length; i++)
         {
@@ -696,6 +696,8 @@ internal static class ContentCommand
         ConsoleOutput.WriteHelpLine("      --stagequest selects quest legacy.");
         ConsoleOutput.WriteHelpLine("  --verbose");
         ConsoleOutput.WriteHelpLine("      Show request and file details.");
+        ConsoleOutput.WriteHelpLine("  --debug");
+        ConsoleOutput.WriteHelpLine("      Enable verbose logs and append every progress line instead of overwriting it.");
         ConsoleOutput.WriteHelpLine("  --synth-password <value> | --synth-password-file <path>");
         ConsoleOutput.WriteHelpLine("      Read encrypted .synth metadata with a runtime-only password. Use one option.");
         ConsoleOutput.WriteHelpLine("  [directory]");

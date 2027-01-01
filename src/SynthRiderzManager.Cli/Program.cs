@@ -18,14 +18,16 @@ internal static class Program
         bool configureDebug)
     {
         bool debug = args.Any(IsDebug);
-        if (debug)
+        bool verbose = args.Any(IsVerbose);
+        if (debug || verbose)
         {
-            args = args.Where(arg => !IsDebug(arg)).ToArray();
+            args = args.Where(arg => !IsDebug(arg) && !IsVerbose(arg)).ToArray();
         }
 
         if (configureDebug)
         {
             ConsoleLogHandler.DebugMode = debug;
+            ConsoleLogHandler.VerboseMode = verbose;
             FileLogWriter.Start();
         }
 
@@ -43,6 +45,7 @@ internal static class Program
             if (configureDebug)
             {
                 ConsoleLogHandler.DebugMode = false;
+                ConsoleLogHandler.VerboseMode = false;
                 FileLogWriter.Stop();
             }
         }
@@ -117,7 +120,7 @@ internal static class Program
         }
         catch (OperationCanceledException)
         {
-            ConsoleOutput.WriteBody($"Cancelled {DescribeCancelledOperation(command, commandArgs)}.");
+            ConsoleOutput.WriteInfo($"Cancelled {DescribeCancelledOperation(command, commandArgs)}.");
             return 130;
         }
     }
@@ -204,6 +207,9 @@ internal static class Program
     private static bool IsDebug(string arg) =>
         arg.Equals("--debug", StringComparison.OrdinalIgnoreCase);
 
+    private static bool IsVerbose(string arg) =>
+        arg.Equals("--verbose", StringComparison.OrdinalIgnoreCase);
+
     private static string GetVersion()
     {
         Version? version = Assembly.GetExecutingAssembly().GetName().Version;
@@ -262,7 +268,7 @@ internal static class Program
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Common options");
         ConsoleOutput.WriteHelpLine("  --help, -h    Show help. Use after a command for command-specific options.");
-        ConsoleOutput.WriteHelpLine("  --verbose     Show detailed processing and request logs where supported.");
+        ConsoleOutput.WriteHelpLine("  --verbose     Show detailed processing and request logs.");
         ConsoleOutput.WriteHelpLine("  --debug       Enable verbose logs and append every progress line instead of overwriting it.");
         ConsoleOutput.WriteHelpLine("  --dry-run     Preview changes where supported.");
         ConsoleOutput.WriteHelpLine("  --version, -V Show the program version.");

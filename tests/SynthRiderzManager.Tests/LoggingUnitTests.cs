@@ -77,6 +77,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void VerboseModeEnablesVerboseLoggingForEveryLogger()
+        {
+            try
+            {
+                ConsoleLogHandler.VerboseMode = true;
+                var logger = new ConsoleLogHandler { Verbose = false };
+
+                Assert.True(logger.Verbose);
+                Assert.True(ConsoleLogHandler.DebugMode || logger.Verbose);
+            }
+            finally
+            {
+                ConsoleLogHandler.VerboseMode = false;
+            }
+        }
+
+        [Fact]
         public static void GetLogColor_ColorsTheInstalledScanSummaryAsSuccess()
         {
             Assert.Equal(

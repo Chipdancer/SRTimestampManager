@@ -140,6 +140,7 @@ namespace SynthRiderzManager.Core
 #endif
 
         private static readonly AsyncLocal<bool> DebugModeState = new();
+        private static readonly AsyncLocal<bool> VerboseModeState = new();
 
         // Debug runs append every progress update as a new line so redirected console
         // captures and terminal scrollback keep the complete sequence.
@@ -149,12 +150,20 @@ namespace SynthRiderzManager.Core
             set => DebugModeState.Value = value;
         }
 
+        // Program applies --verbose globally so every command's logger sees it, even
+        // when the command's own option parser does not know the flag.
+        public static bool VerboseMode
+        {
+            get => VerboseModeState.Value;
+            set => VerboseModeState.Value = value;
+        }
+
         public bool AppendsProgressLines => DebugMode;
 
         private bool _verbose;
         public bool Verbose
         {
-            get => DebugMode || _verbose;
+            get => DebugMode || VerboseMode || _verbose;
             set => _verbose = value;
         }
 

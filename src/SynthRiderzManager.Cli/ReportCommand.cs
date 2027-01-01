@@ -372,7 +372,7 @@ internal static class ReportCommand
         }
 
         bool refresh = false;
-        bool verbose = false;
+        bool verbose = ConsoleLogHandler.VerboseMode;
         bool onlySpecified = false;
         string? synthDir = null;
         var selectedTypes = new HashSet<ContentType>(Enum.GetValues<ContentType>());
@@ -1326,6 +1326,10 @@ internal static class ReportCommand
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Availability categories for `srm report summary --only/--exclude`:");
         WriteAvailabilityCategoryHelp();
+        Console.WriteLine();
+        ConsoleOutput.WriteHelpSection("Common options");
+        ConsoleOutput.WriteHelpLine("  --verbose    Show detailed processing and request logs.");
+        ConsoleOutput.WriteHelpLine("  --debug      Enable verbose logs and append every progress line.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
         ConsoleOutput.WriteHelpLine("  srm report beatmap:342");

@@ -52,7 +52,7 @@ internal static class CdnBackfillCommand
         {
             library = Path.GetFullPath(ContentRootResolver.Normalize(libraryArgument));
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"Invalid library path: {e.Message}");
             return 2;
@@ -70,7 +70,7 @@ internal static class CdnBackfillCommand
         {
             mirror = Path.GetFullPath(ContentRootResolver.Normalize(mirrorArgument));
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"Invalid mirror path: {e.Message}");
             return 2;
@@ -98,12 +98,7 @@ internal static class CdnBackfillCommand
                 cancellation.Token);
             return PrintResult(result, library, mirror, options.DryRun, logger);
         }
-        catch (OperationCanceledException)
-        {
-            ConsoleOutput.WriteErrorLine("CDN backfill cancelled.");
-            return 1;
-        }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             ConsoleOutput.WriteErrorLine($"CDN backfill failed: {e.Message}");
             return 1;
@@ -277,6 +272,7 @@ internal static class CdnBackfillCommand
         ConsoleOutput.WriteHelpLine("  --dry-run    Report missing assets without writing files.");
         ConsoleOutput.WriteHelpLine("  --overwrite  Replace a mirror file when the target already exists.");
         ConsoleOutput.WriteHelpLine("  --verbose    Show scan details and skipped files.");
+        ConsoleOutput.WriteHelpLine("  --debug      Enable verbose logs and append every progress line.");
         Console.WriteLine();
         ConsoleOutput.WriteHelpSection("Examples");
         ConsoleOutput.WriteHelpLine("  srm cdn backfill \"C:\\...\\SynthRidersUC\" --source D:\\SynthRiderzCDN --dry-run");

@@ -374,6 +374,28 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Srm_GlobalVerboseAndDebugAreAcceptedByEveryCommand()
+        {
+            using var capture = new ConsoleCapture();
+
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "policy", "show", "--verbose" }));
+            Assert.DoesNotContain("Unknown option", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { _contentRoot, "policy", "show", "--debug" }));
+            Assert.DoesNotContain("Unknown option", capture.Error);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "override", "--help", "--verbose" }));
+            Assert.Contains("--debug", capture.Out);
+
+            capture.Clear();
+            Assert.Equal(0, await Program.RunAsync(new[] { "cdn", "--help", "--debug" }));
+            Assert.Contains("--verbose", capture.Out);
+            Assert.Contains("--debug", capture.Out);
+        }
+
+        [Fact]
         public async Task Srm_DownloadValidatesSinceAndIdRanges()
         {
             using var capture = new ConsoleCapture();
