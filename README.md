@@ -766,6 +766,18 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.17
+
+- `--verbose` and `--debug` are accepted by every command, including `cdn mirror`,
+  `policy`, and `override`. `--verbose` enables the detailed processing rows for the whole
+  run, and `--debug` implies verbose while appending every progress update instead of
+  overwriting it.
+- Normal downloads print each completed beatmap row, so the maps that were downloaded are
+  visible without `--verbose`.
+- Cancelling with Ctrl+C prints one info-blue notice that names the active operation, such
+  as `Cancelled beatmap download.` or `Cancelled CDN operation.`, and exits with code 130.
+  CDN commands no longer turn cancellation into an error line.
+
 ## Version 1.26.16
 
 - `Content Reconciliation: ...` now prints at normal verbosity without an `[INFO]` prefix.
