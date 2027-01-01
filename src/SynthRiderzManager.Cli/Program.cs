@@ -117,9 +117,32 @@ internal static class Program
         }
         catch (OperationCanceledException)
         {
-            ConsoleOutput.WriteWarning("Cancelled.");
+            ConsoleOutput.WriteBody($"Cancelled {DescribeCancelledOperation(command, commandArgs)}.");
             return 130;
         }
+    }
+
+    internal static string DescribeCancelledOperation(string command, string[] commandArgs)
+    {
+        if (command.Equals("download", StringComparison.OrdinalIgnoreCase) &&
+            ContentCommand.IsContentRequest(commandArgs))
+        {
+            return ContentCommand.IsBeatmapOnlyRequest(commandArgs)
+                ? "beatmap download"
+                : "content download";
+        }
+
+        return command.ToLowerInvariant() switch
+        {
+            "download" => "beatmap download",
+            "fix" => "timestamp fix",
+            "content" => "content operation",
+            "cdn" => "CDN operation",
+            "policy" => "policy update",
+            "report" => "report",
+            "override" => "override",
+            _ => command,
+        };
     }
 
     internal static string[] NormalizeArguments(string[] args)

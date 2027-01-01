@@ -519,6 +519,12 @@ internal static class ContentCommand
             arg.Equals("--type", StringComparison.OrdinalIgnoreCase) ||
             arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase));
 
+    internal static bool IsBeatmapOnlyRequest(string[] args)
+    {
+        List<ContentType>? types = TryGetRequestedTypes(args);
+        return types is { Count: 1 } && types[0] == ContentType.Map;
+    }
+
     private static List<ContentType>? TryGetRequestedTypes(string[] args)
     {
         var types = new List<ContentType>();

@@ -579,6 +579,22 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void InfoRowLog_PrintsDownloadedBeatmapWithoutVerbose()
+        {
+            var console = new FakeConsole { WindowWidth = 120 };
+            var logger = new ConsoleLogHandler(console);
+            var progress = new ProgressReporter(logger);
+
+            progress.Start("Downloading beatmaps...");
+            progress.Event("Downloaded beatmap: ID 1 | Title: Test");
+            progress.Close();
+
+            Assert.Contains(
+                console.Rows,
+                row => row.Contains("Downloaded beatmap: ID 1 | Title: Test"));
+        }
+
+        [Fact]
         public void RowLog_AlternatesDownloadedBeatmapShades()
         {
             var console = new FakeConsole { WindowWidth = 120 };

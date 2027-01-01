@@ -357,6 +357,23 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void CancelledOperationNamesTheActiveCommand()
+        {
+            Assert.Equal(
+                "beatmap download",
+                Program.DescribeCancelledOperation("download", new[] { "--type", "beatmaps" }));
+            Assert.Equal(
+                "content download",
+                Program.DescribeCancelledOperation("download", new[] { "--type", "avatars" }));
+            Assert.Equal(
+                "timestamp fix",
+                Program.DescribeCancelledOperation("fix", Array.Empty<string>()));
+            Assert.Equal(
+                "CDN operation",
+                Program.DescribeCancelledOperation("cdn", Array.Empty<string>()));
+        }
+
+        [Fact]
         public async Task Srm_DownloadValidatesSinceAndIdRanges()
         {
             using var capture = new ConsoleCapture();

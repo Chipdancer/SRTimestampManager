@@ -799,7 +799,7 @@ namespace SynthRiderzManager.Content
                     if (await pending.Task)
                     {
                         successfulDownloads++;
-                        LogRow(FormatBeatmap(pending.Map, "Downloaded"));
+                        LogInfoRow(FormatBeatmap(pending.Map, "Downloaded"));
                     }
                     else
                     {
@@ -3093,7 +3093,7 @@ namespace SynthRiderzManager.Content
                     if (await pending.Task)
                     {
                         successfulDownloads++;
-                        LogRow(FormatBeatmap(pending.Map, "Downloaded"));
+                        LogInfoRow(FormatBeatmap(pending.Map, "Downloaded"));
                     }
                     else
                     {
@@ -3497,6 +3497,8 @@ namespace SynthRiderzManager.Content
         }
 
         private void LogRow(string message) => _progress.Event(message, verboseOnly: true);
+
+        private void LogInfoRow(string message) => _progress.Event(message);
 
         /// <summary>
         /// Gets all map metadata from the site and uses that to fix local timestamps
