@@ -362,6 +362,23 @@ namespace SynthRiderzManager.Content
             return new Uri(url);
         }
 
+        internal static string NormalizeRemoteFileName(ContentType contentType, string fileName)
+        {
+            if (ContentTypeCatalog.Get(contentType).UsesArchiveLayout)
+            {
+                return fileName;
+            }
+
+            const string placeholder = "undefined-";
+            while (fileName.StartsWith(placeholder, StringComparison.OrdinalIgnoreCase) &&
+                fileName.Length > placeholder.Length)
+            {
+                fileName = fileName[placeholder.Length..];
+            }
+
+            return fileName;
+        }
+
         private static CdnContentFile? ParseFile(
             XElement entry,
             ContentType contentType,
@@ -402,23 +419,25 @@ namespace SynthRiderzManager.Content
                 return null;
             }
 
-            string fileName = segments[^1];
+            string rawFileName = segments[^1];
             if (!spec.Extensions.Any(extension =>
-                    string.Equals(Path.GetExtension(fileName), extension, StringComparison.OrdinalIgnoreCase)))
+                    string.Equals(Path.GetExtension(rawFileName), extension, StringComparison.OrdinalIgnoreCase)))
             {
                 return null;
             }
 
-            if (!string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal) ||
-                fileName.IndexOfAny(InvalidFileNameChars) >= 0 ||
-                fileName.Any(char.IsControl) ||
-                fileName.EndsWith(' ') ||
-                fileName.EndsWith('.') ||
-                fileName is "." or "..")
+            if (!string.Equals(Path.GetFileName(rawFileName), rawFileName, StringComparison.Ordinal) ||
+                rawFileName.IndexOfAny(InvalidFileNameChars) >= 0 ||
+                rawFileName.Any(char.IsControl) ||
+                rawFileName.EndsWith(' ') ||
+                rawFileName.EndsWith('.') ||
+                rawFileName is "." or "..")
             {
                 logger.ErrorLog($"Skipping unsafe CDN filename '{key}'.");
                 return null;
             }
+
+            string fileName = NormalizeRemoteFileName(contentType, rawFileName);
 
             _ = long.TryParse(
                 entry.Element(S3Namespace + "Size")?.Value,

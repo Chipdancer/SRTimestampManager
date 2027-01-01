@@ -112,7 +112,7 @@ namespace SynthRiderzManager.Content
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     processed++;
-                    progress.Status($"Downloading {typeLabel} {item.id}...");
+                    progress.Status($"Downloading {DescribeItem(contentType, item)}...");
                     progress.Detail(
                         $"{NumberFormatter.FormatCount(processed)}/{NumberFormatter.FormatCount(selected.Count)} | " +
                         $"{NumberFormatter.FormatCount(downloaded)} downloaded | " +
@@ -288,6 +288,41 @@ namespace SynthRiderzManager.Content
             }
 
             return new Uri(_contentApiSource.BaseUrl + "/" + downloadUrl.TrimStart('/'));
+        }
+
+        internal static string DescribeItem(ContentType contentType, ContentItem item)
+        {
+            string typeLabel = contentType.ToString().ToLowerInvariant();
+            string? name = CleanLabel(item.name);
+            if (name == null)
+            {
+                name = CleanLabel(Path.GetFileNameWithoutExtension(
+                    item.filename_original ?? item.filename ?? ""));
+            }
+            string? creator = CleanLabel(item.user?.username);
+            string label = $"{typeLabel} {item.id}";
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                label += $": {name}";
+            }
+            if (!string.IsNullOrWhiteSpace(creator))
+            {
+                label += $" | by {creator}";
+            }
+            return label;
+        }
+
+        private static string? CleanLabel(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+            string trimmed = value.Trim();
+            return trimmed.Equals("undefined", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Equals("null", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : trimmed;
         }
     }
 }

@@ -47,17 +47,18 @@ namespace SynthRiderzManager.Core
                     stageTemplate);
             }
 
-            string nameKey = Slug(name);
+            string nameKey = Slug(CleanPlaceholder(name));
             if (nameKey.Length == 0)
             {
-                nameKey = Slug(Path.GetFileNameWithoutExtension(normalizedSource));
+                nameKey = Slug(StripPlaceholderPrefix(
+                    Path.GetFileNameWithoutExtension(normalizedSource)));
             }
             if (nameKey.Length == 0)
             {
                 nameKey = DefaultName(type);
             }
 
-            string authorKey = Slug(author);
+            string authorKey = Slug(CleanPlaceholder(author));
             return Join(id, nameKey, authorKey) + extension;
         }
 
@@ -168,17 +169,18 @@ namespace SynthRiderzManager.Core
             int releaseVersion = parts.Version > 0 ? parts.Version : version;
             bool showVersion = includeStageVersion ?? releaseVersion > 1;
 
-            string title = SanitizeFileNamePart(name);
+            string title = SanitizeFileNamePart(CleanPlaceholder(name));
             if (title.Length == 0)
             {
-                title = SanitizeFileNamePart(Path.GetFileNameWithoutExtension(sourceFileName));
+                title = SanitizeFileNamePart(StripPlaceholderPrefix(
+                    Path.GetFileNameWithoutExtension(sourceFileName)));
             }
             if (title.Length == 0)
             {
                 title = DefaultName(ContentType.Stage);
             }
 
-            string creator = SanitizeFileNamePart(author);
+            string creator = SanitizeFileNamePart(CleanPlaceholder(author));
             string versionPart = showVersion && releaseVersion > 0
                 ? $" (v{releaseVersion})"
                 : "";
@@ -209,6 +211,32 @@ namespace SynthRiderzManager.Core
             }
 
             return parts.Version > 1 ? "Remastered v2" : "Legacy v1";
+        }
+
+        private static string? CleanPlaceholder(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            string trimmed = value.Trim();
+            return trimmed.Equals("undefined", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.Equals("null", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : trimmed;
+        }
+
+        private static string StripPlaceholderPrefix(string? fileName)
+        {
+            const string placeholder = "undefined-";
+            string value = fileName ?? "";
+            while (value.StartsWith(placeholder, StringComparison.OrdinalIgnoreCase) &&
+                value.Length > placeholder.Length)
+            {
+                value = value[placeholder.Length..];
+            }
+            return value;
         }
 
         private static string SanitizeFileNamePart(string? value)

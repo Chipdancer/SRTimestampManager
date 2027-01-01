@@ -66,6 +66,73 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task Catalog_RemovesUndefinedPlaceholderFromStageFileNames()
+        {
+            using var server = new TestHttpServer();
+            const string rawKey = "models/stages/120/undefined-Epic-Twilight-PC-v1.stage";
+            server.Enqueue(200, ListingXml(null, (rawKey, 10, null)));
+
+            var catalog = new CdnCatalog(server.BaseUrl);
+            IReadOnlyList<CdnContentFile> files = await catalog.ListContentFilesAsync(
+                ContentType.Stage,
+                _logger,
+                CancellationToken.None);
+
+            CdnContentFile file = Assert.Single(files);
+            Assert.Equal(rawKey, file.Key);
+            Assert.Equal("Epic-Twilight-PC-v1.stage", file.FileName);
+        }
+
+        [Fact]
+        public void Catalog_KeepsUndefinedInBeatmapFileNames()
+        {
+            Assert.Equal(
+                "undefined-song.synth",
+                CdnCatalog.NormalizeRemoteFileName(ContentType.Map, "undefined-song.synth"));
+        }
+
+        [Fact]
+        public void CdnBulkDownloader_ProgressNamesTheContentType()
+        {
+            Assert.Equal(
+                "Downloading CDN stages: 2/5 files",
+                CdnBulkDownloader.BuildProgressMessage(ContentType.Stage, 2, 5));
+            Assert.Equal(
+                "Downloading CDN avatars: 1/1 file",
+                CdnBulkDownloader.BuildProgressMessage(ContentType.Avatar, 1, 1));
+        }
+
+        [Fact]
+        public void ApiContentArchiver_DescribesItemsWithNameAndCreator()
+        {
+            var item = new ContentItem
+            {
+                id = 88,
+                name = "Minecraft Enderman Girl",
+                user = new User { username = "BeeWitcht" },
+            };
+
+            Assert.Equal(
+                "avatar 88: Minecraft Enderman Girl | by BeeWitcht",
+                ApiContentArchiver.DescribeItem(ContentType.Avatar, item));
+        }
+
+        [Fact]
+        public void ApiContentArchiver_FallsBackToFilenameWhenTheNameIsUndefined()
+        {
+            var item = new ContentItem
+            {
+                id = 89,
+                name = "undefined",
+                filename_original = "MichuPup.vrm",
+            };
+
+            Assert.Equal(
+                "avatar 89: MichuPup",
+                ApiContentArchiver.DescribeItem(ContentType.Avatar, item));
+        }
+
+        [Fact]
         public async Task Catalog_LogsATimedSummaryWithQualifiedPlurals()
         {
             using var server = new TestHttpServer();
@@ -545,6 +612,33 @@ namespace SynthRiderzManager.Tests
                 quest,
                 await File.ReadAllTextAsync(Path.Combine(
                     output, "models", "stages", "174", Path.GetFileName(questKey))));
+        }
+
+        [Fact]
+        public async Task DownloadAsync_RenamesLegacyUndefinedStageFileBeforeSkipping()
+        {
+            using var server = new TestHttpServer();
+            const string rawKey = "models/stages/120/undefined-Epic-Twilight-PC-v1.stage";
+            const string payload = "stage payload";
+            server.Enqueue(200, ListingXml(null, (rawKey, Encoding.UTF8.GetByteCount(payload), null)));
+            string output = Path.Combine(_directory, "cdn-stage-legacy");
+            string legacyDirectory = Path.Combine(output, "models", "stages", "120");
+            Directory.CreateDirectory(legacyDirectory);
+            string legacyPath = Path.Combine(legacyDirectory, Path.GetFileName(rawKey));
+            await File.WriteAllTextAsync(legacyPath, payload);
+
+            var downloader = new CdnBulkDownloader(new CdnCatalog(server.BaseUrl), _logger);
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    ContentType: ContentType.Stage,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Skipped);
+            Assert.True(File.Exists(Path.Combine(
+                legacyDirectory, "Epic-Twilight-PC-v1.stage")));
+            Assert.False(File.Exists(legacyPath));
         }
 
         [Fact]

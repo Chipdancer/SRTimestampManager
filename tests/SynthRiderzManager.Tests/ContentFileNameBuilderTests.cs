@@ -24,6 +24,20 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void Build_StageTreatsUndefinedNameAsMissing()
+        {
+            string fileName = ContentFileNameBuilder.Build(
+                ContentType.Stage,
+                120,
+                "undefined",
+                null,
+                version: 1,
+                sourceFileName: "undefined-Epic-Twilight-PC-v1.stage");
+
+            Assert.Equal("Epic-Twilight-PC-v1 (#120) (Legacy v1).stage", fileName);
+        }
+
+        [Fact]
         public void Build_PlaylistUsesIdNameAndOwnerInThatOrder()
         {
             string fileName = ContentFileNameBuilder.Build(
