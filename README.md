@@ -766,6 +766,19 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.20
+
+- Long-running maintenance paths now use the shared progress reporter. CDN avatar and
+  playlist status checks, `srm report summary` beatmap scans, draft archiving, and
+  duplicate map cleanup show a status line and processed counts instead of going silent
+  until the final summary.
+- `srm cdn mirror` keeps a permanent row for every downloaded, replaced, renamed, or
+  already-current file, including when output is redirected, so stage updates remain
+  visible in normal, verbose, and debug modes.
+- CDN mirror progress distinguishes the stage ID count from the file count, for example
+  `Downloading CDN stages: 12/130 stage IDs | 24/275 files`, and progress rows use paths
+  relative to the mirror root.
+
 ## Version 1.26.19
 
 - Avatar and playlist downloads now show the item name and creator while fetching, for

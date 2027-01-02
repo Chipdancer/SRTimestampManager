@@ -1827,13 +1827,37 @@ namespace SynthRiderzManager.Content
         public async Task<int> ArchiveDraftsWithPublishedVersions(
             CancellationToken cancellationToken = default)
         {
+            using var progress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true);
+            string scanTitle = "Scanning installed beatmaps...";
+            progress.Start(scanTitle);
+            if (!progress.IsLive)
+            {
+                progress.Info(scanTitle);
+            }
+
             MapAvailabilityReport report = MapAvailabilityReport.Scan(
                 FileUtils.CustomSongsPath,
-                customFileManager.db);
+                customFileManager.db,
+                progress);
+            List<MapAvailabilityEntry> drafts = report.DraftsWithPublishedVersion;
+            progress.Status(
+                $"Archiving drafts with published versions: " +
+                $"{Pluralize.Count(drafts.Count, "candidate")}...");
             int movedCount = 0;
-            foreach (MapAvailabilityEntry draft in report.DraftsWithPublishedVersion)
+            int checkedCount = 0;
+            foreach (MapAvailabilityEntry draft in drafts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                checkedCount++;
+                progress.Status(
+                    $"Archiving drafts with published versions: " +
+                    $"{NumberFormatter.FormatCount(checkedCount)}/" +
+                    $"{NumberFormatter.FormatCount(drafts.Count)}...");
+                progress.Detail(
+                    $"{NumberFormatter.FormatCount(movedCount)} moved");
                 if (draft.SiteId is not > 0)
                 {
                     continue;
@@ -1864,7 +1888,7 @@ namespace SynthRiderzManager.Content
 
                 if (customFileManager.DryRun)
                 {
-                    LogRow(
+                    progress.Event(
                         $"Dry run: would move draft {PathDisplay.Relative(draft.FilePath)} " +
                         $"to {ArchiveFolders.OldDrafts}.");
                     movedCount++;
@@ -1882,7 +1906,8 @@ namespace SynthRiderzManager.Content
             {
                 logger.ErrorLog("Failed to save database after archiving drafts");
             }
-            logger.DebugLog($"Draft archive pass complete: {Pluralize.Count(movedCount, "file")} moved.");
+            progress.Complete(
+                $"Draft archive pass complete: {Pluralize.Count(movedCount, "file")} moved.");
             return movedCount;
         }
 
@@ -1992,6 +2017,17 @@ namespace SynthRiderzManager.Content
 
         public async Task<int> RemoveIdenticalMapCopies()
         {
+            using var progress = new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true);
+            string title = "Checking for identical duplicate map copies...";
+            progress.Start(title);
+            if (!progress.IsLive)
+            {
+                progress.Info(title);
+            }
+
             int removed = 0;
             foreach (string folder in new[]
                      {
@@ -2006,9 +2042,12 @@ namespace SynthRiderzManager.Content
                     StringComparison.OrdinalIgnoreCase)
                     ? Path.GetFullPath(FileUtils.CustomSongsPath)
                     : Path.Combine(FileUtils.CustomSongsPath, folder);
-                removed += await RemoveIdenticalMapCopiesInDirectory(directory);
+                removed += await RemoveIdenticalMapCopiesInDirectory(directory, progress);
             }
 
+            progress.Complete(
+                $"Identical duplicate map check complete: " +
+                $"{Pluralize.Count(removed, "file")} removed.");
             if (!customFileManager.DryRun &&
                 removed > 0 &&
                 !await customFileManager.db.Save(true))
@@ -2019,7 +2058,9 @@ namespace SynthRiderzManager.Content
             return removed;
         }
 
-        private async Task<int> RemoveIdenticalMapCopiesInDirectory(string directory)
+        private async Task<int> RemoveIdenticalMapCopiesInDirectory(
+            string directory,
+            ProgressReporter progress)
         {
             if (!Directory.Exists(directory))
             {
@@ -2041,7 +2082,18 @@ namespace SynthRiderzManager.Content
                 return 0;
             }
 
+            var groups = paths
+                .Select(path => (Path: path, Id: GetMapIdFromFileName(path)))
+                .Where(entry => entry.Id.HasValue)
+                .GroupBy(entry => entry.Id!.Value)
+                .ToList();
             int removed = 0;
+            int checkedGroups = 0;
+            int totalGroups = groups.Count;
+            progress.Status("Checking for identical duplicate map copies...");
+            progress.Detail(
+                $"Scanning {NumberFormatter.FormatCount(paths.Length)} files in " +
+                $"{PathDisplay.Relative(directory)}");
             bool headerWritten = false;
             void EnsureHeader()
             {
@@ -2055,11 +2107,17 @@ namespace SynthRiderzManager.Content
                 headerWritten = true;
             }
 
-            foreach (var group in paths
-                         .Select(path => (Path: path, Id: GetMapIdFromFileName(path)))
-                         .Where(entry => entry.Id.HasValue)
-                         .GroupBy(entry => entry.Id!.Value))
+            foreach (var group in groups)
             {
+                checkedGroups++;
+                if (checkedGroups == totalGroups || checkedGroups % 100 == 0)
+                {
+                    progress.Status("Checking for identical duplicate map copies...");
+                    progress.Detail(
+                        $"Checked {NumberFormatter.FormatCount(checkedGroups)}/" +
+                        $"{NumberFormatter.FormatCount(totalGroups)} map IDs | " +
+                        $"{NumberFormatter.FormatCount(removed)} removed");
+                }
                 List<string> ordered = group
                     .Select(entry => entry.Path)
                     .OrderBy(path => HasContentHashSuffix(path) ? 1 : 0)

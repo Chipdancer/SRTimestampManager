@@ -92,9 +92,41 @@ namespace SynthRiderzManager.Content
                 return new Dictionary<int, CdnContentStatus>();
             }
 
-            return ContentTypeCatalog.Get(contentType).UsesArchiveLayout
-                ? await GetMapStatusesAsync(ids, cancellationToken)
-                : await GetContentStatusesAsync(contentType, ids, cancellationToken);
+            if (ContentTypeCatalog.Get(contentType).UsesArchiveLayout)
+            {
+                return await GetMapStatusesAsync(ids, cancellationToken);
+            }
+
+            string typeLabel = ContentTypeCatalog.Get(contentType).DisplayNameLower;
+            string title = $"Checking SynthRiderz {typeLabel} status...";
+            using var progress = new ProgressReporter(
+                _logger,
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true);
+            progress.Start(title);
+            if (!progress.IsLive)
+            {
+                progress.Info(title);
+            }
+
+            try
+            {
+                IReadOnlyDictionary<int, CdnContentStatus> statuses =
+                    await GetContentStatusesAsync(
+                        contentType,
+                        typeLabel,
+                        ids,
+                        progress,
+                        cancellationToken);
+                progress.Complete(
+                    $"Checked SynthRiderz {typeLabel} status for " +
+                    $"{NumberFormatter.FormatCount(ids.Length)} {Pluralize.Word(ids.Length, "item")}.");
+                return statuses;
+            }
+            finally
+            {
+                progress.Close();
+            }
         }
 
         private async Task<IReadOnlyDictionary<int, CdnContentStatus>> GetMapStatusesAsync(
@@ -135,11 +167,15 @@ namespace SynthRiderzManager.Content
 
         private async Task<IReadOnlyDictionary<int, CdnContentStatus>> GetContentStatusesAsync(
             ContentType contentType,
+            string typeLabel,
             IReadOnlyCollection<int> ids,
+            ProgressReporter progress,
             CancellationToken cancellationToken)
         {
             var statuses = new Dictionary<int, CdnContentStatus>();
             int[] idArray = ids.ToArray();
+            int completed = 0;
+            progress.Status($"Checking SynthRiderz {typeLabel} status: 0/{idArray.Length}...");
             for (int offset = 0; offset < idArray.Length; offset += ParallelLookupLimit)
             {
                 int[] batch = idArray.Skip(offset).Take(ParallelLookupLimit).ToArray();
@@ -163,6 +199,13 @@ namespace SynthRiderzManager.Content
                             result.Item);
                     }
                 }
+
+                completed += results.Length;
+                progress.Status(
+                    $"Checking SynthRiderz {typeLabel} status: " +
+                    $"{NumberFormatter.FormatCount(completed)}/{NumberFormatter.FormatCount(idArray.Length)}...");
+                progress.Detail(
+                    $"{NumberFormatter.FormatCount(statuses.Count)} status records resolved");
             }
 
             return statuses;

@@ -1638,6 +1638,28 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public void MapAvailabilityReport_ScanReportsProgress()
+        {
+            string mapPath = CreateSynthMap("4999-song.synth", 4999, "hash-4999");
+            var logger = new TestLogger();
+            var database = new LocalDatabase(logger);
+            using var progress = new ProgressReporter(
+                logger,
+                liveProgress: false,
+                infoWhenNotLive: true);
+
+            MapAvailabilityReport report = MapAvailabilityReport.Scan(
+                Path.GetDirectoryName(mapPath)!,
+                database,
+                progress);
+
+            Assert.Equal(1, report.ScannedFiles);
+            Assert.Contains(
+                logger.DebugMessages,
+                message => message == "Scanning installed beatmaps...");
+        }
+
+        [Fact]
         public void MapAvailabilityReport_GetCurrentMapIds_ReadsMetadataAndFileNames()
         {
             string withMetadata = CreateSynthMap("4998-song.synth", 4998, "hash-4998");

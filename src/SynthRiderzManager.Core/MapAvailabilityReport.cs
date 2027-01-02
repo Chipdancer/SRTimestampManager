@@ -43,7 +43,9 @@ namespace SynthRiderzManager.Core
         public List<MapAvailabilityEntry> PrivateDrafts { get; } = new();
         public List<MapAvailabilityEntry> NeverOnSite { get; } = new();
 
-        public static List<int> GetCurrentMapIds(string customSongsDirectory)
+        public static List<int> GetCurrentMapIds(
+            string customSongsDirectory,
+            ProgressReporter? progress = null)
         {
             var ids = new List<int>();
             if (!Directory.Exists(customSongsDirectory))
@@ -53,8 +55,20 @@ namespace SynthRiderzManager.Core
 
             try
             {
-                foreach (string filePath in Directory.GetFiles(customSongsDirectory, "*.synth"))
+                string[] files = Directory.GetFiles(customSongsDirectory, "*.synth");
+                int scanned = 0;
+                foreach (string filePath in files)
                 {
+                    scanned++;
+                    if (progress != null &&
+                        (scanned == 1 || scanned == files.Length || scanned % 100 == 0))
+                    {
+                        progress.Status("Scanning installed beatmaps...");
+                        progress.Detail(
+                            $"{NumberFormatter.FormatCount(scanned)}/" +
+                            $"{NumberFormatter.FormatCount(files.Length)} files");
+                    }
+
                     TryReadMetadata(filePath, out int? metadataId, out _, out _);
                     int? id = metadataId ?? GetIdFromFileName(filePath);
                     if (id.HasValue && id.Value > 0)
@@ -75,7 +89,8 @@ namespace SynthRiderzManager.Core
 
         public static MapAvailabilityReport Scan(
             string customSongsDirectory,
-            LocalDatabase database)
+            LocalDatabase database,
+            ProgressReporter? progress = null)
         {
             if (!Directory.Exists(customSongsDirectory))
             {
@@ -91,6 +106,17 @@ namespace SynthRiderzManager.Core
             foreach (string filePath in files)
             {
                 report.ScannedFiles++;
+                if (progress != null &&
+                    (report.ScannedFiles == 1 ||
+                     report.ScannedFiles == files.Length ||
+                     report.ScannedFiles % 100 == 0))
+                {
+                    progress.Status("Scanning installed beatmaps...");
+                    progress.Detail(
+                        $"{NumberFormatter.FormatCount(report.ScannedFiles)}/" +
+                        $"{NumberFormatter.FormatCount(files.Length)} files");
+                }
+
                 string fullPath = Path.GetFullPath(filePath);
                 bool hasZMetadata = TryReadMetadata(
                     fullPath,

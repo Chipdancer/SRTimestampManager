@@ -481,11 +481,30 @@ internal static class ReportCommand
         var database = new LocalDatabase(logger);
         await database.LoadExisting();
 
+        bool includeMapSummary = selectedTypes.Contains(ContentType.Map);
+        using ProgressReporter? mapProgress = includeMapSummary
+            ? new ProgressReporter(
+                logger,
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true)
+            : null;
+        if (mapProgress != null)
+        {
+            string mapProgressTitle = "Scanning installed beatmaps...";
+            mapProgress.Start(mapProgressTitle);
+            if (!mapProgress.IsLive)
+            {
+                mapProgress.Info(mapProgressTitle);
+            }
+        }
+
         if (refresh && selectedTypes.Contains(ContentType.Map))
         {
             var customFileManager = new CustomFileManager(logger);
             var downloadManager = new SynthriderzDownloadManager(logger, customFileManager);
-            int[] mapIds = MapAvailabilityReport.GetCurrentMapIds(FileUtils.CustomSongsPath)
+            int[] mapIds = MapAvailabilityReport.GetCurrentMapIds(
+                    FileUtils.CustomSongsPath,
+                    mapProgress)
                 .Concat(database.GetLocalMapsCopy()
                     .Where(map => map.id > 0)
                     .Select(map => map.id))
@@ -540,7 +559,10 @@ internal static class ReportCommand
             MapAvailabilityReport report;
             try
             {
-                report = MapAvailabilityReport.Scan(FileUtils.CustomSongsPath, database);
+                report = MapAvailabilityReport.Scan(
+                    FileUtils.CustomSongsPath,
+                    database,
+                    mapProgress);
             }
             catch (DirectoryNotFoundException)
             {
@@ -549,7 +571,8 @@ internal static class ReportCommand
                 return 1;
             }
 
-            ConsoleOutput.WriteLogLine($"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
+            mapProgress?.Complete(
+                $"Scanned {Pluralize.Count(report.ScannedFiles, "current beatmap")}.");
             Console.WriteLine();
             if (selectedCategories.Count == 0)
             {
