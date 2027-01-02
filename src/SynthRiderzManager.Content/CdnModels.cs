@@ -77,7 +77,9 @@ namespace SynthRiderzManager.Content
 
     public readonly record struct CdnFileDownloadResult(
         CdnFileDownloadOutcome Outcome,
-        long Bytes);
+        long Bytes,
+        bool Renamed = false,
+        bool Replaced = false);
 
     public sealed record CdnInstallPlanItem(
         string Path,

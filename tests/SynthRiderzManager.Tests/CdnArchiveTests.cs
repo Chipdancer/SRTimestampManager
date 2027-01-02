@@ -92,14 +92,14 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
-        public void CdnBulkDownloader_ProgressNamesTheContentType()
+        public void CdnBulkDownloader_ProgressNamesTheContentTypeAndItems()
         {
             Assert.Equal(
-                "Downloading CDN stages: 2/5 files",
-                CdnBulkDownloader.BuildProgressMessage(ContentType.Stage, 2, 5));
+                "Downloading CDN stages: 2/5 stage IDs | 3/10 files",
+                CdnBulkDownloader.BuildProgressMessage(ContentType.Stage, 2, 5, 3, 10));
             Assert.Equal(
-                "Downloading CDN avatars: 1/1 file",
-                CdnBulkDownloader.BuildProgressMessage(ContentType.Avatar, 1, 1));
+                "Downloading CDN avatars: 1/1 item | 1/1 file",
+                CdnBulkDownloader.BuildProgressMessage(ContentType.Avatar, 1, 1, 1, 1));
         }
 
         [Fact]
@@ -208,6 +208,12 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(2, second.Skipped);
             Assert.Equal(0, second.Downloaded);
             Assert.Equal(requestsAfterFirstRun + 1, server.RequestCount);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == $"Already downloaded {v1Key}.");
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == $"Already downloaded {v2Key}.");
         }
 
 
@@ -541,6 +547,66 @@ namespace SynthRiderzManager.Tests
         }
 
         [Fact]
+        public async Task DownloadAsync_LogsPersistentRowsForUpdatedStageFiles()
+        {
+            using var server = new TestHttpServer();
+            const string key = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
+            const string payload = "stage payload";
+            server.Enqueue(200, ListingXml(
+                null,
+                (key, Encoding.UTF8.GetByteCount(payload), null)));
+            server.Enqueue(200, payload);
+
+            string output = Path.Combine(_directory, "cdn-stage-progress");
+            var downloader = new CdnBulkDownloader(new CdnCatalog(server.BaseUrl), _logger);
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    ContentType: ContentType.Stage,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == "Downloading CDN stages...");
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == "Downloaded models/stages/174/174-Rainbow-Road-PC-v1.stage.");
+        }
+
+        [Fact]
+        public async Task DownloadAsync_LogsReplacedIncompleteFiles()
+        {
+            using var server = new TestHttpServer();
+            const string key = "models/stages/174/174-Rainbow-Road-PC-v1.stage";
+            const string payload = "complete stage payload";
+            server.Enqueue(200, ListingXml(
+                null,
+                (key, Encoding.UTF8.GetByteCount(payload), null)));
+            server.Enqueue(200, payload);
+
+            string output = Path.Combine(_directory, "cdn-stage-replaced");
+            string stageDirectory = Path.Combine(output, "models", "stages", "174");
+            Directory.CreateDirectory(stageDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(stageDirectory, Path.GetFileName(key)),
+                "incomplete");
+
+            var downloader = new CdnBulkDownloader(new CdnCatalog(server.BaseUrl), _logger);
+            CdnDownloadResult result = await downloader.DownloadAsync(
+                new CdnDownloadOptions(
+                    output,
+                    ContentType: ContentType.Stage,
+                    MaxConcurrentDownloads: 1));
+
+            Assert.True(result.Success, string.Join(" | ", _logger.ErrorMessages));
+            Assert.Equal(1, result.Downloaded);
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == $"Replaced incomplete CDN file {key}.");
+        }
+
+        [Fact]
         public async Task DownloadAsync_KeepsStagePlatformVariantsForTheHighestVersion()
         {
             using var server = new TestHttpServer();
@@ -639,6 +705,9 @@ namespace SynthRiderzManager.Tests
             Assert.True(File.Exists(Path.Combine(
                 legacyDirectory, "120-Epic-Twilight-PC-v1.stage")));
             Assert.False(File.Exists(legacyPath));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == "Renamed models/stages/120/120-Epic-Twilight-PC-v1.stage.");
         }
 
         [Fact]

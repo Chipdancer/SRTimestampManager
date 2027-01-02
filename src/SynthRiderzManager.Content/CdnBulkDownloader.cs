@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -114,14 +115,17 @@ namespace SynthRiderzManager.Content
 
             Directory.CreateDirectory(outputRoot);
             int processed = 0;
+            var processedItems = new ConcurrentDictionary<int, byte>();
             int downloaded = 0;
             int skipped = 0;
             int failed = 0;
             long bytesDownloaded = 0;
             var progressTimer = Stopwatch.StartNew();
+            string typeLabel = ContentTypeCatalog.Get(options.ContentType).DisplayNameLower + "s";
             var progress = new ProgressReporter(
                 _logger,
-                liveProgress: !Console.IsOutputRedirected);
+                liveProgress: !Console.IsOutputRedirected,
+                infoWhenNotLive: true);
 
             void ReportProgress(bool force = false)
             {
@@ -143,6 +147,8 @@ namespace SynthRiderzManager.Content
                     $"{NumberFormatter.FormatCount(failedNow)} failed | {FormatBytes(bytesNow)}";
                 string progressMessage = BuildProgressMessage(
                     options.ContentType,
+                    processedItems.Count,
+                    itemsSelected,
                     processedNow,
                     selected.Count);
                 if (progress.IsLive)
@@ -158,6 +164,12 @@ namespace SynthRiderzManager.Content
                 progressTimer.Restart();
             }
 
+            string progressTitle = $"Downloading CDN {typeLabel}...";
+            progress.Start(progressTitle);
+            if (!progress.IsLive)
+            {
+                progress.Info(progressTitle);
+            }
             if (progress.IsLive)
             {
                 ReportProgress(force: true);
@@ -174,22 +186,29 @@ namespace SynthRiderzManager.Content
                     },
                     async (file, token) =>
                     {
-                        CancellationContext.SetItem(
-                            $"{ContentTypeCatalog.Get(file.ContentType).DisplayNameLower} " +
-                            $"{file.ContentId}: {file.FileName}");
+                        CancellationContext.SetItem(DescribeFile(file));
                         CdnFileDownloadResult fileResult = await DownloadFileAsync(
                             file,
                             outputRoot,
                             options,
                             token);
+                        processedItems.TryAdd(file.ContentId, 0);
                         switch (fileResult.Outcome)
                         {
                             case CdnFileDownloadOutcome.Downloaded:
                                 Interlocked.Increment(ref downloaded);
                                 Interlocked.Add(ref bytesDownloaded, fileResult.Bytes);
+                                progress.Event(
+                                    fileResult.Replaced
+                                        ? $"Replaced incomplete CDN file {DescribeFile(file)}."
+                                        : $"Downloaded {DescribeFile(file)}.");
                                 break;
                             case CdnFileDownloadOutcome.Skipped:
                                 Interlocked.Increment(ref skipped);
+                                progress.Event(
+                                    fileResult.Renamed
+                                        ? $"Renamed {DescribeFile(file)}."
+                                        : $"Already downloaded {DescribeFile(file)}.");
                                 break;
                             case CdnFileDownloadOutcome.Failed:
                                 Interlocked.Increment(ref failed);
@@ -208,8 +227,8 @@ namespace SynthRiderzManager.Content
                 if (progress.IsLive)
                 {
                     ReportProgress(force: true);
-                    progress.Close();
                 }
+                progress.Close();
             }
 
             if (ContentTypeCatalog.Get(options.ContentType).UsesArchiveLayout)
@@ -361,13 +380,27 @@ namespace SynthRiderzManager.Content
 
         internal static string BuildProgressMessage(
             ContentType contentType,
-            int processed,
-            int total)
+            int processedItems,
+            int totalItems,
+            int processedFiles,
+            int totalFiles)
         {
             string typeLabel = ContentTypeCatalog.Get(contentType).DisplayNameLower + "s";
-            return $"Downloading CDN {typeLabel}: {NumberFormatter.FormatCount(processed)}/" +
-                $"{NumberFormatter.FormatCount(total)} {Pluralize.Word(total, "file")}";
+            string itemLabel = contentType switch
+            {
+                ContentType.Stage => Pluralize.Word(totalItems, "stage ID"),
+                ContentType.Map => Pluralize.Word(totalItems, "map ID"),
+                _ => Pluralize.Word(totalItems, "item"),
+            };
+            return $"Downloading CDN {typeLabel}: " +
+                $"{NumberFormatter.FormatCount(processedItems)}/{NumberFormatter.FormatCount(totalItems)} {itemLabel} | " +
+                $"{NumberFormatter.FormatCount(processedFiles)}/{NumberFormatter.FormatCount(totalFiles)} " +
+                Pluralize.Word(totalFiles, "file");
         }
+
+        internal static string DescribeFile(CdnContentFile file) =>
+            $"{CdnContentPaths.GetBucketPrefix(file.ContentType)}/" +
+            $"{file.ContentId.ToString(CultureInfo.InvariantCulture)}/{file.FileName}";
 
         private async Task<CdnFileDownloadResult> DownloadFileAsync(
             CdnContentFile file,
@@ -380,16 +413,19 @@ namespace SynthRiderzManager.Content
                 CdnContentPaths.GetBucketPrefix(options.ContentType).Replace('/', Path.DirectorySeparatorChar),
                 file.ContentId.ToString(CultureInfo.InvariantCulture));
             string destinationPath = Path.Combine(contentDirectory, file.FileName);
-            MigrateLegacyFileName(file, contentDirectory, destinationPath);
-            return await DownloadFileToPathAsync(
+            bool renamed = MigrateLegacyFileName(file, contentDirectory, destinationPath);
+            CdnFileDownloadResult result = await DownloadFileToPathAsync(
                 file,
                 destinationPath,
                 outputRoot,
                 options,
                 cancellationToken);
+            return renamed && result.Outcome == CdnFileDownloadOutcome.Skipped
+                ? result with { Renamed = true }
+                : result;
         }
 
-        private void MigrateLegacyFileName(
+        private bool MigrateLegacyFileName(
             CdnContentFile file,
             string contentDirectory,
             string destinationPath)
@@ -398,23 +434,24 @@ namespace SynthRiderzManager.Content
             if (string.Equals(legacyName, file.FileName, StringComparison.Ordinal) ||
                 File.Exists(destinationPath))
             {
-                return;
+                return false;
             }
 
             string legacyPath = Path.Combine(contentDirectory, legacyName);
             if (!File.Exists(legacyPath))
             {
-                return;
+                return false;
             }
 
             try
             {
                 File.Move(legacyPath, destinationPath);
-                _logger.DebugLog($"Renamed {PathDisplay.Abbreviate(legacyPath)} to {file.FileName}.");
+                return true;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 _logger.DebugLog($"Could not rename {PathDisplay.Abbreviate(legacyPath)}: {e.Message}");
+                return false;
             }
         }
 
@@ -436,6 +473,7 @@ namespace SynthRiderzManager.Content
                 return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
             }
 
+            bool replacingIncomplete = false;
             if (!forceOverwrite && !options.Overwrite && File.Exists(finalPath))
             {
                 long existingLength = new FileInfo(finalPath).Length;
@@ -444,11 +482,10 @@ namespace SynthRiderzManager.Content
                     await verifyEtag(finalPath, file.ETag, cancellationToken);
                 if (sizeMatches && etagMatches)
                 {
-                    _logger.DebugLog($"Already downloaded {PathDisplay.Abbreviate(finalPath)}");
                     return new CdnFileDownloadResult(CdnFileDownloadOutcome.Skipped, 0);
                 }
 
-                _logger.DebugLog($"Replacing incomplete CDN file {PathDisplay.Abbreviate(finalPath)}");
+                replacingIncomplete = true;
             }
 
             string? mapDirectory = Path.GetDirectoryName(finalPath);
@@ -525,7 +562,10 @@ namespace SynthRiderzManager.Content
                     return new CdnFileDownloadResult(CdnFileDownloadOutcome.Failed, 0);
                 }
 
-                return new CdnFileDownloadResult(CdnFileDownloadOutcome.Downloaded, length);
+                return new CdnFileDownloadResult(
+                    CdnFileDownloadOutcome.Downloaded,
+                    length,
+                    Replaced: replacingIncomplete);
             }
             catch (OperationCanceledException)
             {
