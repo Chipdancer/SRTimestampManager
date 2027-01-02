@@ -766,6 +766,13 @@ srm fix --archive-drafts
   or `playlist` content. Selected content file timestamps and pending SynthDB updates are
   filtered to those types, and map-only options require `beatmap`.
 
+## Version 1.26.21
+
+- Download source announcements now appear only when that source has maps to download,
+  after the listing is filtered. This removes the misleading
+  `Attempting to download from Z...` line when nothing was waiting to download, and
+  applies the same rule to Z, Synplicity, and torrent.
+
 ## Version 1.26.20
 
 - Long-running maintenance paths now use the shared progress reporter. CDN avatar and
