@@ -101,6 +101,33 @@ namespace SynthRiderzManager.Tests
 
             Assert.False(result.Success);
             Assert.Equal(1, server.RequestCount);
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.StartsWith("Attempting to download", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task TryDownloadWithFallbacks_DoesNotAnnounceASourceWithoutDownloads()
+        {
+            using var server = new TestHttpServer();
+            server.Enqueue(200, Page());
+            var synthriderzSource = new ContentApiSource(server.BaseUrl + "z/");
+            var repo = new MapRepo(
+                _logger,
+                useSynthriderz: true,
+                customFileManager: new CustomFileManager(_logger),
+                synthriderzApiSource: synthriderzSource);
+
+            DownloadResult result = await repo.TryDownloadWithFallbacks(
+                DateTime.UtcNow.AddDays(-1),
+                null,
+                CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Equal(0, result.NewMapsFound);
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message.StartsWith("Attempting to download", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -134,6 +161,12 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(1, result.NewMapsDownloaded);
             Assert.Equal(3, server.RequestCount);
             Assert.True(File.Exists(Path.Combine(FileUtils.CustomSongsPath, "sixty-one.synth")));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == "Attempting to download from Synplicity...");
+            Assert.DoesNotContain(
+                _logger.DebugMessages,
+                message => message == "Attempting to download from Z...");
         }
 
         [Fact]
@@ -164,6 +197,9 @@ namespace SynthRiderzManager.Tests
             Assert.Equal(0, result.NewMapsDownloaded);
             Assert.Equal(1, server.RequestCount);
             Assert.Contains(server.RequestUrls, url => url.Contains("/z/api/beatmaps"));
+            Assert.Contains(
+                _logger.DebugMessages,
+                message => message == "Attempting to download from Z...");
         }
 
         private static string Page(params string[] items) =>

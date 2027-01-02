@@ -76,13 +76,13 @@ namespace SynthRiderzManager.Content
                     return DownloadResult.failure;
                 }
 
-                _logger.DebugLog("Dry run: querying Synthriderz listings without downloading maps or using fallbacks");
                 return await _synthriderzRepo.DownloadSongsSinceTime(
                     cutoffTimeUtc,
                     difficultySelections,
                     cancellationToken,
                     suppressDatabaseSave,
-                    finalizeProgress);
+                    finalizeProgress,
+                    sourceLabel: "Z");
             }
 
             var result = DownloadResult.failure;
@@ -90,19 +90,18 @@ namespace SynthRiderzManager.Content
             // First, try Z download
             if (_useSynthriderz)
             {
-                _logger.DebugLog("Attempting to download from Z...");
                 result = await _synthriderzRepo.DownloadSongsSinceTime(
                     cutoffTimeUtc,
                     difficultySelections,
                     cancellationToken,
                     suppressDatabaseSave,
-                    finalizeProgress);
+                    finalizeProgress,
+                    sourceLabel: "Z");
             }
 
             if ((!result.Success || result.NewMapsFailed > 0) && _useSynplicity)
             {
                 // Fallback on synplicity
-                _logger.DebugLog("Attempting to download from Synplicity...");
                 result = CombineResults(
                     result,
                     await _synplicityRepo.DownloadSongsSinceTime(
@@ -110,7 +109,8 @@ namespace SynthRiderzManager.Content
                         difficultySelections,
                         cancellationToken,
                         suppressDatabaseSave,
-                        finalizeProgress));
+                        finalizeProgress,
+                        sourceLabel: "Synplicity"));
             }
 
             if ((!result.Success || result.NewMapsFailed > 0) && _useTorrent)
@@ -124,7 +124,6 @@ namespace SynthRiderzManager.Content
                     await _repoTorrent.Initialize();
                 }
 
-                _logger.DebugLog("Attempting to download from torrent...");
                 HashSet<string>? diffSet = NormalizeDifficulties(difficultySelections);
                 var downloadedMaps = await _repoTorrent!.DownloadMaps(
                     diffSet,

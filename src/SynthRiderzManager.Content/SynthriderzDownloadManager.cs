@@ -3077,7 +3077,8 @@ namespace SynthRiderzManager.Content
             List<string>? selectedDifficulties,
             CancellationToken cancellationToken,
             bool suppressDatabaseSave = false,
-            bool finalizeProgress = true)
+            bool finalizeProgress = true,
+            string? sourceLabel = null)
         {
             if (customFileManager.DryRun)
             {
@@ -3091,6 +3092,10 @@ namespace SynthRiderzManager.Content
                 }
 
                 var plannedMaps = customFileManager.FilterOutExistingMaps(previewMaps);
+                if (plannedMaps.Count > 0 && !string.IsNullOrWhiteSpace(sourceLabel))
+                {
+                    LogRow($"Attempting to download from {sourceLabel}...");
+                }
                 logger.DebugLog($"Dry run: {Pluralize.Count(plannedMaps.Count, "published beatmap")} would be downloaded.");
                 return new DownloadResult(true, plannedMaps.Count);
             }
@@ -3123,6 +3128,10 @@ namespace SynthRiderzManager.Content
                     $"{Pluralize.Count(newMapsFound, "new beatmap")} to download since " +
                     $"{sinceTime.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}",
                     0);
+                if (newMapsFound > 0 && !string.IsNullOrWhiteSpace(sourceLabel))
+                {
+                    LogRow($"Attempting to download from {sourceLabel}...");
+                }
                 if (newMapsFound == 0)
                 {
                     // Keep the zero-download summary visible; later timestamp finalization

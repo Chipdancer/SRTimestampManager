@@ -509,6 +509,7 @@ namespace SynthRiderzManager.Content
                 return new List<MapMetadata>();
             }
 
+            _logger.DebugLog("Attempting to download from torrent...");
             return await DownloadInternal(manager, toDownload);
         }
 
